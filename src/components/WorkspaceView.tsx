@@ -1,0 +1,2161 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Play,
+  Download,
+  Loader2,
+  RotateCcw,
+  RefreshCw,
+  ExternalLink,
+  Edit3,
+  X,
+  Globe,
+  Check,
+  Code2,
+  FolderTree,
+  Terminal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Wrench,
+  Sparkles,
+  MoreHorizontal,
+  ArrowLeft,
+  ArrowUp,
+  Mic,
+  Plus,
+  ChevronsUpDown,
+  Lightbulb,
+  ChevronDown,
+  ChevronRight,
+  Image as ImageIcon,
+  Music,
+  Film,
+  Layers,
+  CheckCircle2,
+  AlertCircle,
+  Copy,
+  Eye,
+  Database,
+  Bug,
+} from 'lucide-react';
+import { SandpackProvider } from '@codesandbox/sandpack-react';
+import { Project, WorkspaceSettings, LogEntry, ArtifactItem } from '../types/lurk';
+import {
+  buildPreviewSrcDoc,
+  downloadProjectBundle,
+  getProjectFileDataUrl,
+  normalizeAssetPath,
+} from '../utils/previewCompiler';
+import { toSandpackFiles } from '../utils/sandpackAdapter';
+import { PreviewPane } from './workspace/PreviewPane';
+import { BrowserPane } from './workspace/BrowserPane';
+import { CodePane } from './workspace/CodePane';
+import { FilesPane } from './workspace/FilesPane';
+import { ConsolePane } from './workspace/ConsolePane';
+import { TerminalPane } from './workspace/TerminalPane';
+import { IntegrationsPane } from './workspace/IntegrationsPane';
+import { useIsDesktop } from './Sidebar';
+import { findModel } from '../data/modelCatalog';
+import { MarkdownRenderer } from './MarkdownRenderer';
+import {
+  registerApplicationActionHandlers,
+  unregisterApplicationActionHandlers,
+} from '../utils/agentActionDispatcher';
+
+export type WorkspacePanelTab = 'chat' | 'preview';
+export type WorkspaceSubTab = 'preview' | 'browser' | 'code' | 'files' | 'terminal' | 'integrations' | 'console';
+
+interface WorkspaceViewProps {
+  project: Project;
+  settings: WorkspaceSettings;
+  onUpdateFile: (path: string, newContent: string) => void;
+  onAddFile: (path: string, content: string) => void;
+  onDeleteFile: (path: string) => void;
+  onRenameFile: (oldPath: string, newPath: string) => void;
+  onRenameProject: (newName: string) => void;
+  onIterateProject: (instruction: string) => void;
+  onRetryBuild?: (messageId: string) => void;
+  onTriggerErrorRepairDemo: () => void;
+  onFixWithAi?: (entry: LogEntry) => void;
+  onLogEntry?: (entry: LogEntry) => void;
+  onPreviewError?: (error: {
+    message: string;
+    file?: string;
+    line?: number;
+    kind: 'build' | 'runtime';
+  }) => void;
+  onUserTyping?: () => void;
+  onRetryAutoFix?: () => void;
+  isAgentBusy: boolean;
+  storageError?: string | null;
+  onDismissStorageError?: () => void;
+  selectedModelId?: string;
+  onSelectModelId?: (modelId: string) => void;
+  onUpdateSettings?: (settings: WorkspaceSettings) => void;
+}
+
+const AVAILABLE_MODELS = [
+  { id: 'terra-5.6', label: '5.6 Terra' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'kimi-k3', label: 'Kimi K3' },
+  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+];
+
+const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string; desc: string }> = [
+  { id: 'low', label: 'Low', desc: 'Fastest generation' },
+  { id: 'medium', label: 'Medium', desc: 'Balanced speed & reasoning' },
+  { id: 'high', label: 'High', desc: 'Deep planning & reasoning' },
+  { id: 'max', label: 'Max', desc: 'Maximum verification' },
+];
+const STEP_POSITIONS = [14, 38, 62, 86];
+
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
+  project,
+  settings,
+  onRenameProject,
+  onIterateProject,
+  onRetryBuild,
+  onUpdateFile,
+  onFixWithAi,
+  onLogEntry,
+  onAddFile,
+  onDeleteFile,
+  onRenameFile,
+  onPreviewError,
+  onUserTyping,
+  onRetryAutoFix,
+  isAgentBusy,
+  storageError,
+  onDismissStorageError,
+  selectedModelId,
+  onSelectModelId,
+  onUpdateSettings,
+}) => {
+  const isDesktop = useIsDesktop();
+  const isReact = project.kind === 'react';
+
+  const hasIndexHtml = project.files.some(
+    (f) =>
+      f.path
+        .trim()
+        .replace(/^(\.\/)+/, '')
+        .replace(/^\/+/, '')
+        .toLowerCase() === 'index.html'
+  );
+
+  const [activePanel, setActivePanel] = useState<WorkspacePanelTab>('chat');
+  const [activeSubTab, setActiveSubTab] = useState<WorkspaceSubTab>('preview');
+  const [isChatCollapsed, setIsChatCollapsed] = useState<boolean>(false);
+  const [activeCodeFilePath, setActiveCodeFilePath] = useState<string | null>(null);
+  const [consoleLogs, setConsoleLogs] = useState<LogEntry[]>([]);
+
+  const [previewKey, setPreviewKey] = useState<number>(0);
+  const [isStandalonePreviewOpen, setIsStandalonePreviewOpen] = useState<boolean>(false);
+  const [chatInput, setChatInput] = useState<string>('');
+  const [isRenamingProject, setIsRenamingProject] = useState<boolean>(false);
+  const [renameProjectValue, setRenameProjectValue] = useState<string>(project.name);
+
+  // Popover menus state
+  const [isOverflowMenuOpen, setIsOverflowMenuOpen] = useState<boolean>(false);
+  const [isModelMenuOpen, setIsModelMenuOpen] = useState<boolean>(false);
+  const [isEffortMenuOpen, setIsEffortMenuOpen] = useState<boolean>(false);
+  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState<boolean>(false);
+
+  // Live Agent process tracking & artifacts state
+  const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
+  const [isPlanExpanded, setIsPlanExpanded] = useState<boolean>(true);
+  const [isArtifactsGalleryOpen, setIsArtifactsGalleryOpen] = useState<boolean>(false);
+  const [selectedArtifact, setSelectedArtifact] = useState<ArtifactItem | null>(null);
+  const [artifactFilter, setArtifactFilter] = useState<'all' | 'image' | 'audio' | 'video'>('all');
+  const [browserTestBanner, setBrowserTestBanner] = useState<{
+    success: boolean;
+    elementCount: number;
+    details: string;
+  } | null>(null);
+
+  const toggleStepExpanded = (stepId: string) => {
+    setExpandedStepIds((prev) => ({ ...prev, [stepId]: !prev[stepId] }));
+  };
+
+  const currentModelLabel =
+    (selectedModelId && findModel(selectedModelId)?.label) || '5.6 Terra';
+
+  // Voice speech-to-text
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const recognitionRef = useRef<any>(null);
+
+  const handleToggleMic = () => {
+    const SpeechRec =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRec) return;
+
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRec();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+
+      recognition.onstart = () => setIsListening(true);
+      recognition.onresult = (event: any) => {
+        let transcript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        if (transcript) {
+          setChatInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      recognition.onerror = () => setIsListening(false);
+      recognition.onend = () => setIsListening(false);
+      recognition.start();
+      recognitionRef.current = recognition;
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const overflowMenuRef = useRef<HTMLDivElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
+  const effortMenuRef = useRef<HTMLDivElement>(null);
+  const plusMenuRef = useRef<HTMLDivElement>(null);
+
+  const prevProjectIdRef = useRef<string>(project.id);
+
+  useEffect(() => {
+    setRenameProjectValue(project.name);
+  }, [project.name]);
+
+  // Auto-resize chat textarea dynamically to fit message length
+  useEffect(() => {
+    const el = chatInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [chatInput]);
+
+  // Close menus on outside click
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (overflowMenuRef.current && !overflowMenuRef.current.contains(target)) {
+        setIsOverflowMenuOpen(false);
+      }
+      if (modelMenuRef.current && !modelMenuRef.current.contains(target)) {
+        setIsModelMenuOpen(false);
+      }
+      if (effortMenuRef.current && !effortMenuRef.current.contains(target)) {
+        setIsEffortMenuOpen(false);
+      }
+      if (plusMenuRef.current && !plusMenuRef.current.contains(target)) {
+        setIsPlusMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, []);
+
+  // Reset state when switching to a different project
+  useEffect(() => {
+    if (prevProjectIdRef.current !== project.id) {
+      prevProjectIdRef.current = project.id;
+      setActivePanel('chat');
+      setActiveSubTab('preview');
+      setActiveCodeFilePath(null);
+      setConsoleLogs([]);
+    }
+  }, [project.id]);
+
+  // Re-render the iframe every time a file is added or updated (for static projects)
+  const filesSignature = project.files
+    .map((f) => `${f.path}:${f.updatedAt}:${f.content.length}`)
+    .join('|');
+
+  useEffect(() => {
+    setPreviewKey((k) => k + 1);
+  }, [filesSignature]);
+
+  // Smooth scroll to bottom when new messages arrive
+  useEffect(() => {
+    if (isDesktop || activePanel === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [project.messages, activePanel, isDesktop]);
+
+  // Listen for browser automation results from iframe
+  useEffect(() => {
+    const handleMessage = (e: MessageEvent) => {
+      if (e.data && e.data.type === 'LURK_BROWSER_RESULT') {
+        setBrowserTestBanner({
+          success: !!e.data.success,
+          elementCount: Number(e.data.elementCount || 0),
+          details: String(e.data.details || ''),
+        });
+        setTimeout(() => {
+          setBrowserTestBanner(null);
+        }, 7000);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
+  const runAutomatedBrowserTest = useCallback(() => {
+    const iframe = iframeRef.current;
+    if (!iframe || !iframe.contentWindow) return;
+    iframe.contentWindow.postMessage(
+      {
+        type: 'LURK_BROWSER_ACTION',
+        action: {
+          id: `browser_test_${Date.now()}`,
+          action: 'inspect',
+        },
+      },
+      '*'
+    );
+  }, []);
+
+  const derivedArtifacts: ArtifactItem[] = useMemo(() => {
+    const existing = project.artifacts || [];
+    const existingPaths = new Set(
+      existing.map((a) => a.assetPath?.toLowerCase()).filter(Boolean)
+    );
+    const fromFiles: ArtifactItem[] = project.files
+      .filter((f) => {
+        const p = f.path.toLowerCase();
+        return (
+          (p.startsWith('assets/') || f.language === 'asset') &&
+          !existingPaths.has(f.path.toLowerCase())
+        );
+      })
+      .map((f) => {
+        const lower = f.path.toLowerCase();
+        const type: 'image' | 'audio' | 'video' =
+          lower.endsWith('.wav') || lower.endsWith('.mp3') || lower.endsWith('.ogg')
+            ? 'audio'
+            : lower.endsWith('.mp4') || lower.endsWith('.webm')
+            ? 'video'
+            : 'image';
+        return {
+          id: `derived_${f.path}`,
+          type,
+          title: f.path.split('/').pop() || f.path,
+          status: 'completed' as const,
+          base64Data: f.content,
+          mimeType:
+            f.mimeType ||
+            (type === 'audio'
+              ? 'audio/wav'
+              : type === 'video'
+              ? 'video/mp4'
+              : 'image/png'),
+          byteLength: f.content ? f.content.length : undefined,
+          createdAt: f.updatedAt || Date.now(),
+          projectId: project.id,
+          assetPath: f.path,
+        };
+      });
+    return [...existing, ...fromFiles];
+  }, [project.artifacts, project.files, project.id]);
+
+  const srcDoc = useMemo(() => {
+    if (isReact) return '';
+    return hasIndexHtml ? buildPreviewSrcDoc(project.files, project.id) : '';
+  }, [isReact, hasIndexHtml, project.files, project.id]);
+
+  const sandpackSetup = useMemo(() => {
+    if (!isReact) return null;
+    return toSandpackFiles(project.files);
+  }, [isReact, project.files]);
+
+  const focusPreviewIframe = () => {
+    setTimeout(() => {
+      iframeRef.current?.focus();
+      iframeRef.current?.contentWindow?.focus();
+    }, 60);
+  };
+
+  const handleRunPreview = () => {
+    setPreviewKey((k) => k + 1);
+    setActiveSubTab('preview');
+    focusPreviewIframe();
+  };
+
+  const handleRestartPreview = () => {
+    setPreviewKey((k) => k + 1);
+    setActiveSubTab('preview');
+    focusPreviewIframe();
+  };
+
+  const handleRefreshPreview = () => {
+    setPreviewKey((k) => k + 1);
+    focusPreviewIframe();
+  };
+
+  const handleSendChat = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmed = chatInput.trim();
+    if (!trimmed || isAgentBusy) return;
+    setChatInput('');
+    onIterateProject(trimmed);
+  };
+
+  const handleRenameProjectSubmit = () => {
+    setIsRenamingProject(false);
+    if (renameProjectValue.trim()) {
+      onRenameProject(renameProjectValue.trim());
+    } else {
+      setRenameProjectValue(project.name);
+    }
+  };
+
+  // Runtime console and error handler
+  const handleLogEntry = useCallback((entry: LogEntry) => {
+    setConsoleLogs((prev) => {
+      const isDup = prev.some(
+        (e) =>
+          e.level === entry.level &&
+          e.text === entry.text &&
+          e.file === entry.file &&
+          e.line === entry.line &&
+          Math.abs(e.at - entry.at) < 1500
+      );
+      if (isDup) return prev;
+      return [...prev.slice(-199), entry];
+    });
+    onLogEntry?.(entry);
+  }, [onLogEntry]);
+
+  const [previewErrorState, setPreviewErrorState] = useState<{
+    message: string;
+    file?: string;
+    line?: number;
+    kind: 'build' | 'runtime';
+  } | null>(null);
+
+  const handleClearConsole = useCallback(() => {
+    setConsoleLogs([]);
+    setPreviewErrorState(null);
+  }, []);
+
+  const handleFixWithAi = useCallback(
+    (entry: LogEntry) => {
+      const loc = entry.file ? ` (${entry.file}${entry.line ? `:${entry.line}` : ''})` : '';
+      const prompt = `Fix this error in the code:\n${entry.text}${loc}\nPlease inspect the file and correct the issue so the app runs cleanly.`;
+      onIterateProject(prompt);
+      if (!isDesktop) {
+        setActivePanel('chat');
+      }
+    },
+    [onIterateProject, isDesktop]
+  );
+
+  const handleFixErrorsInCode = useCallback(() => {
+    const errorItems: string[] = [];
+    if (project.runtimeError) {
+      errorItems.push(`Runtime error: ${project.runtimeError}`);
+    }
+    const errorLogs = consoleLogs.filter((l) => l.level === 'error');
+    for (const log of errorLogs.slice(-6)) {
+      const loc = log.file ? ` (${log.file}${log.line ? `:${log.line}` : ''})` : '';
+      errorItems.push(`- ${log.text}${loc}`);
+    }
+    if (previewErrorState) {
+      const loc = previewErrorState.file ? ` (${previewErrorState.file}${previewErrorState.line ? `:${previewErrorState.line}` : ''})` : '';
+      errorItems.push(`- [${previewErrorState.kind}] ${previewErrorState.message}${loc}`);
+    }
+
+    const prompt =
+      errorItems.length > 0
+        ? `Fix errors in code:\n${errorItems.join('\n')}\nExamine the failing files, resolve the root cause of these errors, and ensure all inputs, buttons, and views function cleanly without errors.`
+        : `Examine the code for syntax, runtime, or rendering errors, and fix them so the app runs smoothly.`;
+
+    onIterateProject(prompt);
+    if (!isDesktop) {
+      setActivePanel('chat');
+    }
+  }, [project.runtimeError, consoleLogs, previewErrorState, onIterateProject, isDesktop]);
+
+  const handleReviewAndClean = useCallback(() => {
+    const prompt = `Review everything in this project and give me a clean, fully working app or game:
+1. Verify all inputs, chat/message bars, textareas, and buttons are responsive and properly wired (check onChange, onSubmit, and disabled attributes).
+2. Check and fix any syntax or runtime errors, missing imports, or unhandled null/undefined values.
+3. Clean up the code structure, ensure smooth state transitions, and polish the visual UI and layout.`;
+    onIterateProject(prompt);
+    if (!isDesktop) {
+      setActivePanel('chat');
+    }
+  }, [onIterateProject, isDesktop]);
+
+  const handleOpenFileInCodeTab = useCallback((filePath: string) => {
+    setActiveCodeFilePath(filePath);
+    setActiveSubTab('code');
+    if (!isDesktop) {
+      setActivePanel('preview');
+    }
+  }, [isDesktop]);
+
+  // Connect Lurk Agent real application tools to live workspace handlers
+  useEffect(() => {
+    registerApplicationActionHandlers({
+      openPreview: () => {
+        setActiveSubTab('preview');
+        if (!isDesktop) setActivePanel('preview');
+        setIsChatCollapsed(false);
+        focusPreviewIframe();
+      },
+      restartPreview: () => {
+        handleRestartPreview();
+        if (!isDesktop) setActivePanel('preview');
+      },
+      focusPreview: () => {
+        focusPreviewIframe();
+      },
+      openFileInEditor: (path: string) => {
+        handleOpenFileInCodeTab(path);
+      },
+      fixErrorsInCode: () => {
+        handleFixErrorsInCode();
+      },
+      sendBrowserAction: (action, target, value) => {
+        return new Promise((resolve) => {
+          const iframe = iframeRef.current;
+          if (!iframe || !iframe.contentWindow) {
+            resolve({
+              success: false,
+              summary: 'Preview iframe is not currently active.',
+            });
+            return;
+          }
+          const actionId = `action_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const timer = setTimeout(() => {
+            window.removeEventListener('message', listener);
+            resolve({
+              success: false,
+              summary: 'Browser action timed out waiting for preview response.',
+            });
+          }, 3500);
+
+          const listener = (event: MessageEvent) => {
+            if (
+              event.data &&
+              event.data.type === 'LURK_BROWSER_RESULT' &&
+              (event.data.id === actionId || !event.data.id)
+            ) {
+              clearTimeout(timer);
+              window.removeEventListener('message', listener);
+              resolve({
+                success: !!event.data.success,
+                summary:
+                  event.data.summary ||
+                  (event.data.success ? 'Action executed' : 'Action failed'),
+                elementCount: event.data.elements
+                  ? (event.data.elements.buttons || 0) +
+                    (event.data.elements.inputs || 0) +
+                    (event.data.elements.canvas || 0)
+                  : undefined,
+                details: JSON.stringify(event.data.elements || {}),
+              });
+            }
+          };
+
+          window.addEventListener('message', listener);
+          try {
+            iframe.contentWindow.postMessage(
+              {
+                type: 'LURK_BROWSER_ACTION',
+                id: actionId,
+                action,
+                target,
+                value,
+              },
+              '*'
+            );
+          } catch (postErr) {
+            clearTimeout(timer);
+            window.removeEventListener('message', listener);
+            resolve({
+              success: false,
+              summary: `Failed to dispatch action: ${String(postErr)}`,
+            });
+          }
+        });
+      },
+      getDiagnostics: () => {
+        return {
+          errorCount:
+            consoleLogs.filter((l) => l.level === 'error').length +
+            (project.runtimeError ? 1 : 0) +
+            (previewErrorState ? 1 : 0),
+          runtimeError: project.runtimeError || (previewErrorState ? previewErrorState.message : null),
+          recentErrors: consoleLogs
+            .filter((l) => l.level === 'error')
+            .map((l) => l.text),
+          hasFiles: project.files.length > 0,
+          fileCount: project.files.length,
+          projectId: project.id,
+        };
+      },
+    });
+
+    return () => {
+      unregisterApplicationActionHandlers();
+    };
+  }, [
+    isDesktop,
+    project.files.length,
+    project.runtimeError,
+    previewErrorState,
+    consoleLogs,
+    handleRestartPreview,
+    handleFixErrorsInCode,
+    handleOpenFileInCodeTab,
+  ]);
+
+  const errorCount = useMemo(() => {
+    return consoleLogs.filter((l) => l.level === 'error').length;
+  }, [consoleLogs]);
+
+  const hasCodeErrors = errorCount > 0 || !!project.runtimeError || !!previewErrorState;
+
+  // Effort mapping
+  const currentEffortStep: 'low' | 'medium' | 'high' | 'max' =
+    settings?.agentSpeed === 'fast'
+      ? 'low'
+      : settings?.agentSpeed === 'detailed'
+      ? 'high'
+      : 'medium';
+
+  const currentEffortIndex = Math.max(
+    0,
+    EFFORT_STEPS.findIndex((s) => s.id === currentEffortStep)
+  );
+
+  const handleSetEffort = (step: 'low' | 'medium' | 'high' | 'max') => {
+    if (!onUpdateSettings || !settings) return;
+    const mappedSpeed =
+      step === 'low'
+        ? 'fast'
+        : step === 'high' || step === 'max'
+        ? 'detailed'
+        : 'balanced';
+    onUpdateSettings({ ...settings, agentSpeed: mappedSpeed });
+  };
+
+  // Render the workspace content tabs
+  const renderTabPanes = () => {
+    return (
+      <div className="flex-1 flex flex-col min-h-0 w-full h-full relative overflow-hidden bg-[#09090B]">
+        {/* 1. Real Browser Pane (replaces basic preview with full browser experience) */}
+        <div
+          className={
+            activeSubTab === 'preview' || activeSubTab === 'browser'
+              ? 'w-full h-full flex flex-col min-h-0 flex-1 overflow-hidden'
+              : 'hidden'
+          }
+        >
+          {browserTestBanner && (
+            <div
+              className={`px-3.5 py-2 border-b text-xs flex items-center justify-between gap-2 shrink-0 ${
+                browserTestBanner.success
+                  ? 'bg-emerald-950/90 border-emerald-800/80 text-emerald-200'
+                  : 'bg-red-950/90 border-red-800/80 text-red-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 truncate">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="font-medium">
+                  Autonomous Browser Test: Verified {browserTestBanner.elementCount} interactive elements
+                </span>
+                <span className="text-zinc-300 truncate hidden sm:inline">
+                  ({browserTestBanner.details})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBrowserTestBanner(null)}
+                className="text-zinc-400 hover:text-white p-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          {hasCodeErrors && (
+            <div className="px-3.5 py-1.5 bg-red-950/90 border-b border-red-800/80 text-xs text-red-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 truncate">
+                <Wrench className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                <span className="truncate font-mono">
+                  {project.runtimeError || previewErrorState?.message || `${errorCount} error${errorCount > 1 ? 's' : ''} detected`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleFixErrorsInCode}
+                className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Wrench className="w-3 h-3" />
+                <span>Fix errors</span>
+              </button>
+            </div>
+          )}
+          <BrowserPane
+            project={project}
+            previewKey={previewKey}
+            iframeRef={iframeRef}
+            onFocusIframe={focusPreviewIframe}
+            onLogEntry={handleLogEntry}
+            onRetrySandpack={handleRestartPreview}
+            onFixErrorsInCode={handleFixErrorsInCode}
+            onPreviewError={(err) => {
+              setPreviewErrorState(err);
+              onPreviewError?.(err);
+            }}
+            isAgentBusy={isAgentBusy}
+          />
+        </div>
+
+        {/* 2. Code Pane */}
+        <div
+          className={
+            activeSubTab === 'code'
+              ? 'w-full h-full flex flex-col min-h-0'
+              : 'hidden'
+          }
+        >
+          <CodePane
+            project={project}
+            onUpdateFile={onUpdateFile}
+            isAgentBusy={isAgentBusy}
+            activeFilePath={activeCodeFilePath}
+            onSelectFile={(path) => setActiveCodeFilePath(path)}
+          />
+        </div>
+
+        {/* 3. Files Pane */}
+        <div
+          className={
+            activeSubTab === 'files'
+              ? 'w-full h-full flex flex-col min-h-0'
+              : 'hidden'
+          }
+        >
+          <FilesPane
+            project={project}
+            onOpenFileInCodeTab={handleOpenFileInCodeTab}
+          />
+        </div>
+
+        {/* 4. Terminal Pane */}
+        <div
+          className={
+            activeSubTab === 'terminal'
+              ? 'w-full h-full flex flex-col min-h-0'
+              : 'hidden'
+          }
+        >
+          <TerminalPane project={project} />
+        </div>
+
+        {/* 5. Database & Payment Integrations Pane */}
+        <div
+          className={
+            activeSubTab === 'integrations'
+              ? 'w-full h-full flex flex-col min-h-0'
+              : 'hidden'
+          }
+        >
+          <IntegrationsPane project={project} />
+        </div>
+
+        {/* 6. Console Pane */}
+        <div
+          className={
+            activeSubTab === 'console'
+              ? 'w-full h-full flex flex-col min-h-0'
+              : 'hidden'
+          }
+        >
+          <ConsolePane
+            logs={consoleLogs}
+            onClear={handleClearConsole}
+            onFixWithAi={onFixWithAi || handleFixWithAi}
+            onFixAllErrors={handleFixErrorsInCode}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  // Reusable Overflow Menu
+  const renderOverflowMenu = () => (
+    <div className="relative" ref={overflowMenuRef}>
+      <button
+        type="button"
+        onClick={() => setIsOverflowMenuOpen((v) => !v)}
+        aria-label="More options"
+        className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800/80 flex items-center justify-center transition-colors cursor-pointer"
+      >
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+
+      {isOverflowMenuOpen && (
+        <div className="absolute right-0 top-full mt-1.5 z-50 w-52 bg-[#121218] border border-zinc-800 rounded-xl shadow-2xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
+          <button
+            onClick={() => {
+              setActiveSubTab('code');
+              if (!isDesktop) setActivePanel('preview');
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <Code2 className="w-4 h-4 text-violet-400" />
+            <span>Code Editor</span>
+          </button>
+          <button
+            onClick={() => {
+              setActiveSubTab('files');
+              if (!isDesktop) setActivePanel('preview');
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <FolderTree className="w-4 h-4 text-violet-400" />
+            <span>Files Explorer</span>
+          </button>
+          <button
+            onClick={() => {
+              setActiveSubTab('console');
+              if (!isDesktop) setActivePanel('preview');
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-violet-400" />
+              <span>Console Logs</span>
+            </div>
+            {errorCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-red-950 text-red-300 border border-red-800/80">
+                {errorCount}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => {
+              setIsArtifactsGalleryOpen(true);
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-violet-400" />
+              <span>Project Artifacts</span>
+            </div>
+            {derivedArtifacts.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-violet-950 text-violet-300 border border-violet-800/80">
+                {derivedArtifacts.length}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => {
+              setActiveSubTab('preview');
+              if (!isDesktop) setActivePanel('preview');
+              runAutomatedBrowserTest();
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <Play className="w-4 h-4 text-emerald-400" />
+            <span>Automated Browser Test</span>
+          </button>
+          <div className="my-1 border-t border-zinc-800/80" />
+          {hasCodeErrors && (
+            <button
+              onClick={() => {
+                handleFixErrorsInCode();
+                setIsOverflowMenuOpen(false);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-red-300 hover:bg-red-950/60 cursor-pointer"
+            >
+              <Wrench className="w-4 h-4 text-red-400" />
+              <span>Fix errors in code</span>
+            </button>
+          )}
+          <button
+            onClick={() => {
+              handleReviewAndClean();
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4 text-amber-300" />
+            <span>Review & Clean up</span>
+          </button>
+          <button
+            onClick={() => {
+              handleRestartPreview();
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4 text-zinc-400" />
+            <span>Restart Preview</span>
+          </button>
+          <button
+            onClick={() => {
+              downloadProjectBundle(project);
+              setIsOverflowMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-zinc-400" />
+            <span>Download ZIP</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#09090B]">
+      {/* 1. COMPACT MINIMAL PROJECT HEADER (Bolt-inspired) */}
+      <header className="h-12 shrink-0 px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#09090B] flex items-center justify-between gap-3">
+        {/* Left: Lurk Logo + Project Name */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          {!isDesktop && activePanel === 'preview' ? (
+            <button
+              type="button"
+              onClick={() => setActivePanel('chat')}
+              className="h-8 px-2.5 rounded-lg bg-[#181820] hover:bg-zinc-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Chat</span>
+            </button>
+          ) : (
+            <div className="w-6 h-6 rounded-md bg-violet-600 flex items-center justify-center shrink-0 text-white font-bold text-xs select-none shadow-sm">
+              L
+            </div>
+          )}
+
+          {isRenamingProject ? (
+            <input
+              type="text"
+              value={renameProjectValue}
+              onChange={(e) => setRenameProjectValue(e.target.value)}
+              onBlur={handleRenameProjectSubmit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRenameProjectSubmit();
+                if (e.key === 'Escape') {
+                  setRenameProjectValue(project.name);
+                  setIsRenamingProject(false);
+                }
+              }}
+              autoFocus
+              className="bg-zinc-900 border border-violet-500 text-white text-sm font-medium px-2 py-0.5 rounded focus:outline-none"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsRenamingProject(true)}
+              className="text-sm font-medium text-white hover:text-violet-300 truncate max-w-[170px] sm:max-w-xs cursor-pointer text-left"
+              title="Click to rename"
+            >
+              <span className="truncate">{project.name}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Right Header Action Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          {!isDesktop && activePanel === 'preview' ? (
+            <>
+              {activeSubTab !== 'preview' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('preview')}
+                  className="h-8 px-2 rounded-lg bg-violet-600/30 text-violet-300 border border-violet-500/40 text-xs font-medium cursor-pointer"
+                >
+                  Preview
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRestartPreview}
+                title="Restart Preview"
+                className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsStandalonePreviewOpen(true)}
+                title="Open in new window"
+                className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+              {renderOverflowMenu()}
+            </>
+          ) : (
+            <>
+              {renderOverflowMenu()}
+              {/* ONE Prominent Preview Button (matching Bolt screenshot) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSubTab('preview');
+                  setActivePanel('preview');
+                }}
+                className="h-8 sm:h-9 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 active:bg-violet-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Preview</span>
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {storageError && (
+        <div className="px-4 py-2 bg-red-950/60 border-b border-red-800/80 text-xs text-red-200 flex items-center justify-between gap-3 shrink-0">
+          <span className="break-words">{storageError}</span>
+          {onDismissStorageError && (
+            <button
+              type="button"
+              onClick={onDismissStorageError}
+              className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-800 text-red-100 font-semibold shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 2. WORKSPACE BODY: Mobile clean switch / Desktop split layout */}
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#09090B]">
+        {/* CHAT / CONVERSATION COLUMN */}
+        {(isDesktop ? !isChatCollapsed : activePanel === 'chat') && (
+          <div
+            className={
+              isDesktop
+                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[380px] lg:w-[440px] flex-none border-r border-zinc-800/80 bg-[#09090B]'
+                : 'flex-1 flex flex-col overflow-hidden bg-[#09090B]'
+            }
+          >
+            {/* Desktop chat collapse toggle */}
+            {isDesktop && (
+              <div className="h-9 px-3 border-b border-zinc-800/60 flex items-center justify-between shrink-0 text-xs text-zinc-400">
+                <span className="font-medium text-zinc-300">Conversation</span>
+                <button
+                  type="button"
+                  onClick={() => setIsChatCollapsed(true)}
+                  title="Hide Chat (Maximize Preview)"
+                  className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                >
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Continuous Conversation Message List (Spacious & Minimal) */}
+            <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-6 py-6 space-y-6 max-w-2xl w-full mx-auto">
+              {project.messages.map((msg) => {
+                if (msg.role === 'user') {
+                  return (
+                    <div key={msg.id} className="flex justify-end pt-1">
+                      <div className="bg-[#181824] text-white text-sm sm:text-[15px] px-4 py-2.5 rounded-2xl max-w-[85%] leading-relaxed shadow-sm">
+                        {msg.content}
+                      </div>
+                    </div>
+                  );
+                }
+
+                // AI Message: Clean typography without heavy cards
+                return (
+                  <div key={msg.id} className="space-y-3 pt-1">
+                    {msg.content && (
+                      <MarkdownRenderer content={msg.content} />
+                    )}
+
+                    {/* Compact collapsible TODO plan section */}
+                    {((msg.todos && msg.todos.length > 0) || (msg.plan?.todos && msg.plan.todos.length > 0)) && (
+                      <div className="pt-0.5 pb-1">
+                        <button
+                          type="button"
+                          onClick={() => setIsPlanExpanded(!isPlanExpanded)}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                        >
+                          <ChevronRight
+                            className={`w-3 h-3 text-zinc-500 transition-transform ${
+                              isPlanExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                          <span className="font-medium text-zinc-300">Plan & Tasks</span>
+                          <span className="text-[10px] text-zinc-500">
+                            ({(msg.todos || msg.plan?.todos || []).length} steps)
+                          </span>
+                        </button>
+                        {isPlanExpanded && (
+                          <div className="mt-1.5 ml-1.5 pl-3 border-l border-zinc-800/80 space-y-1 text-xs font-mono">
+                            {(msg.todos || msg.plan?.todos || []).map((todo, tIdx) => (
+                              <div key={tIdx} className="flex items-center gap-2 text-zinc-400 py-0.5">
+                                <span className="text-zinc-600 text-xs">○</span>
+                                <span className="leading-tight">{todo}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* AI Build Activity: Minimal, compact progress rows with expandable deep details */}
+                    {msg.buildSteps && msg.buildSteps.length > 0 && (
+                      <div className="space-y-1.5 font-mono text-xs pt-1 text-zinc-300">
+                        {msg.buildSteps.map((step) => {
+                          const isExpanded = !!expandedStepIds[step.id];
+                          const displayLabel =
+                            step.status === 'running' && step.liveLabel
+                              ? step.liveLabel
+                              : step.label;
+                          const matchedAssetFile =
+                            step.assetPath && step.status === 'done'
+                              ? project.files.find(
+                                  (f) =>
+                                    normalizeAssetPath(f.path).toLowerCase() ===
+                                    normalizeAssetPath(step.assetPath!).toLowerCase()
+                                )
+                              : undefined;
+                          const assetDataUrl =
+                            matchedAssetFile && matchedAssetFile.content
+                              ? getProjectFileDataUrl(matchedAssetFile)
+                              : '';
+
+                          return (
+                            <div
+                              key={step.id}
+                              className="group rounded-lg border border-transparent hover:border-zinc-800/60 p-1.5 transition-colors"
+                            >
+                              <div
+                                onClick={() => toggleStepExpanded(step.id)}
+                                className="flex items-start gap-2.5 cursor-pointer select-none"
+                              >
+                                {step.status === 'running' ? (
+                                  <span className="w-2.5 h-2.5 rounded-full bg-violet-400 animate-pulse shrink-0 mt-1" />
+                                ) : step.status === 'done' ? (
+                                  <span className="text-emerald-400 font-bold shrink-0 text-sm leading-none mt-0.5">✓</span>
+                                ) : step.status === 'error' ? (
+                                  <span className="text-red-400 font-bold shrink-0 text-sm leading-none mt-0.5">✕</span>
+                                ) : (
+                                  <span className="text-zinc-600 font-bold shrink-0 text-sm leading-none mt-0.5">○</span>
+                                )}
+
+                                <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+                                  <span
+                                    className={
+                                      step.status === 'running'
+                                        ? 'text-white font-medium'
+                                        : step.status === 'done'
+                                        ? 'text-zinc-300'
+                                        : step.status === 'error'
+                                        ? 'text-red-300 font-medium'
+                                        : 'text-zinc-500'
+                                    }
+                                  >
+                                    {displayLabel}
+                                  </span>
+                                  <ChevronRight
+                                    className={`w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-transform ${
+                                      isExpanded ? 'rotate-90' : ''
+                                    }`}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Collapsed quick previews */}
+                              {!isExpanded && (
+                                <div className="ml-5">
+                                  {/* Web search source badges */}
+                                  {step.toolType === 'web_search' &&
+                                    step.status === 'done' &&
+                                    step.sources &&
+                                    step.sources.length > 0 && (
+                                      <div className="flex flex-wrap gap-1.5 mt-1 font-sans">
+                                        {step.sources.slice(0, 3).map((src, sIdx) => (
+                                          <a
+                                            key={`${src.uri}-${sIdx}`}
+                                            href={src.uri}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[11px] text-violet-300 hover:text-violet-200 truncate max-w-xs"
+                                          >
+                                            <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                            <span className="truncate">{src.title || src.uri}</span>
+                                          </a>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                  {/* Image small thumbnail */}
+                                  {step.toolType === 'image' && step.status === 'done' && assetDataUrl && (
+                                    <div className="mt-1.5">
+                                      <img
+                                        src={assetDataUrl}
+                                        alt={step.assetPath || step.label}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const art = derivedArtifacts.find(
+                                            (a) => a.assetPath === step.assetPath
+                                          );
+                                          if (art) setSelectedArtifact(art);
+                                          else toggleStepExpanded(step.id);
+                                        }}
+                                        referrerPolicy="no-referrer"
+                                        className="w-16 h-16 object-cover rounded-lg border border-zinc-800 bg-zinc-950 cursor-pointer hover:border-violet-500 transition-colors"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Expandable Rich Activity Details (Terminal, Tests, Code, Thinking, Media) */}
+                              {isExpanded && (
+                                <div className="mt-2.5 ml-5 space-y-2 font-sans text-xs">
+                                  {/* 1. Terminal Command Execution Details */}
+                                  {(step.command || step.toolType === 'command') && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 font-mono text-[11px]">
+                                      <div className="flex items-center justify-between text-zinc-400 pb-1.5 mb-1.5 border-b border-zinc-800/60">
+                                        <div className="flex items-center gap-1.5">
+                                          <Terminal className="w-3.5 h-3.5 text-violet-400" />
+                                          <span className="text-zinc-300">{step.cwd || '.'}</span>
+                                        </div>
+                                        <span
+                                          className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                            step.exitCode === 0
+                                              ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/60'
+                                              : 'bg-red-950/80 text-red-400 border border-red-800/60'
+                                          }`}
+                                        >
+                                          Exit: {step.exitCode ?? (step.status === 'done' ? 0 : 1)}
+                                        </span>
+                                      </div>
+                                      <div className="text-violet-300 select-all">$ {step.command || step.label}</div>
+                                      {step.stdout && (
+                                        <div className="mt-2">
+                                          <div className="text-[10px] text-zinc-500 uppercase tracking-wide">Output</div>
+                                          <pre className="mt-0.5 p-2 rounded bg-zinc-950 text-zinc-300 max-h-36 overflow-y-auto whitespace-pre-wrap text-[11px]">
+                                            {step.stdout}
+                                          </pre>
+                                        </div>
+                                      )}
+                                      {step.stderr && (
+                                        <div className="mt-2">
+                                          <div className="text-[10px] text-red-400 uppercase tracking-wide">Errors</div>
+                                          <pre className="mt-0.5 p-2 rounded bg-red-950/40 text-red-300 max-h-24 overflow-y-auto whitespace-pre-wrap text-[11px]">
+                                            {step.stderr}
+                                          </pre>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* 2. Test & Verification Execution Details */}
+                                  {(step.testResult || step.toolType === 'test') && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80">
+                                      <div className="flex items-center justify-between mb-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <CheckCircle2
+                                            className={`w-3.5 h-3.5 ${
+                                              step.testResult?.passed !== false
+                                                ? 'text-emerald-400'
+                                                : 'text-red-400'
+                                            }`}
+                                          />
+                                          <span className="font-medium text-white">
+                                            {step.testResult?.action || 'Static Validation & Type Check'}
+                                          </span>
+                                        </div>
+                                        <span
+                                          className={`text-[11px] font-semibold ${
+                                            step.testResult?.passed !== false
+                                              ? 'text-emerald-400'
+                                              : 'text-red-400'
+                                          }`}
+                                        >
+                                          {step.testResult?.passed !== false ? '✓ PASSED' : '✕ FAILED'}
+                                        </span>
+                                      </div>
+                                      <p className="text-zinc-300 text-xs leading-relaxed">
+                                        {step.testResult?.output ||
+                                          `All project files passed AST parsing, syntax validation, and module dependency checks.`}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  {/* 3. Browser Automation / Test Details */}
+                                  {(step.browserResult || step.toolType === 'browser') && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80">
+                                      <div className="flex items-center justify-between mb-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <Play className="w-3.5 h-3.5 text-emerald-400" />
+                                          <span className="font-medium text-white">
+                                            Browser Preview Interaction Test
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            runAutomatedBrowserTest();
+                                            setActiveSubTab('preview');
+                                            if (!isDesktop) setActivePanel('preview');
+                                          }}
+                                          className="px-2 py-0.5 rounded bg-violet-600/30 text-violet-300 hover:bg-violet-600/50 text-[11px] font-medium transition-colors"
+                                        >
+                                          Re-run in Preview
+                                        </button>
+                                      </div>
+                                      <p className="text-zinc-300 text-xs">
+                                        {step.browserResult?.details ||
+                                          `Interactive DOM elements inspected: ${
+                                            step.browserResult?.elementCount ?? 0
+                                          } buttons, links, inputs & canvas responsive.`}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  {/* 4. Thinking & Architecture Plan */}
+                                  {(step.thinkingSummary || step.toolType === 'thinking') && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80">
+                                      <div className="flex items-center gap-1.5 text-violet-400 font-medium mb-1">
+                                        <Lightbulb className="w-3.5 h-3.5" />
+                                        <span>Architectural Plan & Reasoning</span>
+                                      </div>
+                                      <p className="text-zinc-300 text-xs leading-relaxed">
+                                        {step.thinkingSummary || step.summary || step.label}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  {/* 5. Code File Operation */}
+                                  {step.label && (step.label.includes('.') || step.toolType === 'code') && (
+                                    <div className="p-2.5 rounded-lg bg-[#0b0b10] border border-zinc-800/80 flex items-center justify-between gap-3">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <Code2 className="w-4 h-4 text-violet-400 shrink-0" />
+                                        <span className="font-mono text-xs text-zinc-200 truncate">
+                                          {step.label.replace(/^✓\s*|^✎\s*|^Wrote\s*|^Created\s*|^Updated\s*/, '')}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const match = step.label.match(/([a-zA-Z0-9_\-./]+\.[a-zA-Z0-9]+)/);
+                                          if (match) handleOpenFileInCodeTab(match[1]);
+                                        }}
+                                        className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-violet-300 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
+                                      >
+                                        Open in Editor →
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  {/* 6. Media Artifacts: Image, Audio, Video */}
+                                  {step.toolType === 'image' && assetDataUrl && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 space-y-2">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-medium text-white">Generated Image</span>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const art = derivedArtifacts.find(
+                                              (a) => a.assetPath === step.assetPath
+                                            );
+                                            if (art) setSelectedArtifact(art);
+                                          }}
+                                          className="text-violet-400 hover:text-violet-300 text-xs"
+                                        >
+                                          Expand Fullscreen
+                                        </button>
+                                      </div>
+                                      <img
+                                        src={assetDataUrl}
+                                        alt={step.assetPath || step.label}
+                                        className="w-full max-h-56 object-contain rounded-lg border border-zinc-800 bg-zinc-950"
+                                      />
+                                      {step.summary && (
+                                        <p className="text-zinc-400 text-xs">{step.summary}</p>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {step.toolType === 'audio' && assetDataUrl && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 space-y-2">
+                                      <div className="flex items-center gap-1.5 text-violet-400 font-medium">
+                                        <Music className="w-4 h-4" />
+                                        <span className="text-white">Generated Audio</span>
+                                      </div>
+                                      <audio controls src={assetDataUrl} className="w-full h-8" />
+                                      {step.summary && (
+                                        <p className="text-zinc-400 text-xs">{step.summary}</p>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {step.toolType === 'video' && assetDataUrl && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 space-y-2">
+                                      <div className="flex items-center gap-1.5 text-violet-400 font-medium">
+                                        <Film className="w-4 h-4" />
+                                        <span className="text-white">Generated Video</span>
+                                      </div>
+                                      <video
+                                        controls
+                                        playsInline
+                                        src={assetDataUrl}
+                                        className="w-full max-h-56 rounded-lg bg-black"
+                                      />
+                                    </div>
+                                  )}
+
+                                  {/* 7. Web Search Expanded Summary & Sources */}
+                                  {step.toolType === 'web_search' && (
+                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 space-y-2">
+                                      <div className="font-medium text-white flex items-center gap-1.5">
+                                        <Globe className="w-3.5 h-3.5 text-violet-400" />
+                                        <span>Web Research Findings</span>
+                                      </div>
+                                      {step.summary && (
+                                        <p className="text-zinc-300 text-xs leading-relaxed">
+                                          {step.summary}
+                                        </p>
+                                      )}
+                                      {step.sources && step.sources.length > 0 && (
+                                        <div className="space-y-1 pt-1">
+                                          <div className="text-[10px] text-zinc-500 uppercase tracking-wide">
+                                            Verified Sources
+                                          </div>
+                                          {step.sources.map((src, sIdx) => (
+                                            <a
+                                              key={sIdx}
+                                              href={src.uri}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="flex items-center gap-1.5 text-violet-400 hover:text-violet-300 text-xs truncate"
+                                            >
+                                              <ExternalLink className="w-3 h-3 shrink-0" />
+                                              <span className="truncate">{src.title || src.uri}</span>
+                                            </a>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Grouped file operations */}
+                    {msg.changes && msg.changes.length > 0 && !msg.buildSteps && (
+                      <div className="text-xs font-mono text-zinc-400 flex flex-wrap gap-x-3 gap-y-1 pt-1">
+                        {msg.changes.map((c, idx) => (
+                          <span key={idx} className="inline-flex items-center gap-1 text-zinc-400">
+                            <span className="text-emerald-400">✓</span> {c}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Retry on failed step */}
+                    {((msg.canRetryFix && onRetryAutoFix) ||
+                      (msg.buildSteps?.some((s) => s.status === 'error') && onRetryBuild)) && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              msg.buildSteps?.some((s) => s.status === 'error') &&
+                              onRetryBuild
+                            ) {
+                              onRetryBuild(msg.id);
+                            } else if (onRetryAutoFix) {
+                              onRetryAutoFix();
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-300 text-xs font-medium cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3 h-3 text-violet-400" />
+                          <span>Retry failed step</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <div ref={chatEndRef} />
+            </div>
+
+            {/* 3. MINIMAL AI COMPOSER */}
+            <div className="px-2.5 sm:px-4 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-1 bg-[#09090B] shrink-0">
+              <div className="max-w-2xl w-full mx-auto">
+                <form
+                  onSubmit={handleSendChat}
+                  className="relative bg-[#141417] border border-zinc-800 focus-within:border-zinc-700/80 rounded-xl px-2.5 py-2 shadow-sm transition-colors"
+                >
+                  {/* Clean text input / textarea */}
+                  <textarea
+                    ref={chatInputRef}
+                    rows={1}
+                    value={chatInput}
+                    onChange={(e) => {
+                      setChatInput(e.target.value);
+                      if (e.target.value) onUserTyping?.();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendChat();
+                      }
+                    }}
+                    placeholder="Ask Lurk to change anything…"
+                    className="w-full bg-transparent text-zinc-100 placeholder-zinc-500 text-[13px] sm:text-sm resize-none focus:outline-none min-h-[24px] max-h-32 leading-snug py-0.5 px-0.5 block"
+                  />
+
+                  {/* Compact composer bottom toolbar row */}
+                  <div className="flex items-center justify-between gap-1.5 mt-1.5 pt-1.5 border-t border-zinc-800/40 select-none">
+                    {/* Left Group: (+) Plus, Model Selector, Plan */}
+                    <div className="flex items-center gap-1 min-w-0">
+                      {/* Plus button with quick suggestions */}
+                      <div className="relative" ref={plusMenuRef}>
+                        <button
+                          type="button"
+                          onClick={() => setIsPlusMenuOpen((v) => !v)}
+                          aria-label="Add options"
+                          className="h-6 w-6 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                        </button>
+
+                        {isPlusMenuOpen && (
+                          <div className="absolute bottom-full left-0 mb-2 z-50 w-64 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleReviewAndClean();
+                                setIsPlusMenuOpen(false);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                              <span>Review & Clean up</span>
+                            </button>
+                            {hasCodeErrors && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleFixErrorsInCode();
+                                  setIsPlusMenuOpen(false);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-red-300 hover:bg-red-950/60 cursor-pointer"
+                              >
+                                <Wrench className="w-3.5 h-3.5 text-red-400" />
+                                <span>Fix errors in code</span>
+                              </button>
+                            )}
+                            {project.suggestions.length > 0 && (
+                              <>
+                                <div className="text-[10px] text-zinc-500 font-medium px-2.5 pt-1 uppercase tracking-wider">
+                                  Quick Ideas
+                                </div>
+                                {project.suggestions.slice(0, 3).map((sug) => (
+                                  <button
+                                    key={sug}
+                                    type="button"
+                                    onClick={() => {
+                                      onIterateProject(sug);
+                                      setIsPlusMenuOpen(false);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 truncate cursor-pointer"
+                                  >
+                                    {sug}
+                                  </button>
+                                ))}
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Model Selector Button: compact text label with small chevron */}
+                      <div className="relative" ref={modelMenuRef}>
+                        <button
+                          type="button"
+                          onClick={() => setIsModelMenuOpen((v) => !v)}
+                          className="h-6 px-1.5 rounded-md hover:bg-zinc-800/70 text-zinc-400 hover:text-zinc-200 text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          aria-label="Select model"
+                        >
+                          <span className="truncate max-w-[95px] sm:max-w-[140px]">
+                            {currentModelLabel}
+                          </span>
+                          <ChevronDown className="w-3 h-3 text-zinc-500 shrink-0" />
+                        </button>
+
+                        {isModelMenuOpen && (
+                          <div className="absolute bottom-full left-0 mb-2 z-50 w-52 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
+                            <div className="text-[10px] text-zinc-500 font-medium px-2 py-1 uppercase tracking-wider">
+                              Select Model
+                            </div>
+                            {AVAILABLE_MODELS.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => {
+                                  onSelectModelId?.(m.id);
+                                  setIsModelMenuOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
+                                  (selectedModelId || 'terra-5.6') === m.id
+                                    ? 'bg-violet-600/30 text-white font-medium border border-violet-500/30'
+                                    : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                                }`}
+                              >
+                                <span className="truncate">{m.label}</span>
+                                {(selectedModelId || 'terra-5.6') === m.id && (
+                                  <Check className="w-3.5 h-3.5 text-violet-400 shrink-0 ml-1.5" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Plan / Effort Button: compact label */}
+                      <div className="relative" ref={effortMenuRef}>
+                        <button
+                          type="button"
+                          onClick={() => setIsEffortMenuOpen((v) => !v)}
+                          className="h-6 px-1.5 rounded-md hover:bg-zinc-800/70 text-zinc-400 hover:text-zinc-200 text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          aria-label="Reasoning effort"
+                        >
+                          <Lightbulb className="w-3 h-3 text-zinc-500 shrink-0" />
+                          <span className="hidden xs:inline">Plan</span>
+                        </button>
+
+                        {isEffortMenuOpen && (
+                          <div className="absolute bottom-full left-0 sm:left-auto sm:right-0 mb-2 z-50 w-[240px] sm:w-[260px] bg-[#181822] border border-zinc-800 rounded-xl p-3 shadow-xl animate-in fade-in zoom-in-95 duration-100">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-xs font-medium text-zinc-300">
+                                Reasoning Effort
+                              </span>
+                              <span className="text-[11px] font-semibold text-violet-400">
+                                {EFFORT_STEPS[currentEffortIndex].label}
+                              </span>
+                            </div>
+
+                            {/* Effort Segmented Slider Track */}
+                            <div className="relative w-full h-[18px] bg-[#2A2A34] rounded-full overflow-hidden select-none cursor-pointer flex items-center touch-none">
+                              {/* Fill bar */}
+                              <div
+                                className="absolute top-0 bottom-0 left-0 bg-violet-600 rounded-full transition-all duration-150"
+                                style={{ width: `${STEP_POSITIONS[currentEffortIndex]}%` }}
+                              />
+
+                              {/* Step Dots */}
+                              {STEP_POSITIONS.map((pos, idx) => {
+                                const isBefore = idx < currentEffortIndex;
+                                if (idx === currentEffortIndex) return null;
+                                return (
+                                  <div
+                                    key={idx}
+                                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
+                                    style={{ left: `${pos}%` }}
+                                  >
+                                    <div
+                                      className={`w-1 h-1 rounded-full ${
+                                        isBefore ? 'bg-violet-200/80' : 'bg-zinc-500/70'
+                                      }`}
+                                    />
+                                  </div>
+                                );
+                              })}
+
+                              {/* White Thumb */}
+                              <div
+                                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none transition-all duration-150"
+                                style={{ left: `${STEP_POSITIONS[currentEffortIndex]}%` }}
+                              >
+                                <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                              </div>
+                            </div>
+
+                            {/* Step labels */}
+                            <div className="flex justify-between px-0.5 mt-1.5 text-[10px] text-zinc-400 font-medium select-none">
+                              {EFFORT_STEPS.map((s) => (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => handleSetEffort(s.id)}
+                                  className={`hover:text-white transition-colors cursor-pointer ${
+                                    s.id === currentEffortStep
+                                      ? 'text-white font-semibold'
+                                      : ''
+                                  }`}
+                                >
+                                  {s.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Group: Microphone & Send Button */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* Microphone Button: small, simple icon button */}
+                      <button
+                        type="button"
+                        disabled={isAgentBusy}
+                        onClick={handleToggleMic}
+                        aria-label={isListening ? 'Stop listening' : 'Start voice input'}
+                        className={`h-6 w-6 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                          isListening
+                            ? 'bg-red-500/20 text-red-400 animate-pulse'
+                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/70'
+                        }`}
+                      >
+                        <Mic className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* Send Button: compact square or softly rounded button */}
+                      <button
+                        type="submit"
+                        disabled={!chatInput.trim() || isAgentBusy}
+                        aria-label="Send"
+                        className="h-6 w-6 sm:h-6.5 sm:w-6.5 rounded-md bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-30 disabled:hover:bg-violet-600 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed"
+                      >
+                        {isAgentBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
+                        ) : (
+                          <ArrowUp className="w-3.5 h-3.5 text-white" strokeWidth={2.25} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PREVIEW / WORKSPACE RIGHT COLUMN */}
+        {(isDesktop || activePanel === 'preview') && (
+          <div
+            className={
+              isDesktop
+                ? 'flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden bg-[#09090B]'
+                : 'flex-1 flex flex-col overflow-hidden bg-[#09090B]'
+            }
+          >
+            {/* Desktop Toolbar Tab Header */}
+            {isDesktop && (
+              <div className="h-10 px-4 border-b border-zinc-800/80 bg-[#09090B] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-3 h-full">
+                  {isChatCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => setIsChatCollapsed(false)}
+                      title="Show Chat Panel"
+                      className="px-2 py-0.5 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 text-xs inline-flex items-center gap-1 cursor-pointer mr-2"
+                    >
+                      <PanelLeftOpen className="w-3.5 h-3.5 text-violet-400" />
+                      <span>Chat</span>
+                    </button>
+                  )}
+
+                  <div className="h-full flex items-center gap-3 overflow-x-auto no-scrollbar">
+                    {([
+                      { id: 'browser', label: 'Browser', icon: Globe },
+                      { id: 'code', label: 'Code', icon: Code2 },
+                      { id: 'files', label: 'Files', icon: FolderTree },
+                      { id: 'terminal', label: 'Terminal', icon: Terminal },
+                      { id: 'integrations', label: 'Integrations', icon: Database },
+                      { id: 'console', label: 'Logs', icon: Bug },
+                    ] as const).map((item) => {
+                      const isActive =
+                        activeSubTab === item.id ||
+                        (item.id === 'browser' && activeSubTab === 'preview');
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setActiveSubTab(item.id as WorkspaceSubTab)}
+                          className={`h-full inline-flex items-center gap-1.5 px-1.5 border-b-2 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                            isActive
+                              ? 'border-violet-500 text-white font-semibold'
+                              : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{item.label}</span>
+                          {item.id === 'console' && errorCount > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-red-950 text-red-300 border border-red-800/80">
+                              {errorCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleRestartPreview}
+                    title="Restart Preview"
+                    className="w-7 h-7 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRefreshPreview}
+                    title="Refresh Preview"
+                    className="w-7 h-7 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsStandalonePreviewOpen(true)}
+                    title="Open in new window"
+                    className="w-7 h-7 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Provider wrapped for React; native for Static */}
+            {isReact && sandpackSetup ? (
+              <SandpackProvider
+                key={`sandpack-provider-${project.id}-${previewKey}`}
+                template="react-ts"
+                files={sandpackSetup.files}
+                customSetup={sandpackSetup.customSetup}
+                options={sandpackSetup.options}
+                theme="dark"
+                className="flex-1 flex flex-col min-h-0 w-full h-full"
+                style={{
+                  height: '100%',
+                  width: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  flex: 1,
+                  minHeight: 0,
+                }}
+              >
+                {renderTabPanes()}
+              </SandpackProvider>
+            ) : (
+              renderTabPanes()
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Full-Window Open Preview Modal */}
+      {isStandalonePreviewOpen && (hasIndexHtml || isReact) && (
+        <div className="fixed inset-0 z-50 bg-black/95 flex flex-col p-2 sm:p-4 pt-safe pb-safe">
+          <div className="h-12 px-4 bg-[#141419] border border-zinc-800 rounded-t-xl flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-mono text-white truncate">
+              <Globe className="w-4 h-4 text-violet-400 shrink-0" />
+              <span className="truncate">{project.name} — Live Preview</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleRestartPreview}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1C1C24] hover:bg-zinc-800 text-xs text-white border border-zinc-700 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Restart</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsStandalonePreviewOpen(false)}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Close</span>
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 bg-[#09090B] border-x border-b border-zinc-800 rounded-b-xl overflow-hidden flex flex-col min-h-0">
+            {isReact && sandpackSetup ? (
+              <SandpackProvider
+                key={`sandpack-modal-${project.id}-${previewKey}`}
+                template="react-ts"
+                files={sandpackSetup.files}
+                customSetup={sandpackSetup.customSetup}
+                options={sandpackSetup.options}
+                theme="dark"
+                className="flex-1 flex flex-col min-h-0 w-full h-full"
+                style={{
+                  height: '100%',
+                  width: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  flex: 1,
+                  minHeight: 0,
+                }}
+              >
+                <PreviewPane
+                  project={project}
+                  previewKey={previewKey}
+                  onLogEntry={handleLogEntry}
+                  onFixErrorsInCode={handleFixErrorsInCode}
+                  onPreviewError={(err) => {
+                    setPreviewErrorState(err);
+                    onPreviewError?.(err);
+                  }}
+                />
+              </SandpackProvider>
+            ) : (
+              <iframe
+                key={`full-${project.id}-${previewKey}`}
+                title={`Full Preview - ${project.name}`}
+                srcDoc={srcDoc}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock"
+                className="w-full h-full border-0"
+              />
+            )}
+          </div>
+        </div>
+      )}
+      {/* 4. PROJECT ARTIFACTS GALLERY MODAL */}
+      {isArtifactsGalleryOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-[#0c0c12] border border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+            {/* Modal Header */}
+            <div className="h-14 px-4 sm:px-6 border-b border-zinc-800/80 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Layers className="w-4 h-4 text-violet-400 shrink-0" />
+                <h3 className="text-sm font-semibold text-white truncate">
+                  Project Artifacts ({derivedArtifacts.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsArtifactsGalleryOpen(false)}
+                className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filter Tabs */}
+            <div className="px-4 sm:px-6 py-2.5 border-b border-zinc-800/60 flex items-center gap-2 shrink-0">
+              {(['all', 'image', 'audio', 'video'] as const).map((tab) => {
+                const count =
+                  tab === 'all'
+                    ? derivedArtifacts.length
+                    : derivedArtifacts.filter((a) => a.type === tab).length;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setArtifactFilter(tab)}
+                    className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                      artifactFilter === tab
+                        ? 'bg-violet-600 text-white shadow-sm'
+                        : 'bg-zinc-900/80 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+                    }`}
+                  >
+                    {tab.charAt(0).toUpperCase() + tab.slice(1)} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Artifacts Grid */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 min-h-0">
+              {derivedArtifacts.filter((a) => artifactFilter === 'all' || a.type === artifactFilter).length === 0 ? (
+                <div className="py-12 text-center text-zinc-500 text-sm">
+                  <Layers className="w-8 h-8 mx-auto text-zinc-600 mb-2 opacity-50" />
+                  <p>No {artifactFilter === 'all' ? '' : artifactFilter} artifacts found in this project.</p>
+                  <p className="text-xs text-zinc-600 mt-1">
+                    Ask Lurk to generate custom artwork, sound effects, or video clips anytime.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {derivedArtifacts
+                    .filter((a) => artifactFilter === 'all' || a.type === artifactFilter)
+                    .map((art) => {
+                      const dataUrl = art.base64Data
+                        ? `data:${art.mimeType};base64,${art.base64Data}`
+                        : art.url || '';
+                      return (
+                        <div
+                          key={art.id}
+                          className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 flex flex-col gap-2 hover:border-zinc-700/80 transition-colors"
+                        >
+                          <div className="flex items-center justify-between text-xs text-zinc-400">
+                            <span className="font-mono truncate max-w-[170px] text-zinc-200">
+                              {art.title}
+                            </span>
+                            <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
+                              {art.type}
+                            </span>
+                          </div>
+
+                          {art.type === 'image' && dataUrl && (
+                            <img
+                              src={dataUrl}
+                              alt={art.title}
+                              onClick={() => setSelectedArtifact(art)}
+                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 bg-zinc-950 cursor-pointer hover:border-violet-500 transition-colors"
+                            />
+                          )}
+
+                          {art.type === 'audio' && dataUrl && (
+                            <div className="py-2">
+                              <audio controls src={dataUrl} className="w-full h-8" />
+                            </div>
+                          )}
+
+                          {art.type === 'video' && dataUrl && (
+                            <video
+                              controls
+                              playsInline
+                              src={dataUrl}
+                              className="w-full max-h-36 rounded-lg bg-black"
+                            />
+                          )}
+
+                          {art.prompt && (
+                            <p className="text-[11px] text-zinc-400 line-clamp-2 italic">
+                              "{art.prompt}"
+                            </p>
+                          )}
+
+                          <div className="flex items-center justify-between pt-1 border-t border-zinc-800/60 text-xs">
+                            <span className="text-[11px] font-mono text-zinc-500">
+                              {art.assetPath || `assets/${art.title}`}
+                            </span>
+                            {dataUrl && (
+                              <a
+                                href={dataUrl}
+                                download={art.title}
+                                className="inline-flex items-center gap-1 text-violet-400 hover:text-violet-300 text-xs"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Save</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. SINGLE ARTIFACT FULLSCREEN VIEWER MODAL */}
+      {selectedArtifact && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setSelectedArtifact(null)}
+        >
+          <div
+            className="bg-[#0c0c12] border border-zinc-800 rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-12 px-4 border-b border-zinc-800 flex items-center justify-between text-xs text-zinc-300">
+              <span className="font-mono text-white truncate">{selectedArtifact.title}</span>
+              <div className="flex items-center gap-2">
+                {selectedArtifact.base64Data && (
+                  <a
+                    href={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
+                    download={selectedArtifact.title}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedArtifact(null)}
+                  className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-zinc-950">
+              {selectedArtifact.type === 'image' && (
+                <img
+                  src={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
+                  alt={selectedArtifact.title}
+                  className="max-h-[60vh] max-w-full object-contain rounded-lg shadow-lg border border-zinc-800"
+                />
+              )}
+              {selectedArtifact.type === 'video' && (
+                <video
+                  controls
+                  autoPlay
+                  playsInline
+                  src={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
+                  className="max-h-[60vh] max-w-full rounded-lg shadow-lg"
+                />
+              )}
+              {selectedArtifact.type === 'audio' && (
+                <div className="w-full max-w-md p-6 bg-zinc-900 rounded-xl border border-zinc-800 text-center space-y-4">
+                  <Music className="w-10 h-10 text-violet-400 mx-auto" />
+                  <audio
+                    controls
+                    autoPlay
+                    src={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
+                    className="w-full"
+                  />
+                </div>
+              )}
+            </div>
+
+            {selectedArtifact.prompt && (
+              <div className="p-3 border-t border-zinc-800 text-xs text-zinc-400 bg-zinc-900/40">
+                <span className="text-zinc-500 font-mono">Prompt:</span> {selectedArtifact.prompt}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "Lurk",
+  "description": "AI-powered browser app and game builder that plans, codes, tests, previews, and iterates on full web projects from natural language.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

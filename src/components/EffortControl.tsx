@@ -325,7 +325,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         aria-label={`Model and effort: ${modelLabel} ${activeEffortObj.label}`}
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="h-10 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-transparent active:bg-transparent text-[13px] font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
+        className="h-10 px-3 translate-x-1.5 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-transparent active:bg-transparent text-[13px] font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
       >
         <span className="truncate max-w-[112px] sm:max-w-[150px]">
           {modelLabel} {activeEffortObj.label}

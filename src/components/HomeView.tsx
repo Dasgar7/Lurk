@@ -95,7 +95,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 100), 280)}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 64), 220)}px`;
   }, [prompt]);
 
   const handleToggleMic = () => {
@@ -223,11 +223,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Main Prompt Input Card */}
           <form
             onSubmit={handleSubmit}
-            className="relative bg-[#151517] border border-white/[0.09] focus-within:border-white/25 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.8)] rounded-[24px] p-4 sm:p-6 transition-colors duration-150 ease-out"
+            className="relative bg-[#151517] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
           >
             <textarea
               ref={textareaRef}
-              rows={4}
+              rows={2}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -236,7 +236,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }
               }}
               placeholder="Describe what you want to build…"
-              className="w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[112px] leading-relaxed block"
+              className="w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[64px] leading-relaxed block"
             />
 
             {isAgentBusy && currentActivityText && (
@@ -245,7 +245,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 mt-4 pt-3.5 border-t border-white/[0.07] select-none">
+            <div className="flex items-center justify-between gap-2 mt-2 select-none">
               <div
                 className="relative flex items-center gap-1.5 min-w-0"
               >

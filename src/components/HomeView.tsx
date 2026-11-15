@@ -223,7 +223,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Main Prompt Input Card */}
           <form
             onSubmit={handleSubmit}
-            className="relative bg-[#151517] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
+            className="relative bg-[#292929] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
           >
             <textarea
               ref={textareaRef}

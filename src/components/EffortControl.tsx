@@ -200,7 +200,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
             >
               {/* Vibrant Electric Blue active portion */}
               <div
-                className="absolute top-0 bottom-0 left-0 bg-[#2F80ED] rounded-full transition-all duration-150"
+                className="absolute top-0 bottom-0 left-0 bg-white rounded-full transition-all duration-150"
                 style={{
                   width: `${thumbLeft}%`,
                 }}
@@ -278,13 +278,13 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                       onClick={() => onSelectModelId?.(m.id)}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                         selectedModelId === m.id
-                          ? 'bg-[#2F80ED]/20 text-white font-medium border border-[#2F80ED]/40'
+                          ? 'bg-white/20 text-white font-medium border border-[#2F80ED]/40'
                           : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
                       }`}
                     >
                       <span className="truncate">{m.label}</span>
                       {selectedModelId === m.id && (
-                        <Check className="w-3.5 h-3.5 text-[#2F80ED] shrink-0 ml-1.5" />
+                        <Check className="w-3.5 h-3.5 text-white shrink-0 ml-1.5" />
                       )}
                     </button>
                   ))}
@@ -302,7 +302,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                     type="button"
                     onClick={onToggleFlash}
                     className={`relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                      flash ? 'bg-[#2F80ED]' : 'bg-zinc-800'
+                      flash ? 'bg-white' : 'bg-zinc-800'
                     }`}
                   >
                     <span
@@ -325,7 +325,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         aria-label={`Model and effort: ${modelLabel} ${activeEffortObj.label}`}
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="min-h-10 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-white/[0.055] border border-white/[0.08] hover:bg-white/[0.10] active:bg-white/[0.12] text-[13px] font-medium text-zinc-200 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
+        className="min-h-11 px-3.5 rounded-xl inline-flex items-center justify-center gap-1.5 bg-white/[0.055] border border-white/[0.08] hover:bg-white/[0.10] active:bg-white/[0.12] text-[13px] font-medium text-zinc-200 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
       >
         <span className="truncate max-w-[112px] sm:max-w-[150px]">
           {modelLabel} {activeEffortObj.label}
@@ -345,7 +345,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           disabled={isAgentBusy}
           aria-label={isListening ? 'Stop listening' : 'Start voice input'}
           onClick={onToggleMic}
-          className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-white/[0.12] cursor-pointer border border-white/[0.08] ${
+          className={`min-h-11 min-w-11 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-white/[0.12] cursor-pointer border border-white/[0.08] ${
             isListening
               ? 'bg-red-500/15 text-red-300 border-red-500/20'
               : 'bg-white/[0.055] text-zinc-300 hover:text-white hover:bg-white/[0.10]'
@@ -362,7 +362,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           onClick={onSend}
           disabled={!canSend || isAgentBusy}
           aria-label="Send"
-          className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 hover:bg-violet-500 active:bg-white/[0.12] disabled:opacity-35 text-white shadow-[0_4px_16px_rgba(139,92,246,0.22)] transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed"
+          className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white hover:bg-zinc-200 active:bg-zinc-300 disabled:opacity-35 text-black shadow-none transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed"
         >
           {isAgentBusy ? (
             <Loader2 className="w-[18px] h-[18px] animate-spin" />

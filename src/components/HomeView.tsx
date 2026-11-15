@@ -202,7 +202,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
           style={{
             background:
-              'linear-gradient(180deg, #F4FFF7 0%, #CFF8DB 25%, #7BEFA0 55%, #2FE066 80%, #09090B 100%)',
+              'linear-gradient(180deg, #141416 0%, #101012 58%, #09090B 100%)',
           }}
         />
 
@@ -210,12 +210,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Headline & Subtitle */}
           <div className="text-center mb-7 sm:mb-9 px-2">
             <h1
-              className="text-2xl sm:text-4xl font-bold text-[#04210F] tracking-tight mb-2.5"
+              className="text-2xl sm:text-4xl font-bold text-white tracking-tight mb-2.5"
               style={{ textWrap: 'balance' }}
             >
               What will you create today?
             </h1>
-            <p className="text-sm sm:text-base text-[#14532D] font-medium">
+            <p className="text-sm sm:text-base text-zinc-400 font-normal">
               Start with an idea. Lurk helps you bring it to life.
             </p>
           </div>
@@ -223,7 +223,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Main Prompt Input Card */}
           <form
             onSubmit={handleSubmit}
-            className="relative bg-[#151719]/95 backdrop-blur-xl border border-white/10 focus-within:border-emerald-400/60 shadow-[0_24px_70px_-24px_rgba(16,185,90,0.35)] rounded-[26px] p-5 sm:p-6 transition-colors duration-150 ease-out"
+            className="relative bg-[#151517] border border-white/[0.09] focus-within:border-white/25 shadow-[0_24px_70px_-28px_rgba(0,0,0,0.8)] rounded-[24px] p-4 sm:p-6 transition-colors duration-150 ease-out"
           >
             <textarea
               ref={textareaRef}
@@ -256,7 +256,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() =>
                     setOpenPopover((prev) => (prev === 'add' ? null : 'add'))
                   }
-                  className="h-10 w-10 sm:h-9 sm:w-9 rounded-xl bg-white/[0.055] hover:bg-white/[0.10] active:bg-white/[0.12] text-zinc-200 hover:text-white inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 border border-white/[0.08]"
+                  className="min-h-11 min-w-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] active:bg-white/[0.12] text-zinc-200 hover:text-white inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 border border-white/[0.08]"
                 >
                   <Plus className="w-5 h-5" strokeWidth={2} />
                 </button>

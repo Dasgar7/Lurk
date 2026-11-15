@@ -325,7 +325,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         aria-label={`Model and effort: ${modelLabel} ${activeEffortObj.label}`}
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="min-h-11 px-3.5 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-transparent active:bg-transparent text-[13px] font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
+        className="h-10 px-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-transparent active:bg-transparent text-[13px] font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
       >
         <span className="truncate max-w-[112px] sm:max-w-[150px]">
           {modelLabel} {activeEffortObj.label}
@@ -345,11 +345,11 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           disabled={isAgentBusy}
           aria-label={isListening ? 'Stop listening' : 'Start voice input'}
           onClick={onToggleMic}
-          className={`min-h-11 min-w-11 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
+          className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
             isListening ? 'text-red-300' : 'text-zinc-300 hover:text-white'
           }`}
         >
-          <Mic className="w-[18px] h-[18px]" />
+          <Mic className="w-5 h-5" />
         </button>
       )}
 
@@ -365,7 +365,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           {isAgentBusy ? (
             <Loader2 className="w-[18px] h-[18px] animate-spin" />
           ) : (
-            <ArrowUp className="w-5 h-5" strokeWidth={2.5} />
+            <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
           )}
         </button>
       )}

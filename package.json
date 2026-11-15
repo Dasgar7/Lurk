@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build:client": "vite build",
-    "build:server": "esbuild server.ts --platform=node --format=esm --target=node20 --bundle --packages=external --outfile=dist-server/server.js",
+    "build:server": "node node_modules/tsx/node_modules/esbuild/bin/esbuild server.ts --platform=node --format=esm --target=node20 --bundle --packages=external --outfile=dist-server/server.js",
     "build": "vite build && npm run build:server",
     "start": "node dist-server/server.js",
     "test": "vitest run",

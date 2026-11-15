@@ -155,7 +155,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative inline-flex items-center gap-2 ${className}`}
+      className={`relative inline-flex items-center gap-1 ${className}`}
     >
       {/* Anchor for Effort Pill Button & Popover */}
       <div className="relative inline-flex items-center">
@@ -325,13 +325,13 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         aria-label={`Model and effort: ${modelLabel} ${activeEffortObj.label}`}
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="h-10 px-3 translate-x-2 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-transparent active:bg-transparent text-[13px] font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
+        className="h-10 px-3 translate-x-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-white/[0.06] active:bg-white/[0.12] text-[13px] font-medium text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
       >
         <span className="truncate max-w-[112px] sm:max-w-[150px]">
           {modelLabel} {activeEffortObj.label}
         </span>
         <ChevronDown
-          className={`w-5 h-5 text-zinc-500 transition-transform ${
+          className={`w-5 h-5 text-white transition-transform ${
             isOpen ? 'rotate-180' : ''
           }`}
         />
@@ -346,7 +346,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           aria-label={isListening ? 'Stop listening' : 'Start voice input'}
           onClick={onToggleMic}
           className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
-            isListening ? 'text-red-300' : 'text-zinc-300 hover:text-white'
+            isListening ? 'text-red-300' : 'text-white'
           }`}
         >
           <Mic className="w-5 h-5" />

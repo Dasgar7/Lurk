@@ -325,7 +325,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         aria-label={`Model and effort: ${modelLabel} ${activeEffortObj.label}`}
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="min-h-11 px-3.5 rounded-xl inline-flex items-center justify-center gap-1.5 bg-white/[0.055] border border-white/[0.08] hover:bg-white/[0.10] active:bg-white/[0.12] text-[13px] font-medium text-zinc-200 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
+        className="min-h-11 px-3.5 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-transparent active:bg-transparent text-[13px] font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
       >
         <span className="truncate max-w-[112px] sm:max-w-[150px]">
           {modelLabel} {activeEffortObj.label}
@@ -345,10 +345,8 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           disabled={isAgentBusy}
           aria-label={isListening ? 'Stop listening' : 'Start voice input'}
           onClick={onToggleMic}
-          className={`min-h-11 min-w-11 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-white/[0.12] cursor-pointer border border-white/[0.08] ${
-            isListening
-              ? 'bg-red-500/15 text-red-300 border-red-500/20'
-              : 'bg-white/[0.055] text-zinc-300 hover:text-white hover:bg-white/[0.10]'
+          className={`min-h-11 min-w-11 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
+            isListening ? 'text-red-300' : 'text-zinc-300 hover:text-white'
           }`}
         >
           <Mic className="w-[18px] h-[18px]" />

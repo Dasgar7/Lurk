@@ -256,7 +256,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() =>
                     setOpenPopover((prev) => (prev === 'add' ? null : 'add'))
                   }
-                  className="h-10 w-10 rounded-xl bg-transparent hover:bg-transparent active:bg-transparent text-zinc-300 hover:text-white inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 border border-transparent"
+                  className="h-10 w-10 translate-y-0.5 rounded-xl bg-transparent hover:bg-transparent active:bg-transparent text-zinc-300 hover:text-white inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 border border-transparent"
                 >
                   <Plus className="w-5 h-5" strokeWidth={2} />
                 </button>

@@ -1,12 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Menu,
-  X,
-  Terminal,
-  LogIn,
-  User as UserIcon,
-} from 'lucide-react';
-import {
   Project,
   ProjectFile,
   TodoItem,
@@ -30,14 +23,12 @@ import {
   AgentActionResult,
   AgentActionPayload,
 } from './utils/agentActionDispatcher';
-import { Sidebar, NavTab, useIsDesktop } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { ProjectsView } from './components/ProjectsView';
 import { TemplatesView } from './components/TemplatesView';
 import { SettingsView } from './components/SettingsView';
 import { AuthModal } from './components/AuthModal';
-import { useAuth } from './contexts/AuthContext';
 import {
   DEFAULT_MODEL_ID,
   findModel,
@@ -48,7 +39,8 @@ import {
 const STORAGE_KEY_PROJECTS = 'lurk_projects_v1';
 const STORAGE_KEY_SETTINGS = 'lurk_settings_v1';
 const STORAGE_KEY_ACTIVE_JOB = 'lurk_active_job';
-const STORAGE_KEY_SIDEBAR_OPEN = 'lurk_sidebar_open';
+type NavTab = 'home' | 'workspace' | 'projects' | 'templates' | 'settings';
+
 const SETTINGS_VERSION = 2;
 
 const IDB_NAME = 'lurk_assets_db_v1';
@@ -1067,16 +1059,6 @@ export default function App() {
     () => projects[0]?.id || null
   );
   const [isAgentBusy, setIsAgentBusy] = useState<boolean>(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const isDesktop = useIsDesktop();
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_SIDEBAR_OPEN);
-      if (saved === 'true') return true;
-      if (saved === 'false') return false;
-    } catch {}
-    return false;
-  });
   const [selectedModelId, setSelectedModelId] = useState<string>(() => {
     try {
       return localStorage.getItem('lurk_selected_model') || 'terra-5.6';
@@ -1093,14 +1075,6 @@ export default function App() {
   };
   const [storageError, setStorageError] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY_SIDEBAR_OPEN,
-        desktopSidebarOpen ? 'true' : 'false'
-      );
-    } catch {}
-  }, [desktopSidebarOpen]);
 
   // Silently refresh discovered models once at startup if missing or older than 6 hours (never blocks rendering)
   useEffect(() => {
@@ -3704,163 +3678,14 @@ export default function App() {
     return () => window.removeEventListener('message', handleMessage);
   }, [currentProjectId, settings.autoRepairErrors, triggerAutoRepairSequence]);
 
-  const { user: authUser, openAuthModal } = useAuth();
-
   const latestActivityText =
     currentProject?.activities[currentProject.activities.length - 1]?.message ||
     'Planning project…';
 
   return (
     <div className="min-h-dvh h-dvh w-full max-w-full overflow-hidden flex flex-col bg-[#09090B] text-[#FAFAFA]">
-      {/* Global Top App Bar (Mobile & Desktop) */}
-      <div className="h-13 px-4 pt-safe border-b border-zinc-800/80 bg-[#0D0D11] flex items-center justify-between shrink-0">
-        <button
-          type="button"
-          onClick={() => setActiveTab('home')}
-          className="min-h-[44px] flex items-center gap-2.5 cursor-pointer"
-        >
-          <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center text-white">
-            <Terminal className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-bold text-base text-white">Lurk</span>
-        </button>
+      <main className="flex-1 min-w-0 overflow-hidden">
 
-        {isDesktop ? (
-          <div className="flex items-center gap-2">
-            {authUser ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('settings')}
-                title={authUser.email || authUser.displayName || 'Account'}
-                className="min-h-[36px] flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#18181F] hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-white transition-colors cursor-pointer"
-              >
-                {authUser.photoURL ? (
-                  <img
-                    src={authUser.photoURL}
-                    alt={authUser.displayName || 'User'}
-                    referrerPolicy="no-referrer"
-                    className="w-5 h-5 rounded-full object-cover"
-                  />
-                ) : (
-                  <UserIcon className="w-3.5 h-3.5 text-white" />
-                )}
-                <span className="max-w-[120px] truncate">
-                  {authUser.displayName || 'Account'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={openAuthModal}
-                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181F] hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-white transition-colors cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5 text-white" />
-                <span>Sign in</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setDesktopSidebarOpen((v) => !v)}
-              aria-label="Toggle sidebar"
-              aria-expanded={desktopSidebarOpen}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 cursor-pointer"
-            >
-              <Menu className="w-5 h-5 text-white" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {currentProject && activeTab !== 'workspace' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('workspace')}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-semibold cursor-pointer"
-              >
-                Open Workspace
-              </button>
-            )}
-            {authUser ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('settings')}
-                aria-label="Account settings"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-zinc-900 cursor-pointer"
-              >
-                {authUser.photoURL ? (
-                  <img
-                    src={authUser.photoURL}
-                    alt={authUser.displayName || 'User'}
-                    referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-full border border-zinc-700 object-cover"
-                  />
-                ) : (
-                  <UserIcon className="w-4 h-4 text-white" />
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={openAuthModal}
-                className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#18181F] hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-white cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5 text-white" />
-                <span>Sign in</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle navigation menu"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white hover:bg-zinc-900 cursor-pointer"
-            >
-              {mobileMenuOpen ? (
-                <X className="w-5 h-5 text-white" />
-              ) : (
-                <Menu className="w-5 h-5 text-white" />
-              )}
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Mobile Drawer Backdrop */}
-        {!isDesktop && mobileMenuOpen && (
-          <div
-            onClick={() => setMobileMenuOpen(false)}
-            className="fixed inset-0 z-40 bg-black/70 md:hidden"
-          />
-        )}
-
-        {/* Desktop Collapsible Left Sidebar + Mobile Drawer */}
-        <div
-          className={
-            !isDesktop
-              ? `${
-                  mobileMenuOpen ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden'
-                } h-full`
-              : `hidden md:flex h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-in-out ${
-                  desktopSidebarOpen ? 'md:w-[280px]' : 'md:w-0'
-                }`
-          }
-        >
-          <Sidebar
-            activeTab={activeTab}
-            onSelectTab={(tab) => {
-              setActiveTab(tab);
-              setMobileMenuOpen(false);
-            }}
-            currentProject={currentProject}
-            projectCount={projects.length}
-            onNewProject={() => {
-              setActiveTab('home');
-              setMobileMenuOpen(false);
-            }}
-          />
-        </div>
-
-        {/* Main Content Viewport */}
-        <main className="flex-1 flex min-w-0 overflow-hidden">
         {activeTab === 'home' && (
           <HomeView
             onStartBuild={handleStartBuild}
@@ -4092,8 +3917,7 @@ export default function App() {
             }}
           />
         )}
-        </main>
-      </div>
+      </main>
 
       <AuthModal />
     </div>

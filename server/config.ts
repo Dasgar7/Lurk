@@ -100,7 +100,8 @@ export function validateStartupConfig(): { valid: boolean; warnings: string[] } 
     config.geminiApiKey ||
     config.kimiApiKey ||
     config.openRouterApiKey ||
-    config.groqApiKey
+    config.groqApiKey ||
+    (process.env.COARENA_API_KEY || '').trim()
   );
 
   if (!hasAnyKey) {

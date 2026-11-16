@@ -330,14 +330,14 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         <span className="truncate max-w-[112px] sm:max-w-[150px] text-white">
           {modelLabel}
         </span>
-        <span className="shrink-0 text-zinc-400">
-          {activeEffortObj.label}
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-zinc-400">
+          <span>{activeEffortObj.label}</span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+              isOpen ? 'rotate-180' : ''
+            }`}
+          />
         </span>
-        <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
-            isOpen ? 'rotate-180' : ''
-          }`}
-        />
       </button>
     </div>
 

@@ -76,7 +76,7 @@ export function writeDiscovered(data: DiscoveredCache): void {
 
 export interface DiscoverResult {
   counts: { coarena: number };
-  errors: { nvidia?: string; openrouter?: string };
+  errors: { coarena?: string };
   models?: DiscoveredModel[];
 }
 
@@ -89,7 +89,7 @@ export async function refreshDiscoveredModels(
     if (!res.ok) {
       return {
         counts: { coarena: 0 },
-        errors: { nvidia: `HTTP ${res.status}` },
+        errors: { coarena: `HTTP ${res.status}` },
       };
     }
     const data = await res.json();
@@ -105,7 +105,7 @@ export async function refreshDiscoveredModels(
     return {
       counts: { nvidia: 0, openrouter: 0 },
       errors: {
-        nvidia: err instanceof Error ? err.message : 'Network error discovering models',
+        coarena: err instanceof Error ? err.message : 'Network error discovering Coarena models',
       },
     };
   }

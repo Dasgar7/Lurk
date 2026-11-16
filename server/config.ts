@@ -124,6 +124,7 @@ export function sanitizeLogText(text: string): string {
     config.kimiApiKey,
     config.openRouterApiKey,
     config.groqApiKey,
+    (process.env.COARENA_API_KEY || '').trim(),
   ].filter((s) => s && s.length >= 8);
 
   for (const sec of knownSecrets) {

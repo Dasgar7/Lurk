@@ -1,15 +1,5 @@
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
-import {
-  ArrowUp,
-  Check,
-  ClipboardCheck,
-  FolderOpen,
-  Loader2,
-  Plus,
-  Sparkles,
-  X,
-  Zap,
-} from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Check, Plus, Sparkles, X } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { findModel } from '../data/modelCatalog';
@@ -24,41 +14,6 @@ interface HomeViewProps {
   onSelectModelId?: (modelId: string) => void;
 }
 
-const EXAMPLE_PROMPTS = [
-  {
-    label: 'AI SaaS Platform',
-    prompt: 'Build a next-generation AI SaaS platform with auth, telemetry, and Stripe billing.',
-  },
-  {
-    label: 'Linear Project Tracker',
-    prompt: 'Create a full-stack Linear/Kanban project management app with drag-and-drop and team tasks.',
-  },
-  {
-    label: 'E-Commerce Storefront',
-    prompt: 'Build a modern full-stack e-commerce store with cart, product filters, and checkout.',
-  },
-  {
-    label: 'Discord Chat UI',
-    prompt: 'Create a modern Discord-style chat application with channels, voice badges, and member presence.',
-  },
-  {
-    label: 'Prompt Studio',
-    prompt: 'Build an AI prompt engineering studio with model comparison and live outputs.',
-  },
-  {
-    label: 'Voxel Survival Game',
-    prompt: 'Build me a playable Minecraft-style voxel survival world.',
-  },
-  {
-    label: '3D Racing Game',
-    prompt: 'Make a 3D racing game with procedural tracks and physics.',
-  },
-  {
-    label: 'Precision Calculator',
-    prompt: 'Make an interactive precision scientific calculator with history tape.',
-  },
-];
-
 export const HomeView: React.FC<HomeViewProps> = ({
   onStartBuild,
   recentProjects,
@@ -69,7 +24,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectModelId,
 }) => {
   const [prompt, setPrompt] = useState('');
-  const [heroMinHeight, setHeroMinHeight] = useState<number | undefined>(undefined);
   const [openPopover, setOpenPopover] = useState<'add' | null>(null);
   const [effortLevel, setEffortLevel] = useState<EffortStep>('high');
   const [flash, setFlash] = useState(false);
@@ -79,16 +33,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const recognitionRef = useRef<any>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const currentModelLabel =
     (selectedModelId && findModel(selectedModelId)?.label) || '5.6 Terra';
-
-  useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
-    }
-  }, []);
 
   // Auto-resize textarea dynamically (comfortable 3-4 lines initial height)
   useEffect(() => {
@@ -136,21 +83,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
-  useLayoutEffect(() => {
-    const updateHeroMinHeight = () => {
-      if (scrollContainerRef.current) {
-        setHeroMinHeight(Math.max(420, scrollContainerRef.current.clientHeight - 72));
-      }
-    };
-    updateHeroMinHeight();
-    window.addEventListener('resize', updateHeroMinHeight);
-    window.addEventListener('orientationchange', updateHeroMinHeight);
-    return () => {
-      window.removeEventListener('resize', updateHeroMinHeight);
-      window.removeEventListener('orientationchange', updateHeroMinHeight);
-    };
-  }, []);
-
   const buildPlanDraft = (idea: string) => `Goal\n${idea.trim()}\n\nApproach\n- Clarify the core user flow and project structure\n- Implement the primary experience with a responsive interface\n- Add the required data, interactions, and states\n- Verify the result and fix any obvious issues\n\nQuality bar\n- Production-minded code\n- Accessible touch-first UI\n- Clean, maintainable components`;
 
   const submitBuild = (value: string) => {
@@ -183,20 +115,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setPlanOpen(true);
   };
 
-  const handleSelectExample = (examplePrompt: string) => {
-    setPrompt(examplePrompt);
-    textareaRef.current?.focus();
-  };
-
   return (
     <div
-      ref={scrollContainerRef}
-      className="flex-1 overflow-y-auto touch-scroll flex flex-col items-center pb-28 md:pb-safe bg-[#09090B]"
+      className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#09090B]"
     >
       {/* Top Hero Section with Green-White Gradient */}
       <div
-        className="relative w-full flex flex-col justify-center min-h-[68dvh] py-10 sm:py-14 pt-safe"
-        style={{ minHeight: heroMinHeight }}
+        className="relative w-full flex flex-col justify-center flex-1 min-h-0 py-6 sm:py-10 pt-safe"
       >
         <div
           className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
@@ -308,65 +233,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </div>
 
-      {/* Below Hero: Example Prompts & Recent Projects in Dark Section */}
-      <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pb-8 sm:pb-12 bg-[#09090B]">
-        {/* Example Prompts */}
-        <div className="mt-2">
-          <div className="text-xs sm:text-sm text-zinc-400 mb-3 text-center">
-            Need inspiration?
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            {EXAMPLE_PROMPTS.slice(0, 3).map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => handleSelectExample(item.prompt)}
-                className="min-h-[42px] px-4 py-2 rounded-full bg-white/[0.045] hover:bg-white/[0.09] active:bg-white/[0.12] border border-white/[0.08] text-sm font-medium text-zinc-300 hover:text-white transition-colors duration-150 cursor-pointer whitespace-nowrap"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Recent Projects Quick List */}
-        {recentProjects.length > 0 && (
-          <div className="mt-9 sm:mt-11 pt-6 border-t border-white/[0.07]">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm sm:text-base font-semibold text-zinc-200">
-                Your recent projects
-              </h2>
-              <span className="text-xs sm:text-sm text-zinc-400 font-mono tabular-nums">
-                {recentProjects.length} saved
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {recentProjects.slice(0, 4).map((proj) => (
-                <button
-                  key={proj.id}
-                  type="button"
-                  onClick={() => onOpenProject(proj)}
-                  className="min-h-[60px] text-left p-4 rounded-2xl bg-white/[0.035] hover:bg-white/[0.07] active:bg-white/[0.08] border border-white/[0.07] hover:border-emerald-500/30 transition-colors duration-150 flex items-center justify-between gap-3 group cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm sm:text-base font-semibold text-white truncate group-hover:text-emerald-300 transition-colors">
-                      {proj.name}
-                    </div>
-                    <div className="text-xs text-zinc-400 mt-1 flex items-center gap-1.5">
-                      <span>{proj.type}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">
-                        {proj.files.length} files
-                      </span>
-                    </div>
-                  </div>
-                  <FolderOpen className="w-5 h-5 text-white shrink-0" />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 };

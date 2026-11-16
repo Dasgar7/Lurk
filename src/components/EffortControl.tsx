@@ -176,10 +176,10 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               className="model-sheet-panel touch-scroll fixed inset-x-0 bottom-0 z-50 w-full max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border border-zinc-700/80 border-t-0 bg-[#202024] px-5 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.38)] sm:absolute sm:inset-auto sm:bottom-full sm:left-auto sm:right-0 sm:mb-2.5 sm:z-40 sm:w-[280px] sm:max-h-[min(80vh,560px)] sm:rounded-2xl sm:border-zinc-800/90 sm:bg-[#202024] sm:p-3.5 sm:shadow-[0_12px_40px_rgba(0,0,0,0.45)] sm:backdrop-blur-md sm:animate-in sm:fade-in sm:duration-150"
             >
               <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-zinc-600 sm:hidden" />
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center justify-center mb-3 text-center">
                 <div>
-                  <h2 className="text-base font-semibold text-white sm:text-sm">Choose a model</h2>
-                  <p className="mt-0.5 text-xs text-zinc-500 sm:hidden">Select the model Lurk will use</p>
+                  <h2 className="text-base font-semibold text-white sm:text-sm">Select model</h2>
+                  <p className="mt-0.5 text-xs text-zinc-500 sm:hidden">Choose the model Lurk will use</p>
                 </div>
               </div>
               <div className="touch-scroll space-y-1.5 max-h-52 overflow-y-auto pr-1">

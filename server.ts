@@ -4584,19 +4584,29 @@ async function startServer() {
     const isFreeTier = openRouterHasKey
       ? await getOpenRouterFreeTierStatus()
       : undefined;
-    const models = Object.entries(MODEL_ROUTES).map(([id, entry]) => ({
-      id,
-      model: id.startsWith("gemini-")
-        ? entry.model
-        : id === "kimi-k3"
-        ? providerConfig.model
-        : entry.model,
-      label: entry.label,
-      via: (id.startsWith("gemini-") ? "gemini" : "nvidia") as
-        | "gemini"
-        | "nvidia",
-      reasoningEffort: entry.reasoningEffort,
-    }));
+    const freeStaticRouteIds = new Set([
+      "gemini-4-hydrogen",
+      "glm-5.3-flash",
+      "gpt-oss-20b",
+    ]);
+    const models = [
+      ...Object.entries(MODEL_ROUTES)
+        .filter(([id]) => freeStaticRouteIds.has(id))
+        .map(([id, entry]) => ({
+          id,
+          model: entry.model,
+          label: entry.label,
+          via: (entry.via || "nvidia") as "gemini" | "nvidia" | "openrouter" | "groq",
+          reasoningEffort: entry.reasoningEffort,
+        })),
+      ...Array.from(discoveryCache.values()).map((model) => ({
+        id: model.id,
+        model: model.model,
+        label: model.label,
+        via: model.via,
+        reasoningEffort: false,
+      })),
+    ];
     res.json({
       provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : configured ? "NVIDIA" : openRouterHasKey ? "OpenRouter" : groqHasKey ? "Groq" : "No provider",
       model: hasGemini ? "Gemini 4 Hydrogen" : coarenaConnected ? "Free Coarena catalog" : configured ? "Free NVIDIA catalog" : openRouterHasKey ? "Free OpenRouter catalog" : groqHasKey ? "Free Groq catalog" : "Auto",

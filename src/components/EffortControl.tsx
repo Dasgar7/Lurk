@@ -334,7 +334,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           {activeEffortObj.label}
         </span>
         <ChevronDown
-          className={`w-5 h-5 text-zinc-400 transition-transform ${
+          className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
             isOpen ? 'rotate-180' : ''
           }`}
         />

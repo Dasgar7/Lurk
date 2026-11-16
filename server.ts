@@ -566,6 +566,17 @@ const DISCOVERY_ROUTE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
 const NVIDIA_EXCLUDE_MODEL_RE =
   /embed|rerank|retriev|guard|safety|jailbreak|topic-control|pii|parse|clip|vila|neva|fuyu|paligemma|vision|vl\b|diffusion|flux|stable-|sdxl|cosmos|trellis|translate|riva|evo2|alphafold|boltz|diffdock|genmol|molmim|openfold|proteinmpnn|rfdiffusion|vista|bevformer|sparsedrive|streampetr|cuopt|corrdiff|fourcastnet|kumo|dinov2|grounding|changenet|detect|usdcode|bge|arctic-embed/i;
 
+// Only NVIDIA endpoints verified as free for API use are exposed in Lurk.
+// NVIDIA's public catalogue also contains paid models, so discovery must not
+// automatically label every returned model as free.
+const NVIDIA_FREE_MODEL_IDS = new Set([
+  "deepseek-ai/deepseek-v4.1-flash",
+  "z-ai/glm-5.3-flash",
+  "openai/gpt-oss-20b",
+  "google/gemma-4-31b-it",
+  "nvidia/nemotron-3-ultra-550b-a55b",
+]);
+
 function toTitleCase(input: string): string {
   return input
     .split(/\s+/)
@@ -646,52 +657,73 @@ interface JobModelStore {
 
 const als = new AsyncLocalStorage<JobModelStore>();
 
-let autoRouteCursor = 0;
-
 function pickAutoRoute(
   task: "plan" | "write" | "check" | "repair" | "chat",
   excluded: Set<string> = new Set()
 ): ActiveModelRoute | null {
   const preferred =
-    task === "plan" || task === "write"
-      ? ["co:deepseek-v4-1-flash-1017", "kimi-k3", "glm-5.3", "gpt-oss-120b", "gpt-oss-20b"]
-      : ["co:deepseek-v4-1-flash-1017", "glm-5.3-flash", "gpt-oss-20b", "kimi-k3", "muse-glimmer-30b"];
+    task === "plan"
+      ? [
+          "co:deepseek-v4-1-flash-1017",
+          "nv:deepseek-ai/deepseek-v4.1-flash",
+          "gemini-4-hydrogen",
+          "co:gpt-6-luna",
+          "nv:z-ai/glm-5.3-flash",
+          "or:cohere/north-mini-code:free",
+          "or:recursive/flint-v1.0:free",
+        ]
+      : task === "write"
+      ? [
+          "gemini-4-hydrogen",
+          "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
+          "nv:z-ai/glm-5.3-flash",
+          "or:baidu/ernie-5.5-flash-preview:free",
+          "or:nvidia/nemotron-3-ultra-550b-a55b:free",
+        ]
+      : task === "check" || task === "repair"
+      ? [
+          "nv:z-ai/glm-5.3-flash",
+          "co:deepseek-v4-1-flash-1017",
+          "gemini-4-hydrogen",
+          "or:cohere/north-mini-code:free",
+          "or:recursive/flint-v1.0:free",
+        ]
+      : [
+          "gemini-4-hydrogen",
+          "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
+          "nv:z-ai/glm-5.3-flash",
+          "or:baidu/ernie-5.5-flash-preview:free",
+        ];
 
-  // Auto deliberately interleaves NVIDIA and OpenRouter free models instead of
-  // treating OpenRouter as a last-resort fallback. Discovered models are refreshed
-  // by the server cache and are therefore picked up without a code release.
+  // Discovery only contributes providers whose API credentials are configured.
+  // Auto ranks models by task first, then falls back through the remaining free
+  // endpoints by provider and context size.
   const discovered = Array.from(discoveryCache.values())
     .filter((model) => !excluded.has(model.id) && !isRouteDown(model.id))
     .sort((a, b) => {
-      if (a.via !== b.via) return a.via === "nvidia" ? -1 : 1;
+      const priority = (via: string) =>
+        via === "nvidia" ? 0 : via === "coarena" ? 1 : via === "openrouter" ? 2 : 3;
+      if (a.via !== b.via) return priority(a.via) - priority(b.via);
       return (b.contextLength ?? 0) - (a.contextLength ?? 0);
     })
     .map((model) => model.id);
 
-  const candidates = [
-    ...preferred,
-    ...Object.keys(MODEL_ROUTES).filter((id) => !preferred.includes(id)),
-    ...discovered,
-  ].filter((id, index, all) => {
+  const candidates = [...preferred, ...discovered].filter((id, index, all) => {
     if (all.indexOf(id) !== index || excluded.has(id) || isRouteDown(id)) return false;
     if (id.startsWith("or:") && !hasValidOpenRouterKey()) return false;
     if (id.startsWith("groq:") && !hasValidGroqKey()) return false;
-    const isKnownRoute = Object.prototype.hasOwnProperty.call(MODEL_ROUTES, id) || discoveryCache.has(id);
+    const isKnownRoute =
+      Object.prototype.hasOwnProperty.call(MODEL_ROUTES, id) ||
+      discoveryCache.has(id);
     if (!isKnownRoute) return false;
-    // Never let Auto select a provider route whose credential is absent.
     return hasValidKeyForRoute(getRouteById(id));
   });
 
-  if (!candidates.length) {
-    if (hasValidGeminiKey() && !excluded.has("gemini-2.5-flash")) {
-      return getRouteById("gemini-2.5-flash");
-    }
-    return null;
-  }
-
-  const selectedId = candidates[autoRouteCursor % candidates.length];
-  autoRouteCursor += 1;
-  return getRouteById(selectedId);
+  // Deterministic task-aware selection: unavailable models are skipped by the
+  // circuit breaker, so the next suitable free model is chosen automatically.
+  return candidates.length ? getRouteById(candidates[0]) : null;
 }
 
 function getOpenRouterEndpoint(): string {
@@ -768,25 +800,15 @@ function resolveRouteId(rawModelId: unknown): string {
 function getRouteById(routeId: string): ActiveModelRoute {
   const validId = resolveRouteId(routeId);
   if (validId === "auto") {
-    if (hasValidGeminiKey()) {
-      return {
-        id: "gemini-2.5-flash",
-        via: "gemini",
-        endpoint: "https://generativelanguage.googleapis.com",
-        apiKey: (process.env.GEMINI_API_KEY || "").trim(),
-        model: providerConfig.geminiModel || "gemini-2.5-flash",
-        label: "Gemini 2.5 Flash",
-        reasoningEffort: false,
-      };
-    }
-    return {
+    const selected = pickAutoRoute("chat");
+    return selected || {
       id: "auto",
-      via: "nvidia",
-      endpoint: providerConfig.endpoint,
-      apiKey: providerConfig.apiKey,
-      model: providerConfig.model,
+      via: "gemini",
+      endpoint: "https://generativelanguage.googleapis.com",
+      apiKey: "",
+      model: "gemini-4-hydrogen",
       label: "Auto",
-      reasoningEffort: true,
+      reasoningEffort: false,
     };
   }
   if (validId.startsWith("gemini-") || validId === "gemini") {
@@ -921,7 +943,15 @@ function activeRoute(): ActiveModelRoute {
       return getRouteById(store.pinnedWriteRoute);
     }
     const picked = pickAutoRoute(task);
-    const chosen = picked || getRouteById("kimi-k3");
+    const chosen = picked || {
+      id: "auto",
+      via: "gemini" as const,
+      endpoint: "https://generativelanguage.googleapis.com",
+      apiKey: "",
+      model: "gemini-4-hydrogen",
+      label: "Auto",
+      reasoningEffort: false,
+    };
     store.routeId = chosen.id;
     return chosen;
   }
@@ -1125,6 +1155,7 @@ async function fetchNvidiaDiscoveredModels(): Promise<{
       const rawId = typeof item?.id === "string" ? item.id.trim() : "";
       if (!rawId) continue;
       if (builtInNvidiaModels.has(rawId.toLowerCase())) continue;
+      if (!NVIDIA_FREE_MODEL_IDS.has(rawId.toLowerCase())) continue;
       if (NVIDIA_EXCLUDE_MODEL_RE.test(rawId)) continue;
       const { providerId, providerLabel } = mapOrgToProvider(rawId);
       const disc: DiscoveredModel = {
@@ -1167,16 +1198,16 @@ async function fetchOpenRouterDiscoveredModels(): Promise<{
   models?: DiscoveredModel[];
   error?: string;
 }> {
+  if (!hasValidOpenRouterKey()) {
+    return { models: [] };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     const headers: Record<string, string> = {
       Accept: "application/json",
+      Authorization: `Bearer ${getOpenRouterApiKey()}`,
     };
-    const orKey = getOpenRouterApiKey();
-    if (orKey) {
-      headers.Authorization = `Bearer ${orKey}`;
-    }
     const resp = await fetch("https://openrouter.ai/api/v1/models", {
       method: "GET",
       headers,
@@ -1342,6 +1373,8 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
   models?: DiscoveredModel[];
   error?: string;
 }> {
+  const coarenaKey = (process.env.COARENA_API_KEY || "").trim();
+  if (!coarenaKey || coarenaKey.length <= 8) return { models: [] };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
@@ -1371,8 +1404,7 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
       const normalizedModel = (rawId + " " + rawName).toLowerCase().replace(/[^a-z0-9]+/g, "");
       const isFreeTierModel =
         normalizedModel.includes("deepseekv41flash1017") ||
-        normalizedModel.includes("gpt6luna") ||
-        normalizedModel.includes("gemini4hydrogen");
+        normalizedModel.includes("gpt6luna");
       if (!isFreeTierModel) continue;
       const owner = typeof item.owned_by === "string" ? item.owned_by.trim() : "";
       const model: DiscoveredModel = {
@@ -1410,13 +1442,26 @@ async function refreshDiscoveryCache(force = false): Promise<void> {
   if (discoveryInFlight) { await discoveryInFlight; return; }
   discoveryInFlight = (async () => {
     try {
-      const coRes = await fetchCoarenaDiscoveredModels();
+      const [nvRes, orRes, groqRes, coRes] = await Promise.all([
+        fetchNvidiaDiscoveredModels(),
+        fetchOpenRouterDiscoveredModels(),
+        fetchGroqDiscoveredModels(),
+        fetchCoarenaDiscoveredModels(),
+      ]);
       discoveryCache.clear();
-      const nextErrors: { coarena?: string } = {};
-      if (coRes.models) {
-        for (const model of coRes.models) discoveryCache.set(model.id, model);
-      } else if (coRes.error) {
-        nextErrors.coarena = coRes.error;
+      const nextErrors: { nvidia?: string; openrouter?: string; groq?: string; coarena?: string } = {};
+      const results = [
+        ["nvidia", nvRes],
+        ["openrouter", orRes],
+        ["groq", groqRes],
+        ["coarena", coRes],
+      ] as const;
+      for (const [provider, result] of results) {
+        if (result.models) {
+          for (const model of result.models) discoveryCache.set(model.id, model);
+        } else if (result.error) {
+          nextErrors[provider] = result.error;
+        }
       }
       discoveryLastErrors = nextErrors;
       discoveryFetchedAt = Date.now();
@@ -4559,8 +4604,14 @@ async function startServer() {
   app.get("/api/models/discover", async (req: Request, res: Response) => {
     const force = req.query.force === "1" || req.query.force === "true" || discoveryFetchedAt === null;
     await refreshDiscoveryCache(force);
-    const models = Array.from(discoveryCache.values()).filter((model) => model.via === "coarena");
-    res.json({ models, counts: { coarena: models.length }, fetchedAt: discoveryFetchedAt, errors: discoveryLastErrors });
+    const models = Array.from(discoveryCache.values());
+    const counts = {
+      nvidia: models.filter((model) => model.via === "nvidia").length,
+      openrouter: models.filter((model) => model.via === "openrouter").length,
+      groq: models.filter((model) => model.via === "groq").length,
+      coarena: models.filter((model) => model.via === "coarena").length,
+    };
+    res.json({ models, counts, fetchedAt: discoveryFetchedAt, errors: discoveryLastErrors });
   });
 
   app.post("/api/models/ping", requireOwner, async (req: Request, res: Response) => {

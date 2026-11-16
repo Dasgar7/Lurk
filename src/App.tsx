@@ -3,9 +3,6 @@ import {
   Menu,
   X,
   Terminal,
-  House,
-  FolderKanban,
-  MoreHorizontal,
   LogIn,
   User as UserIcon,
 } from 'lucide-react';
@@ -4097,44 +4094,6 @@ export default function App() {
         )}
         </main>
       </div>
-
-      {/* Minimal mobile navigation — keep the builder itself distraction-free. */}
-      {!isDesktop && activeTab !== 'workspace' && (
-        <nav
-          aria-label="Main navigation"
-          className="fixed z-30 bottom-0 inset-x-0 px-5 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] bg-[#0B0D0C]/90 backdrop-blur-2xl border-t border-white/[0.07] md:hidden"
-        >
-          <div className="mx-auto max-w-md grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => { setActiveTab('home'); setMobileMenuOpen(false); }}
-              aria-current={activeTab === 'home' ? 'page' : undefined}
-              className={`min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-colors duration-150 active:bg-white/[0.12] ${activeTab === 'home' ? 'text-emerald-300 bg-emerald-400/10' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <House className="w-5 h-5" strokeWidth={2} />
-              <span className="text-[10px] font-medium">Home</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('projects'); setMobileMenuOpen(false); }}
-              aria-current={activeTab === 'projects' ? 'page' : undefined}
-              className={`min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-colors duration-150 active:bg-white/[0.12] ${activeTab === 'projects' ? 'text-emerald-300 bg-emerald-400/10' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <FolderKanban className="w-5 h-5" strokeWidth={2} />
-              <span className="text-[10px] font-medium">Projects</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-expanded={mobileMenuOpen}
-              className="min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-1 text-zinc-500 hover:text-zinc-200 transition-colors duration-150 active:bg-white/[0.12]"
-            >
-              <MoreHorizontal className="w-5 h-5" strokeWidth={2} />
-              <span className="text-[10px] font-medium">More</span>
-            </button>
-          </div>
-        </nav>
-      )}
 
       <AuthModal />
     </div>

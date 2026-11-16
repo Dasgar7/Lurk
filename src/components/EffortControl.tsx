@@ -198,10 +198,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                   </button>
                 ))}
               </div>
-          {/* Advanced row and effort controls stay hidden until expanded */}
-          {isAdvancedExpanded && (
-            <>
-          {/* Header row: "Advanced >" */}
+          {/* Advanced toggle remains visible; controls appear only when expanded */}
           <div className="flex items-center justify-between">
             <button
               type="button"
@@ -215,12 +212,15 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                 }`}
               />
             </button>
-
-            <span className="text-[11px] font-medium text-zinc-400 select-none">
-              {activeEffortObj.label}
-            </span>
+            {isAdvancedExpanded && (
+              <span className="text-[11px] font-medium text-zinc-400 select-none">
+                {activeEffortObj.label}
+              </span>
+            )}
           </div>
 
+          {isAdvancedExpanded && (
+            <>
           {/* Effort Slider Track matching screenshot */}
           <div className="mt-3">
             <div
@@ -296,7 +296,6 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               ))}
             </div>
           </div>
-
             </>
           )}
 

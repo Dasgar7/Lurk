@@ -2142,7 +2142,7 @@ export default function App() {
         {
           id: 'msg-user-' + now,
           role: 'user',
-            content: buildPrompt,
+            content: prompt,
           timestamp: now,
         },
         {

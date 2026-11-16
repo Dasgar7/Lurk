@@ -58,7 +58,7 @@ function isFreeCoarenaModel(model: DiscoveredModel): boolean {
   return (
     normalized.includes('deepseekv41flash1017') ||
     normalized.includes('gpt6luna') ||
-    normalized.includes('gemini38flash')
+    normalized.includes('gemini4hydrogen')
   );
 }
 

@@ -609,8 +609,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               style={{
                 transform: sheetTransform,
                 transition: sheetTransition,
-                background:
-                  'linear-gradient(180deg, #23232B 0%, #15151B 100%)',
+                background: '#1C1C22',
               }}
               className="fixed inset-x-0 bottom-0 z-[61] rounded-t-[28px] border-t border-white/10 max-h-[85dvh] flex flex-col shadow-2xl"
             >

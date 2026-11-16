@@ -153,6 +153,12 @@ const MODEL_ROUTES: Record<
     reasoningEffort: true,
     via: "gemini",
   },
+  "gemini-4-hydrogen": {
+    model: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
+    reasoningEffort: false,
+    via: "gemini",
+  },
   "gemini-2.5-flash": {
     model: "gemini-2.5-flash",
     label: "Gemini 2.5 Flash",
@@ -786,7 +792,9 @@ function getRouteById(routeId: string): ActiveModelRoute {
   if (validId.startsWith("gemini-") || validId === "gemini") {
     const geminiModel = validId === "gemini" ? "gemini-2.5-flash" : validId;
     const label =
-      geminiModel === "gemini-2.5-flash"
+      geminiModel === "gemini-4-hydrogen"
+        ? "Gemini 4 Hydrogen"
+        : geminiModel === "gemini-2.5-flash"
         ? "Gemini 2.5 Flash"
         : geminiModel === "gemini-3.1-pro-preview"
         ? "Gemini 3.1 Pro"

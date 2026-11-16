@@ -609,7 +609,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
               style={{
                 transform: sheetTransform,
                 transition: sheetTransition,
-                background: '#1C1C22',
+                background: '#2A2A32',
               }}
               className="fixed inset-x-0 bottom-0 z-[61] rounded-t-[28px] border-t border-white/10 max-h-[85dvh] flex flex-col shadow-2xl"
             >

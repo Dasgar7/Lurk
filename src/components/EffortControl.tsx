@@ -166,14 +166,14 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               type="button"
               aria-label="Close model menu"
               onClick={() => { setIsOpen(false); setIsAdvancedExpanded(false); }}
-              className="sm:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px]"
+              className="model-sheet-backdrop sm:hidden fixed inset-0 z-40 bg-black/55"
             />
             {/* Bottom sheet on mobile, anchored popover on desktop */}
             <div
               role="dialog"
               aria-label="Model selector and effort settings"
               aria-modal="true"
-              className="fixed inset-x-0 bottom-0 z-50 w-full max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border border-zinc-700/80 bg-[#17171C] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[0_-16px_50px_rgba(0,0,0,0.55)] animate-in slide-in-from-bottom duration-200 sm:absolute sm:inset-auto sm:bottom-full sm:left-auto sm:right-0 sm:mb-2.5 sm:z-40 sm:w-[280px] sm:max-h-[min(80vh,560px)] sm:rounded-2xl sm:border-zinc-800/90 sm:bg-[#1C1C22] sm:p-3.5 sm:shadow-[0_12px_40px_rgba(0,0,0,0.65)] sm:backdrop-blur-md sm:animate-in sm:fade-in sm:duration-150"
+              className="model-sheet-panel fixed inset-x-0 bottom-0 z-50 w-full max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border border-zinc-700/80 bg-[#17171C] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.38)] sm:absolute sm:inset-auto sm:bottom-full sm:left-auto sm:right-0 sm:mb-2.5 sm:z-40 sm:w-[280px] sm:max-h-[min(80vh,560px)] sm:rounded-2xl sm:border-zinc-800/90 sm:bg-[#1C1C22] sm:p-3.5 sm:shadow-[0_12px_40px_rgba(0,0,0,0.45)] sm:backdrop-blur-md sm:animate-in sm:fade-in sm:duration-150"
             >
               <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-zinc-600 sm:hidden" />
               <div className="flex items-center justify-between mb-3">

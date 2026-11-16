@@ -131,6 +131,7 @@ export function getAllProviders(): CatalogProvider[] {
   const unknownProvidersMap = new Map<string, CatalogProvider>();
 
   for (const dm of discovered) {
+    if (dm.via !== 'coarena') continue;
     const catalogModel: CatalogModel = {
       id: dm.id,
       label: dm.label,

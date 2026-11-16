@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL_ID = 'co:claude-fable-5';
+export const DEFAULT_MODEL_ID = 'co:deepseek-v4-1-flash-1017';
 
 export type ModelAccess = 'free' | 'paid';
 export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena';

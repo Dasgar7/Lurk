@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL_ID = 'co:deepseek-v4-1-flash-1017';
+export const DEFAULT_MODEL_ID = 'auto';
 
 export type ModelAccess = 'free' | 'paid';
 export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena';
@@ -14,11 +14,11 @@ export interface CatalogModel {
 
 export const AUTO_MODEL: CatalogModel = {
   id: 'auto',
-  label: 'Auto (Gemini 2.5 Flash)',
+  label: 'Auto',
   providerId: 'auto',
   via: 'gemini',
   access: 'free',
-  note: 'Fastest reliable model with Google Gemini API',
+  note: 'Lurk selects the best available free model for each task',
 };
 
 export const AUTO_PROVIDER: CatalogProvider = {
@@ -88,8 +88,8 @@ export function writeDiscovered(data: DiscoveredCache): void {
 }
 
 export interface DiscoverResult {
-  counts: { coarena: number };
-  errors: { coarena?: string };
+  counts: Partial<Record<ModelVia, number>>;
+  errors: Partial<Record<ModelVia, string>>;
   models?: DiscoveredModel[];
 }
 
@@ -101,8 +101,8 @@ export async function refreshDiscoveredModels(
     const res = await fetch(url);
     if (!res.ok) {
       return {
-        counts: { coarena: 0 },
-        errors: { coarena: `HTTP ${res.status}` },
+        counts: {},
+        errors: {}
       };
     }
     const data = await res.json();
@@ -110,7 +110,7 @@ export async function refreshDiscoveredModels(
     const fetchedAt = typeof data.fetchedAt === 'number' ? data.fetchedAt : Date.now();
     writeDiscovered({ fetchedAt, models });
     return {
-      counts: data.counts || { nvidia: 0, openrouter: 0 },
+      counts: data.counts || {},
       errors: data.errors || {},
       models,
     };
@@ -118,7 +118,7 @@ export async function refreshDiscoveredModels(
     return {
       counts: { nvidia: 0, openrouter: 0 },
       errors: {
-        coarena: err instanceof Error ? err.message : 'Network error discovering Coarena models',
+        nvidia: err instanceof Error ? err.message : 'Network error discovering free models',
       },
     };
   }
@@ -159,7 +159,6 @@ export function getAllProviders(): CatalogProvider[] {
   const unknownProvidersMap = new Map<string, CatalogProvider>();
 
   for (const dm of discovered) {
-    if (dm.via !== 'coarena') continue;
     const catalogModel: CatalogModel = {
       id: dm.id,
       label: dm.label,

@@ -9653,6 +9653,4 @@ When the user asks questions, brainstorms ideas, requests creative writing, or a
   process.on("SIGINT", () => handleShutdown("SIGINT"));
 }
 
-}
-
 startServer();

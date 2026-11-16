@@ -104,8 +104,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         : effortLevel === 'high'
         ? 60
         : 80;
-    const isBuildRequest = /^(build|create|make|develop|design|generate|implement|code|fix|add|update|change|remove|delete|redesign|refactor)\\b/i.test(trimmed) ||
-      /\\b(build|create|make|develop|implement)\\s+(me|a|an|the|this|that|my)\\b/i.test(trimmed);
+    const isBuildRequest = /^(build|create|make|develop|design|generate|implement|code|fix|add|update|change|remove|delete|redesign|refactor)\b/i.test(trimmed) ||
+      /\b(build|create|make|develop|implement)\s+(me|a|an|the|this|that|my)\b/i.test(trimmed);
     if (isBuildRequest) {
       onStartBuild(trimmed, { effort: numericEffort, flash });
     } else {

@@ -61,7 +61,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
   className = '',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [isAdvancedExpanded, setIsAdvancedExpanded] = useState(true);
+  const [isAdvancedExpanded, setIsAdvancedExpanded] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -198,6 +198,9 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                   </button>
                 ))}
               </div>
+          {/* Advanced row and effort controls stay hidden until expanded */}
+          {isAdvancedExpanded && (
+            <>
           {/* Header row: "Advanced >" */}
           <div className="flex items-center justify-between">
             <button
@@ -293,6 +296,9 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               ))}
             </div>
           </div>
+
+            </>
+          )}
 
           {/* Advanced options dropdown / drawer */}
           {isAdvancedExpanded && (

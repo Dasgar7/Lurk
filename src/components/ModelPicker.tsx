@@ -125,11 +125,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
       findModel(DEFAULT_MODEL_ID) ||
       allProviders[0]?.models[0] || {
         id: DEFAULT_MODEL_ID,
-        label: 'Auto',
-        providerId: 'auto',
-        via: 'nvidia' as const,
+        label: 'Coarena models loading',
+        providerId: 'coarena',
+        via: 'coarena' as const,
         access: 'free' as const,
-        note: 'Fastest available model with failover',
+        note: 'Fetching the live Coarena model catalogue',
       }
     );
   }, [selectedModelId, allProviders]);

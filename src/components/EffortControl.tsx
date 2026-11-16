@@ -36,7 +36,7 @@ const EFFORT_STEPS: Array<{ id: EffortStep; label: string; desc: string }> = [
 ];
 
 // Dot positions in percent across the track
-const STEP_POSITIONS = [14, 38, 62, 86];
+const STEP_POSITIONS = [4, 34.67, 65.33, 96];
 
 export const EffortControl: React.FC<EffortControlProps> = ({
   modelLabel = '5.6 Terra',

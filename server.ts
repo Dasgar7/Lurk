@@ -4556,14 +4556,20 @@ async function startServer() {
   app.get("/api/health", async (_req: Request, res: Response) => {
     const hasGemini = hasValidGeminiKey();
     const hasCoarenaKey = Boolean((process.env.COARENA_API_KEY || "").trim());
-    if (hasCoarenaKey) await refreshDiscoveryCache(false);
-    const coarenaConnected = hasCoarenaKey && discoveryCache.size > 0;
+    const hasNvidia = hasValidNvidiaKey();
+    const hasOpenRouter = hasValidOpenRouterKey();
+    const hasGroq = hasValidGroqKey();
+    if (hasGemini || hasCoarenaKey || hasNvidia || hasOpenRouter || hasGroq) {
+      await refreshDiscoveryCache(false);
+    }
+    const coarenaConnected = hasCoarenaKey && Array.from(discoveryCache.values()).some((model) => model.via === "coarena");
+    const anyProviderConnected = hasGemini || coarenaConnected || hasNvidia || hasOpenRouter || hasGroq;
     res.json({
       ok: true,
-      provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : providerConfig.providerName,
-      model: hasGemini ? providerConfig.geminiModel : coarenaConnected ? "Dynamic Coarena catalog" : providerConfig.model,
-      connected: hasGemini || coarenaConnected || hasValidKimiKey(),
-      hasKey: hasGemini || hasCoarenaKey || hasValidNvidiaKey(),
+      provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : hasNvidia ? "NVIDIA" : hasOpenRouter ? "OpenRouter" : hasGroq ? "Groq" : "No provider",
+      model: hasGemini ? "Gemini 4 Hydrogen" : coarenaConnected ? "Free Coarena catalog" : hasNvidia ? "Free NVIDIA catalog" : hasOpenRouter ? "Free OpenRouter catalog" : hasGroq ? "Free Groq catalog" : "Auto",
+      connected: anyProviderConnected,
+      hasKey: anyProviderConnected,
       discoveredCount: discoveryCache.size,
     });
   });
@@ -4571,10 +4577,13 @@ async function startServer() {
   app.get("/api/provider/status", async (_req: Request, res: Response) => {
     const hasGemini = hasValidGeminiKey();
     const hasCoarenaKey = Boolean((process.env.COARENA_API_KEY || "").trim());
-    if (hasCoarenaKey) await refreshDiscoveryCache(false);
-    const coarenaConnected = hasCoarenaKey && discoveryCache.size > 0;
     const configured = hasValidNvidiaKey();
     const openRouterHasKey = hasValidOpenRouterKey();
+    const groqHasKey = hasValidGroqKey();
+    if (hasGemini || hasCoarenaKey || configured || openRouterHasKey || groqHasKey) {
+      await refreshDiscoveryCache(false);
+    }
+    const coarenaConnected = hasCoarenaKey && Array.from(discoveryCache.values()).some((model) => model.via === "coarena");
     const isFreeTier = openRouterHasKey
       ? await getOpenRouterFreeTierStatus()
       : undefined;
@@ -4592,15 +4601,21 @@ async function startServer() {
       reasoningEffort: entry.reasoningEffort,
     }));
     res.json({
-      provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : providerConfig.providerName,
-      model: hasGemini ? providerConfig.geminiModel : coarenaConnected ? "Dynamic Coarena catalog" : providerConfig.model,
+      provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : configured ? "NVIDIA" : openRouterHasKey ? "OpenRouter" : groqHasKey ? "Groq" : "No provider",
+      model: hasGemini ? "Gemini 4 Hydrogen" : coarenaConnected ? "Free Coarena catalog" : configured ? "Free NVIDIA catalog" : openRouterHasKey ? "Free OpenRouter catalog" : groqHasKey ? "Free Groq catalog" : "Auto",
       endpoint: hasGemini
         ? "https://generativelanguage.googleapis.com"
         : coarenaConnected
           ? "https://coarena.ai/api/v1"
-          : providerConfig.endpoint,
-      connected: hasGemini || coarenaConnected || (configured && providerConfig.lastTestOk),
-      hasKey: hasGemini || hasCoarenaKey || configured,
+          : configured
+            ? providerConfig.endpoint
+            : openRouterHasKey
+              ? getOpenRouterEndpoint()
+              : groqHasKey
+                ? "https://api.groq.com/openai/v1"
+                : "",
+      connected: hasGemini || coarenaConnected || configured || openRouterHasKey || groqHasKey,
+      hasKey: hasGemini || hasCoarenaKey || configured || openRouterHasKey || groqHasKey,
       maskedKey: hasGemini || hasCoarenaKey || configured ? "••••••••••••" : "",
       lastTestedAt: providerConfig.lastTestedAt,
       models,

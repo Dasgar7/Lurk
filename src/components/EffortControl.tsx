@@ -39,16 +39,10 @@ const EFFORT_STEPS: Array<{ id: EffortStep; label: string; desc: string }> = [
 const STEP_POSITIONS = [4, 34.67, 65.33, 96];
 
 export const EffortControl: React.FC<EffortControlProps> = ({
-  modelLabel = '5.6 Terra',
+  modelLabel = 'Coarena',
   effort = 'high',
   onChangeEffort,
-  availableModels = [
-    { id: 'terra-5.6', label: '5.6 Terra' },
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-    { id: 'kimi-k3', label: 'Kimi K3' },
-    { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro' },
-    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-  ],
+  availableModels = [],
   selectedModelId = 'terra-5.6',
   onSelectModelId,
   isAgentBusy = false,

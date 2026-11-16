@@ -6,6 +6,7 @@ import { DEFAULT_MODEL_ID, findModel, readDiscovered } from '../data/modelCatalo
 
 interface HomeViewProps {
   onStartBuild: (prompt: string, options?: { effort: number; flash: boolean }) => void;
+  onChatMessage: (message: string) => void;
   recentProjects: Project[];
   onOpenProject: (project: Project) => void;
   isAgentBusy?: boolean;
@@ -16,6 +17,7 @@ interface HomeViewProps {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onStartBuild,
+  onChatMessage,
   recentProjects,
   onOpenProject,
   isAgentBusy = false,
@@ -102,7 +104,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         : effortLevel === 'high'
         ? 60
         : 80;
-    onStartBuild(trimmed, { effort: numericEffort, flash });
+    const isBuildRequest = /^(build|create|make|develop|design|generate|implement|code|fix|add|update|change|remove|delete|redesign|refactor)\\b/i.test(trimmed) ||
+      /\\b(build|create|make|develop|implement)\\s+(me|a|an|the|this|that|my)\\b/i.test(trimmed);
+    if (isBuildRequest) {
+      onStartBuild(trimmed, { effort: numericEffort, flash });
+    } else {
+      onChatMessage(trimmed);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {

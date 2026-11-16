@@ -179,7 +179,6 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               <div className="flex items-center justify-center mb-3 text-center">
                 <div>
                   <h2 className="text-base font-semibold text-white sm:text-sm">Select model</h2>
-                  <p className="mt-0.5 text-xs text-zinc-500 sm:hidden">Choose the model Lurk will use</p>
                 </div>
               </div>
               <div className="touch-scroll space-y-1.5 max-h-52 overflow-y-auto pr-1">

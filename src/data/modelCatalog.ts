@@ -61,6 +61,17 @@ function isFreeCoarenaModel(model: DiscoveredModel): boolean {
   );
 }
 
+const NVIDIA_FREE_MODEL_IDS = new Set([
+  'deepseek-ai/deepseek-v4.1-flash',
+  'google/gemma-4-31b-it',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+]);
+const GROQ_FREE_MODEL_IDS = new Set([
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+]);
+
 export function readDiscovered(): DiscoveredCache {
   try {
     const raw = localStorage.getItem(DISCOVERED_STORAGE_KEY);
@@ -71,16 +82,19 @@ export function readDiscovered(): DiscoveredCache {
     }
     return {
       fetchedAt: typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : 0,
-      // Purge stale paid Coarena entries from older browser caches.
+      // Purge stale paid and non-chat entries from older browser caches.
       models: Array.isArray(parsed.models)
         ? parsed.models.filter((model: DiscoveredModel) => {
+            const modelId = String(model?.model || '').toLowerCase();
             if (model?.via === 'coarena') return isFreeCoarenaModel(model);
+            if (model?.via === 'nvidia') return NVIDIA_FREE_MODEL_IDS.has(modelId);
+            if (model?.via === 'groq') return GROQ_FREE_MODEL_IDS.has(modelId);
             if (model?.via === 'openrouter') {
               return !/lyria|audio|tts|speech|transcription|image|video|embedding|rerank|recraft|flux|sdxl/i.test(
-                String(model?.model || '') + ' ' + String(model?.label || '')
+                modelId + ' ' + String(model?.label || '')
               );
             }
-            return true;
+            return false;
           })
         : [],
     };

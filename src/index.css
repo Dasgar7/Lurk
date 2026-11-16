@@ -130,8 +130,8 @@ iframe[class*="sp-preview-iframe"] {
 
 /* Lightweight mobile model sheet motion: animate only compositor-friendly properties. */
 @keyframes model-sheet-rise {
-  from { transform: translate3d(0, 28px, 0); opacity: 0.92; }
-  to { transform: translate3d(0, 0, 0); opacity: 1; }
+  from { transform: translate3d(0, 34px, 0); }
+  to { transform: translate3d(0, 0, 0); }
 }
 
 @keyframes model-sheet-fade {
@@ -142,12 +142,13 @@ iframe[class*="sp-preview-iframe"] {
 .model-sheet-panel {
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
-  animation: model-sheet-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  contain: paint;
+  animation: model-sheet-rise 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform;
 }
 
 .model-sheet-backdrop {
-  animation: model-sheet-fade 160ms ease-out both;
+  animation: model-sheet-fade 140ms linear both;
 }
 
 @media (prefers-reduced-motion: reduce) {

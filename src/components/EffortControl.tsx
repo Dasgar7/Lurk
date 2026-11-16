@@ -317,7 +317,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                     }`}
                   >
                     <span
-                      className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-lg transition duration-200 ease-in-out ${
+                      className={`pointer-events-none inline-block h-3 w-3 transform rounded-full ${flash ? "bg-black" : "bg-white"} shadow-lg transition duration-200 ease-in-out ${
                         flash ? 'translate-x-3' : 'translate-x-0'
                       }`}
                     />

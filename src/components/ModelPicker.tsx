@@ -119,6 +119,19 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
   const allProviders = useMemo(() => getAllProviders(), [isOpen]);
 
+  // Once the live catalogue is available, expand its first provider group by default.
+  useEffect(() => {
+    if (!allProviders.length) return;
+    const current = findModel(selectedModelId);
+    setExpandedGroups((prev) => {
+      if (prev.size > 0) return prev;
+      const next = new Set<string>([allProviders[0].id]);
+      if (current) next.add(current.providerId);
+      sessionExpandedGroupIds = next;
+      return next;
+    });
+  }, [allProviders, selectedModelId]);
+
   const selectedModel = useMemo(() => {
     return (
       findModel(selectedModelId) ||
@@ -630,7 +643,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                       Choose a model
                     </div>
                     <div className="text-xs text-zinc-400 mt-0.5">
-                      Free models · NVIDIA & OpenRouter
+                      Models from Coarena
                     </div>
                   </div>
                   <button

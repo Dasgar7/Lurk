@@ -1059,13 +1059,8 @@ export default function App() {
     () => projects[0]?.id || null
   );
   const [isAgentBusy, setIsAgentBusy] = useState<boolean>(false);
-  const [selectedModelId, setSelectedModelId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('lurk_selected_model') || DEFAULT_MODEL_ID;
-    } catch {
-      return DEFAULT_MODEL_ID;
-    }
-  });
+  // Auto is the default on every fresh app load; manual selections persist after the user changes them.
+  const [selectedModelId, setSelectedModelId] = useState<string>(DEFAULT_MODEL_ID);
 
   const handleSelectModelId = (newModelId: string) => {
     setSelectedModelId(newModelId);
@@ -1076,32 +1071,9 @@ export default function App() {
   const [storageError, setStorageError] = useState<string | null>(null);
 
 
-  // Load the live Coarena catalogue at startup and migrate any previous provider selection.
+  // Refresh the live free-model catalogue at startup without overriding the user's Auto default.
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        let stored = readDiscovered();
-        const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
-        const hasCoarenaModels = stored.models.some((model) => model.via === 'coarena');
-        if (
-          !hasCoarenaModels ||
-          !stored.fetchedAt ||
-          Date.now() - stored.fetchedAt > SIX_HOURS_MS
-        ) {
-          await refreshDiscoveredModels(true);
-          stored = readDiscovered();
-        }
-        if (cancelled) return;
-        const available = stored.models.filter((model) => model.via === 'coarena');
-        if (available.length && !available.some((model) => model.id === selectedModelId)) {
-          handleSelectModelId(available[0].id);
-        }
-      } catch {}
-    })();
-    return () => {
-      cancelled = true;
-    };
+    void refreshDiscoveredModels(true);
   }, []);
 
   const timersRef = useRef<number[]>([]);

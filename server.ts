@@ -540,7 +540,7 @@ async function probeAllNvidiaModels() {
 
 interface DiscoveredModel {
   id: string;
-  via: "nvidia" | "openrouter" | "groq";
+  via: "nvidia" | "openrouter" | "groq" | "coarena";
   model: string;
   label: string;
   providerId: string;
@@ -551,7 +551,7 @@ interface DiscoveredModel {
 
 const discoveryCache = new Map<string, DiscoveredModel>();
 let discoveryFetchedAt: number | null = null;
-let discoveryLastErrors: { nvidia?: string; openrouter?: string; groq?: string } = {};
+let discoveryLastErrors: { nvidia?: string; openrouter?: string; groq?: string; coarena?: string } = {};
 let discoveryInFlight: Promise<void> | null = null;
 
 const DISCOVERY_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -617,7 +617,7 @@ function formatNvidiaModelLabel(modelId: string): string {
 
 interface ActiveModelRoute {
   id: string;
-  via: "gemini" | "nvidia" | "openrouter" | "groq";
+  via: "gemini" | "nvidia" | "openrouter" | "groq" | "coarena";
   endpoint: string;
   apiKey: string;
   model: string;
@@ -721,13 +721,17 @@ function redactKeysAndTruncate(raw: string, maxLen = 200): string {
   if (groqKey && groqKey.length > 4) {
     text = text.split(groqKey).join("[REDACTED]");
   }
+  const coarenaKey = (process.env.COARENA_API_KEY || "").trim();
+  if (coarenaKey && coarenaKey.length > 4) {
+    text = text.split(coarenaKey).join("[REDACTED]");
+  }
   return text.trim().slice(0, maxLen);
 }
 
 function isDiscoveredModelPrefix(id: unknown): id is string {
   return (
     typeof id === "string" &&
-    (id.startsWith("nv:") || id.startsWith("or:") || id.startsWith("groq:"))
+    (id.startsWith("nv:") || id.startsWith("or:") || id.startsWith("groq:") || id.startsWith("co:"))
   );
 }
 
@@ -815,6 +819,17 @@ function getRouteById(routeId: string): ActiveModelRoute {
         via: "groq",
         endpoint: "https://api.groq.com/openai/v1/chat/completions",
         apiKey: getGroqApiKey(),
+        model: disc.model,
+        label: disc.label,
+        reasoningEffort: false,
+      };
+    }
+    if (disc.via === "coarena") {
+      return {
+        id: disc.id,
+        via: "coarena",
+        endpoint: "https://coarena.ai/api/v1/chat/completions",
+        apiKey: (process.env.COARENA_API_KEY || "").trim(),
         model: disc.model,
         label: disc.label,
         reasoningEffort: false,
@@ -999,6 +1014,10 @@ function hasValidKeyForRoute(route: ActiveModelRoute): boolean {
   }
   if (route.via === "groq") {
     return hasValidGroqKey();
+  }
+  if (route.via === "coarena") {
+    const key = (process.env.COARENA_API_KEY || "").trim();
+    return Boolean(key && key.length > 8);
   }
   return hasValidNvidiaKey();
 }
@@ -1305,62 +1324,68 @@ async function fetchGroqDiscoveredModels(): Promise<{
   }
 }
 
+async function fetchCoarenaDiscoveredModels(): Promise<{
+  models?: DiscoveredModel[];
+  error?: string;
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const resp = await fetch("https://coarena.ai/api/v1/models", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      return { error: redactKeysAndTruncate("HTTP " + resp.status + ": " + (body || resp.statusText), 200) };
+    }
+    const json = (await resp.json()) as {
+      data?: Array<{ id?: unknown; name?: unknown; owned_by?: unknown; context_length?: unknown }>;
+    };
+    const items = Array.isArray(json?.data) ? json.data : [];
+    const models: DiscoveredModel[] = [];
+    for (const item of items) {
+      const rawId = typeof item?.id === "string" ? item.id.trim() : "";
+      if (!rawId) continue;
+      const rawName = typeof item.name === "string" ? item.name.trim() : "";
+      const owner = typeof item.owned_by === "string" ? item.owned_by.trim() : "";
+      const model: DiscoveredModel = {
+        id: "co:" + rawId,
+        via: "coarena",
+        model: rawId,
+        label: rawName || formatNvidiaModelLabel(rawId),
+        providerId: owner ? owner.toLowerCase().replace(/[^a-z0-9-]+/g, "-") : "coarena",
+        providerLabel: owner ? toTitleCase(owner.replace(/[-_]+/g, " ")) : "Coarena",
+        note: "Coarena · Available",
+      };
+      if (typeof item.context_length === "number" && Number.isFinite(item.context_length) && item.context_length > 0) {
+        model.contextLength = item.context_length;
+      }
+      models.push(model);
+    }
+    return { models };
+  } catch (err: unknown) {
+    return { error: redactKeysAndTruncate(err instanceof Error ? err.message : "Failed to fetch Coarena models", 200) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function refreshDiscoveryCache(force = false): Promise<void> {
   const now = Date.now();
-  if (
-    !force &&
-    discoveryFetchedAt !== null &&
-    now - discoveryFetchedAt < DISCOVERY_CACHE_TTL_MS &&
-    discoveryCache.size > 0
-  ) {
-    return;
-  }
-  if (discoveryInFlight) {
-    await discoveryInFlight;
-    return;
-  }
+  if (!force && discoveryFetchedAt !== null && now - discoveryFetchedAt < DISCOVERY_CACHE_TTL_MS && discoveryCache.size > 0) return;
+  if (discoveryInFlight) { await discoveryInFlight; return; }
   discoveryInFlight = (async () => {
     try {
-      const [nvRes, orRes, groqRes] = await Promise.all([
-        fetchNvidiaDiscoveredModels(),
-        fetchOpenRouterDiscoveredModels(),
-        fetchGroqDiscoveredModels(),
-      ]);
-      const nextErrors: { nvidia?: string; openrouter?: string; groq?: string } = {};
-
-      if (nvRes.models) {
-        for (const key of Array.from(discoveryCache.keys())) {
-          if (key.startsWith("nv:")) discoveryCache.delete(key);
-        }
-        for (const m of nvRes.models) {
-          discoveryCache.set(m.id, m);
-        }
-      } else if (nvRes.error) {
-        nextErrors.nvidia = nvRes.error;
+      const coRes = await fetchCoarenaDiscoveredModels();
+      discoveryCache.clear();
+      const nextErrors: { coarena?: string } = {};
+      if (coRes.models) {
+        for (const model of coRes.models) discoveryCache.set(model.id, model);
+      } else if (coRes.error) {
+        nextErrors.coarena = coRes.error;
       }
-
-      if (orRes.models) {
-        for (const key of Array.from(discoveryCache.keys())) {
-          if (key.startsWith("or:")) discoveryCache.delete(key);
-        }
-        for (const m of orRes.models) {
-          discoveryCache.set(m.id, m);
-        }
-      } else if (orRes.error) {
-        nextErrors.openrouter = orRes.error;
-      }
-
-      if (groqRes.models) {
-        for (const key of Array.from(discoveryCache.keys())) {
-          if (key.startsWith("groq:")) discoveryCache.delete(key);
-        }
-        for (const m of groqRes.models) {
-          discoveryCache.set(m.id, m);
-        }
-      } else if (groqRes.error) {
-        nextErrors.groq = groqRes.error;
-      }
-
       discoveryLastErrors = nextErrors;
       discoveryFetchedAt = Date.now();
     } finally {
@@ -4428,40 +4453,11 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get("/api/models/available", (_req: Request, res: Response) => {
-    const ids: string[] = ["auto"];
-
-    if (hasValidGeminiKey()) {
-      ids.unshift(
-        "gemini-2.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-3.8-flash",
-        "gemini-3.1-pro-preview"
-      );
-    }
-
-    for (const id of Object.keys(MODEL_ROUTES)) {
-      if (isRouteDown(id)) continue;
-      const avail = modelAvailability.get(id);
-      if (avail?.state === "unavailable") continue;
-      ids.push(id);
-    }
-
-    for (const [id, disc] of discoveryCache.entries()) {
-      if (disc.via === "nvidia") {
-        if (isRouteDown(id)) continue;
-        const avail = modelAvailability.get(id);
-        if (avail?.state === "unavailable") continue;
-        ids.push(id);
-      } else if (disc.via === "openrouter") {
-        if (isRouteDown(id)) continue;
-        ids.push(id);
-      }
-    }
-
+  app.get("/api/models/available", async (_req: Request, res: Response) => {
+    await refreshDiscoveryCache(false);
     res.json({
-      ids: Array.from(new Set(ids)),
-      checkedAt: availabilityLastCheckedAt || Date.now(),
+      ids: Array.from(discoveryCache.keys()).filter((id) => id.startsWith("co:")),
+      checkedAt: discoveryFetchedAt || Date.now(),
     });
   });
 
@@ -4519,27 +4515,10 @@ async function startServer() {
   });
 
   app.get("/api/models/discover", requireOwner, async (req: Request, res: Response) => {
-    const force =
-      req.query.force === "1" ||
-      req.query.force === "true" ||
-      discoveryFetchedAt === null;
+    const force = req.query.force === "1" || req.query.force === "true" || discoveryFetchedAt === null;
     await refreshDiscoveryCache(force);
-    const models = Array.from(discoveryCache.values());
-    let nvidiaCount = 0;
-    let openrouterCount = 0;
-    for (const m of models) {
-      if (m.via === "nvidia") nvidiaCount++;
-      else if (m.via === "openrouter") openrouterCount++;
-    }
-    res.json({
-      models,
-      counts: {
-        nvidia: nvidiaCount,
-        openrouter: openrouterCount,
-      },
-      fetchedAt: discoveryFetchedAt,
-      errors: discoveryLastErrors,
-    });
+    const models = Array.from(discoveryCache.values()).filter((model) => model.via === "coarena");
+    res.json({ models, counts: { coarena: models.length }, fetchedAt: discoveryFetchedAt, errors: discoveryLastErrors });
   });
 
   app.post("/api/models/ping", requireOwner, async (req: Request, res: Response) => {

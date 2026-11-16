@@ -124,7 +124,7 @@ export async function refreshDiscoveredModels(
   }
 }
 
-// The provider catalogue is populated exclusively from Coarena's live model endpoint.
+// Curated free routes plus models discovered from connected provider free tiers.
 export const MODEL_PROVIDERS: CatalogProvider[] = [
   {
     id: 'google',

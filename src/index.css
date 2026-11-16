@@ -128,9 +128,9 @@ iframe[class*="sp-preview-iframe"] {
 }
 
 
-/* Lightweight mobile model sheet motion: animate only compositor-friendly properties. */
+/* Native-feeling mobile sheet: one full-height compositor transform, no layout animation. */
 @keyframes model-sheet-rise {
-  from { transform: translate3d(0, 34px, 0); }
+  from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
 
@@ -140,15 +140,18 @@ iframe[class*="sp-preview-iframe"] {
 }
 
 .model-sheet-panel {
-  transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
-  contain: paint;
-  animation: model-sheet-rise 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform;
+}
+
+@media (max-width: 639px) {
+  .model-sheet-panel {
+    animation: model-sheet-rise 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    will-change: transform;
+  }
 }
 
 .model-sheet-backdrop {
-  animation: model-sheet-fade 140ms linear both;
+  animation: model-sheet-fade 180ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

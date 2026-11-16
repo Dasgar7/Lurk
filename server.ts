@@ -9604,11 +9604,11 @@ When the user asks questions, brainstorms ideas, requests creative writing, or a
 
         const toolsToUse = needsSearch ? [{ googleSearch: {} }] : agentTools;
 
-        const candidateModels = [
-          providerConfig.geminiModel,
-          "gemini-2.5-flash",
-          "gemini-3.8-flash",
-        ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+        // Honor the exact Gemini model selected by the user.
+        const candidateModels = route.via === "gemini"
+          ? [route.model]
+          : [providerConfig.geminiModel, "gemini-2.5-flash", "gemini-3.8-flash"]
+              .filter((m, idx, arr) => arr.indexOf(m) === idx);
 
         let qaResponse: any = null;
         let lastCallError: any = null;

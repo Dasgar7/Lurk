@@ -4467,18 +4467,26 @@ async function startServer() {
     });
   });
 
-  app.get("/api/health", (_req: Request, res: Response) => {
+  app.get("/api/health", async (_req: Request, res: Response) => {
     const hasGemini = hasValidGeminiKey();
+    const hasCoarenaKey = Boolean((process.env.COARENA_API_KEY || "").trim());
+    if (hasCoarenaKey) await refreshDiscoveryCache(false);
+    const coarenaConnected = hasCoarenaKey && discoveryCache.size > 0;
     res.json({
       ok: true,
-      provider: hasGemini ? "Google Gemini" : providerConfig.providerName,
-      model: hasGemini ? providerConfig.geminiModel : providerConfig.model,
-      connected: hasGemini || hasValidKimiKey(),
+      provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : providerConfig.providerName,
+      model: hasGemini ? providerConfig.geminiModel : coarenaConnected ? "Dynamic Coarena catalog" : providerConfig.model,
+      connected: hasGemini || coarenaConnected || hasValidKimiKey(),
+      hasKey: hasGemini || hasCoarenaKey || hasValidNvidiaKey(),
+      discoveredCount: discoveryCache.size,
     });
   });
 
   app.get("/api/provider/status", async (_req: Request, res: Response) => {
     const hasGemini = hasValidGeminiKey();
+    const hasCoarenaKey = Boolean((process.env.COARENA_API_KEY || "").trim());
+    if (hasCoarenaKey) await refreshDiscoveryCache(false);
+    const coarenaConnected = hasCoarenaKey && discoveryCache.size > 0;
     const configured = hasValidNvidiaKey();
     const openRouterHasKey = hasValidOpenRouterKey();
     const isFreeTier = openRouterHasKey
@@ -4498,14 +4506,16 @@ async function startServer() {
       reasoningEffort: entry.reasoningEffort,
     }));
     res.json({
-      provider: hasGemini ? "Google Gemini" : providerConfig.providerName,
-      model: hasGemini ? providerConfig.geminiModel : providerConfig.model,
+      provider: hasGemini ? "Google Gemini" : coarenaConnected ? "Coarena" : providerConfig.providerName,
+      model: hasGemini ? providerConfig.geminiModel : coarenaConnected ? "Dynamic Coarena catalog" : providerConfig.model,
       endpoint: hasGemini
         ? "https://generativelanguage.googleapis.com"
-        : providerConfig.endpoint,
-      connected: hasGemini || (configured && providerConfig.lastTestOk),
-      hasKey: hasGemini || configured,
-      maskedKey: hasGemini || configured ? "••••••••••••" : "",
+        : coarenaConnected
+          ? "https://coarena.ai/api/v1"
+          : providerConfig.endpoint,
+      connected: hasGemini || coarenaConnected || (configured && providerConfig.lastTestOk),
+      hasKey: hasGemini || hasCoarenaKey || configured,
+      maskedKey: hasGemini || hasCoarenaKey || configured ? "••••••••••••" : "",
       lastTestedAt: providerConfig.lastTestedAt,
       models,
       gemini: {

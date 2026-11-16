@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Check, Plus, Sparkles, X } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
-import { findModel } from '../data/modelCatalog';
+import { DEFAULT_MODEL_ID, findModel, readDiscovered } from '../data/modelCatalog';
 
 interface HomeViewProps {
   onStartBuild: (prompt: string, options?: { effort: number; flash: boolean }) => void;
@@ -34,8 +34,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const availableModels = readDiscovered().models
+    .filter((model) => model.via === 'coarena')
+    .map((model) => ({ id: model.id, label: model.label }));
+
   const currentModelLabel =
-    (selectedModelId && findModel(selectedModelId)?.label) || '5.6 Terra';
+    (selectedModelId && findModel(selectedModelId)?.label) ||
+    availableModels[0]?.label ||
+    'Loading Coarena models';
 
   // Auto-resize textarea dynamically (comfortable 3-4 lines initial height)
   useEffect(() => {
@@ -208,7 +214,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 modelLabel={currentModelLabel}
                 effort={effortLevel}
                 onChangeEffort={setEffortLevel}
-                selectedModelId={selectedModelId || 'terra-5.6'}
+                availableModels={availableModels}
+                selectedModelId={selectedModelId || availableModels[0]?.id || DEFAULT_MODEL_ID}
                 onSelectModelId={onSelectModelId}
                 isAgentBusy={isAgentBusy}
                 onSend={() => handleSubmit({ preventDefault: () => {} } as any)}

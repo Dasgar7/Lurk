@@ -1084,7 +1084,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 // AI Message: Clean typography without heavy cards
                 return (
                   <div key={msg.id} className="space-y-3 pt-1">
-                    {msg.content && (
+                    {msg.content === 'Thinking…' ? (
+                      <div className="lurk-thinking" role="status" aria-label="Thinking">
+                        <span>Thinking</span>
+                        <span className="lurk-thinking-dots"><i /><i /><i /></span>
+                      </div>
+                    ) : msg.content && (
                       <MarkdownRenderer content={msg.content} />
                     )}
 

@@ -181,9 +181,6 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                   <h2 className="text-base font-semibold text-white sm:text-sm">Choose a model</h2>
                   <p className="mt-0.5 text-xs text-zinc-500 sm:hidden">Select the model Lurk will use</p>
                 </div>
-                <button type="button" aria-label="Close model menu" onClick={() => setIsOpen(false)} className="h-8 w-8 rounded-full text-zinc-400 hover:bg-white/10 hover:text-white inline-flex items-center justify-center sm:hidden">
-                  <span className="text-xl leading-none">×</span>
-                </button>
               </div>
               <div className="touch-scroll space-y-1.5 max-h-52 overflow-y-auto pr-1">
                 {availableModels.map((m) => (

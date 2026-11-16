@@ -39,7 +39,7 @@ WORKDIR /app
 
 # Install dependencies (including devDependencies needed for build)
 COPY package.json package-lock.json* ./
-RUN npm ci --include=dev
+RUN npm install --include=dev --no-audit --no-fund
 
 # Install Playwright browser binaries
 RUN npx playwright install chromium

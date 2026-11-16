@@ -327,8 +327,11 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         onClick={() => setIsOpen((prev) => !prev)}
         className="h-10 px-3 translate-x-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-white/[0.06] active:bg-white/[0.12] text-[13px] font-medium text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
       >
-        <span className="truncate max-w-[112px] sm:max-w-[150px]">
-          {modelLabel} {activeEffortObj.label}
+        <span className="truncate max-w-[112px] sm:max-w-[150px] text-white">
+          {modelLabel}
+        </span>
+        <span className="shrink-0 text-zinc-400">
+          {activeEffortObj.label}
         </span>
         <ChevronDown
           className={`w-5 h-5 text-zinc-400 transition-transform ${

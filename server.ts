@@ -9607,55 +9607,52 @@ When the user asks questions, brainstorms ideas, requests creative writing, or a
     });
   }
 
-  // Vercel invokes this Express app as a serverless catch-all function.
-  // Local/container deployments keep the normal long-running HTTP listener.
-  if (!process.env.VERCEL) {
-    const server = app.listen(PORT, "0.0.0.0", () => {
-      console.log(`Lurk server running on http://0.0.0.0:${PORT}`);
-      setTimeout(() => {
-        probeAllNvidiaModels().catch(console.error);
-      }, 1000);
-      setInterval(() => {
-        probeAllNvidiaModels().catch(console.error);
-      }, 6 * 60 * 60 * 1000);
-    });
-  
-    let isShuttingDown = false;
-    const handleShutdown = async (signal: string) => {
-      if (isShuttingDown) return;
-      isShuttingDown = true;
-      console.log(`[Server] Received ${signal}. Draining active jobs and shutting down...`);
-  
-      for (const job of agentJobs.values()) {
-        if (!job.done) {
-          job.done = true;
-          pushJobEvent(job, { type: "error", message: "Server shutting down." });
-        }
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Lurk server running on http://0.0.0.0:${PORT}`);
+    setTimeout(() => {
+      probeAllNvidiaModels().catch(console.error);
+    }, 1000);
+    setInterval(() => {
+      probeAllNvidiaModels().catch(console.error);
+    }, 6 * 60 * 60 * 1000);
+  });
+
+  let isShuttingDown = false;
+  const handleShutdown = async (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[Server] Received ${signal}. Draining active jobs and shutting down...`);
+
+    for (const job of agentJobs.values()) {
+      if (!job.done) {
+        job.done = true;
+        pushJobEvent(job, { type: "error", message: "Server shutting down." });
       }
-  
-      try {
-        await browserService.closeAll();
-      } catch {}
-  
-      try {
-        await usageStore.flush();
-      } catch {}
-  
-      server.close(() => {
-        console.log("[Server] HTTP server closed gracefully.");
-        process.exit(0);
-      });
-  
-      setTimeout(() => {
-        console.warn("[Server] Forced shutdown after timeout.");
-        process.exit(1);
-      }, 10000).unref();
-    };
-  
-    process.on("SIGTERM", () => handleShutdown("SIGTERM"));
-    process.on("SIGINT", () => handleShutdown("SIGINT"));
-  }
-  return app;
+    }
+
+    try {
+      await browserService.closeAll();
+    } catch {}
+
+    try {
+      await usageStore.flush();
+    } catch {}
+
+    server.close(() => {
+      console.log("[Server] HTTP server closed gracefully.");
+      process.exit(0);
+    });
+
+    setTimeout(() => {
+      console.warn("[Server] Forced shutdown after timeout.");
+      process.exit(1);
+    }, 10000).unref();
+  };
+
+  process.on("SIGTERM", () => handleShutdown("SIGTERM"));
+  process.on("SIGINT", () => handleShutdown("SIGINT"));
 }
 
-export const appPromise = startServer();
+}
+
+startServer();

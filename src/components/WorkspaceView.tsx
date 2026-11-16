@@ -1616,7 +1616,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         </button>
 
                         {isModelMenuOpen && (
-                          <div className="absolute bottom-full left-0 mb-2 z-50 w-52 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
+                          <div className="absolute bottom-full left-0 mb-2 z-50 w-52 bg-[#09090B] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
                             <div className="text-[10px] text-zinc-500 font-medium px-2 py-1 uppercase tracking-wider">
                               Select Model
                             </div>

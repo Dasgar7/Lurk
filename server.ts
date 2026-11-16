@@ -1285,6 +1285,11 @@ async function fetchOpenRouterDiscoveredModels(): Promise<{
       }
 
       const rawName = typeof item?.name === "string" ? item.name.trim() : "";
+      // Keep the model picker focused on chat/build models, not standalone
+      // audio, image, video, embedding, reranking, or speech-generation models.
+      if (/lyria|audio|tts|speech|transcription|image|video|embedding|rerank|recraft|flux|sdxl/i.test(rawId + " " + rawName)) {
+        continue;
+      }
       const cleanedLabel =
         rawName.replace(/\s*\(free\)\s*$/i, "").trim() || rawId;
       const { providerId, providerLabel } = mapOrgToProvider(rawId);

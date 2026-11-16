@@ -2032,6 +2032,58 @@ export default function App() {
     [executeAgentBuildSequence, mutateProject, selectedModelId, settings.engineMode]
   );
 
+  // Start a lightweight chat from the homepage without creating a build.
+  const handleHomeChat = async (message: string) => {
+    const trimmed = message.trim();
+    if (!trimmed || isAgentBusy) return;
+    const now = Date.now();
+    const projectId = 'chat-' + now;
+    const assistantMsgId = 'msg-chat-' + now;
+    const chatProject: Project = {
+      id: projectId,
+      name: trimmed.length > 32 ? trimmed.slice(0, 32).trim() + '…' : trimmed,
+      prompt: trimmed,
+      type: 'App',
+      kind: 'static',
+      summary: 'Chat conversation',
+      createdAt: now,
+      updatedAt: now,
+      todos: [],
+      files: [],
+      activities: [],
+      messages: [
+        { id: 'msg-user-' + now, role: 'user', content: trimmed, timestamp: now },
+        { id: assistantMsgId, role: 'assistant', content: 'Thinking…', timestamp: now + 1 },
+      ],
+      suggestions: [],
+      buildPhase: 'idle',
+    };
+    setProjects((prev) => [chatProject, ...prev]);
+    setCurrentProjectId(projectId);
+    setActiveTab('workspace');
+    setIsAgentBusy(true);
+    try {
+      const response = await fetch('/api/agent/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: trimmed, modelId: selectedModelId, projectName: chatProject.name, projectSummary: chatProject.summary, files: [] }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Unable to get a response.');
+      const reply = typeof data.reply === 'string' && data.reply.trim() ? data.reply.trim() : 'I’m here. What would you like to work on?';
+      setProjects((prev) => prev.map((project) => project.id === projectId
+        ? { ...project, updatedAt: Date.now(), messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: reply, sources: data.sources || [] } : msg) }
+        : project));
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+      setProjects((prev) => prev.map((project) => project.id === projectId
+        ? { ...project, messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: errorMessage } : msg) }
+        : project));
+    } finally {
+      setIsAgentBusy(false);
+    }
+  };
+
   // Start building a new project from natural language prompt
   const handleStartBuild = async (
     prompt: string,
@@ -3702,6 +3754,7 @@ export default function App() {
         {activeTab === 'home' && (
           <HomeView
             onStartBuild={handleStartBuild}
+            onChatMessage={handleHomeChat}
             recentProjects={projects}
             isAgentBusy={isAgentBusy}
             currentActivityText={latestActivityText}

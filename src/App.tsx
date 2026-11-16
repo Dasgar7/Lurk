@@ -3684,7 +3684,7 @@ export default function App() {
 
   return (
     <div className="min-h-dvh h-dvh w-full max-w-full overflow-hidden flex flex-col bg-[#09090B] text-[#FAFAFA]">
-      <main className="flex-1 min-w-0 overflow-hidden">
+      <main className="flex-1 flex min-w-0 overflow-hidden">
 
         {activeTab === 'home' && (
           <HomeView

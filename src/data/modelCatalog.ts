@@ -51,6 +51,17 @@ export interface DiscoveredCache {
 
 export const DISCOVERED_STORAGE_KEY = 'lurk_discovered_models';
 
+function isFreeCoarenaModel(model: DiscoveredModel): boolean {
+  const normalized = (String(model?.model || '') + ' ' + String(model?.label || ''))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+  return (
+    normalized.includes('deepseekv41flash1017') ||
+    normalized.includes('gpt6luna') ||
+    normalized.includes('gemini38flash')
+  );
+}
+
 export function readDiscovered(): DiscoveredCache {
   try {
     const raw = localStorage.getItem(DISCOVERED_STORAGE_KEY);
@@ -61,7 +72,10 @@ export function readDiscovered(): DiscoveredCache {
     }
     return {
       fetchedAt: typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : 0,
-      models: Array.isArray(parsed.models) ? parsed.models : [],
+      // Purge stale paid Coarena entries from older browser caches.
+      models: Array.isArray(parsed.models)
+        ? parsed.models.filter((model: DiscoveredModel) => model?.via !== 'coarena' || isFreeCoarenaModel(model))
+        : [],
     };
   } catch {
     return { fetchedAt: 0, models: [] };

@@ -73,7 +73,15 @@ export function readDiscovered(): DiscoveredCache {
       fetchedAt: typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : 0,
       // Purge stale paid Coarena entries from older browser caches.
       models: Array.isArray(parsed.models)
-        ? parsed.models.filter((model: DiscoveredModel) => model?.via !== 'coarena' || isFreeCoarenaModel(model))
+        ? parsed.models.filter((model: DiscoveredModel) => {
+            if (model?.via === 'coarena') return isFreeCoarenaModel(model);
+            if (model?.via === 'openrouter') {
+              return !/lyria|audio|tts|speech|transcription|image|video|embedding|rerank|recraft|flux|sdxl/i.test(
+                String(model?.model || '') + ' ' + String(model?.label || '')
+              );
+            }
+            return true;
+          })
         : [],
     };
   } catch {

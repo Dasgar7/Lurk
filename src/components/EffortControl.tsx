@@ -252,8 +252,8 @@ export const EffortControl: React.FC<EffortControlProps> = ({
                   key={s.id}
                   type="button"
                   onClick={() => setStepFromIndex(idx)}
-                  className={`hover:text-white transition-colors cursor-pointer ${
-                    s.id === effort ? 'text-white font-semibold' : ''
+                  className={`text-zinc-400 hover:text-zinc-300 transition-colors cursor-pointer ${
+                    s.id === effort ? 'font-semibold' : ''
                   }`}
                 >
                   {s.label}
@@ -331,7 +331,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           {modelLabel} {activeEffortObj.label}
         </span>
         <ChevronDown
-          className={`w-5 h-5 text-white transition-transform ${
+          className={`w-5 h-5 text-zinc-400 transition-transform ${
             isOpen ? 'rotate-180' : ''
           }`}
         />

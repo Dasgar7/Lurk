@@ -1364,7 +1364,7 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
       const isFreeTierModel =
         normalizedModel.includes("deepseekv41flash1017") ||
         normalizedModel.includes("gpt6luna") ||
-        normalizedModel.includes("gemini38flash");
+        normalizedModel.includes("gemini4hydrogen");
       if (!isFreeTierModel) continue;
       const owner = typeof item.owned_by === "string" ? item.owned_by.trim() : "";
       const model: DiscoveredModel = {

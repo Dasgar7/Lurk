@@ -131,7 +131,7 @@ const providerConfig: AIProviderConfig = {
       ? Number(process.env.KIMI_TEMPERATURE)
       : 1,
   reasoningEffort: resolveReasoningEffort(process.env.KIMI_REASONING_EFFORT),
-  geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+  geminiModel: "gemini-4-hydrogen",
   geminiImageModel:
     process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-lite-image",
   geminiTtsModel: process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts",
@@ -797,7 +797,7 @@ function resolveRouteId(rawModelId: unknown): string {
       return "auto";
     }
     if (rawModelId === "gemini" || rawModelId.startsWith("gemini-")) {
-      return rawModelId === "gemini" ? "gemini-3.8-flash" : rawModelId;
+      return rawModelId === "gemini" ? "gemini-4-hydrogen" : rawModelId;
     }
     if (Object.prototype.hasOwnProperty.call(MODEL_ROUTES, rawModelId)) {
       return rawModelId;
@@ -827,7 +827,7 @@ function getRouteById(routeId: string): ActiveModelRoute {
     };
   }
   if (validId.startsWith("gemini-") || validId === "gemini") {
-    const geminiModel = validId === "gemini" ? "gemini-2.5-flash" : validId;
+    const geminiModel = validId === "gemini" ? "gemini-4-hydrogen" : validId;
     const label =
       geminiModel === "gemini-4-hydrogen"
         ? "Gemini 4 Hydrogen"
@@ -971,7 +971,7 @@ function activeRoute(): ActiveModelRoute {
     return chosen;
   }
   if (store.routeId && isRouteDown(store.routeId) && hasValidGeminiKey()) {
-    const fallback = getRouteById(providerConfig.geminiModel || "gemini-2.5-flash");
+    const fallback = getRouteById("gemini-4-hydrogen");
     store.routeId = fallback.id;
     return fallback;
   }
@@ -1502,7 +1502,7 @@ async function ensureRouteResolved(rawModelId: unknown): Promise<{
     (rawModelId === "gemini" || rawModelId.startsWith("gemini-"))
   ) {
     return {
-      routeId: rawModelId === "gemini" ? "gemini-3.8-flash" : rawModelId,
+      routeId: rawModelId === "gemini" ? "gemini-4-hydrogen" : rawModelId,
     };
   }
   if (isDiscoveredModelPrefix(rawModelId)) {
@@ -2545,7 +2545,7 @@ async function callKimiK3(
   if (!isAuto) {
     const route = activeRoute();
     if (isRouteDown(route.id) && hasValidGeminiKey() && route.via !== "gemini") {
-      const geminiRoute = getRouteById(providerConfig.geminiModel || "gemini-2.5-flash");
+      const geminiRoute = getRouteById("gemini-4-hydrogen");
       if (store) {
         store.routeId = geminiRoute.id;
       }
@@ -2583,7 +2583,7 @@ async function callKimiK3(
         console.log(
           `[Model Fallback] Selected route "${route.id}" (${route.label}) unavailable; falling back to Gemini...`
         );
-        const geminiRoute = getRouteById(providerConfig.geminiModel || "gemini-2.5-flash");
+        const geminiRoute = getRouteById("gemini-4-hydrogen");
         if (store) {
           store.routeId = geminiRoute.id;
         }
@@ -4031,11 +4031,8 @@ async function callGeminiWithBlocks(
     providerConfig.geminiModel ||
     "gemini-2.5-flash";
 
-  const tryModels = [
-    requestedModel === "gemini-3.8-flash" ? "gemini-2.5-flash" : requestedModel,
-    "gemini-2.5-flash",
-    "gemini-3.1-flash-lite",
-  ].filter((m, i, arr) => arr.indexOf(m) === i);
+  // Honor the selected Gemini model exactly; never silently switch away from Hydrogen.
+  const tryModels = [requestedModel];
 
   let lastErr: unknown = null;
   for (const modelToUse of tryModels) {
@@ -6226,7 +6223,7 @@ RULES:
     const ai = getGeminiClient();
     try {
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: providerConfig.geminiModel,
         contents: `Generate clean, standalone vector SVG code for "${filename}": ${prompt}. Output ONLY <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">...</svg> with vibrant colors, rounded shapes, and modern design. Do not include markdown or backticks.`,
       });
       const text = (response.text || "").trim();
@@ -9688,8 +9685,7 @@ When the user asks questions, brainstorms ideas, requests creative writing, or a
         // Honor the exact Gemini model selected by the user.
         const candidateModels = route.via === "gemini"
           ? [route.model]
-          : [providerConfig.geminiModel, "gemini-2.5-flash", "gemini-3.8-flash"]
-              .filter((m, idx, arr) => arr.indexOf(m) === idx);
+          : [providerConfig.geminiModel];
 
         let qaResponse: any = null;
         let lastCallError: any = null;

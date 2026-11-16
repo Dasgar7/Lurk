@@ -1040,6 +1040,9 @@ function getMissingKeyMessage(
   if (route.via === "groq") {
     return "Groq API key is not configured. Add GROQ_API_KEY in AI Studio Settings > Secrets.";
   }
+  if (route.via === "coarena") {
+    return "Coarena API key is not configured on the Lurk backend. Add COARENA_API_KEY to the Render service environment.";
+  }
   return context === "server"
     ? `NVIDIA API key for ${route.label} is not configured on the server.`
     : `NVIDIA API key for ${route.label} is not configured. Add your API key in Settings → AI Provider.`;
@@ -1333,7 +1336,10 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
   try {
     const resp = await fetch("https://coarena.ai/api/v1/models", {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: {
+        Authorization: `Bearer ${(process.env.COARENA_API_KEY || "").trim()}`,
+        Accept: "application/json",
+      },
       signal: controller.signal,
     });
     if (!resp.ok) {
@@ -9340,6 +9346,76 @@ Output ONLY a single block:
           /^(what|why|how|when|where|who|which|explain|can you explain|tell me|is there|are there|does|do|did|could you explain|search|write|give me)\b/i.test(
             lower
           );
+
+        // Coarena is OpenAI-compatible: send ordinary chat directly to the selected model.
+        if (route.via === "coarena") {
+          const apiKey = (process.env.COARENA_API_KEY || "").trim();
+          if (!apiKey) {
+            res.status(401).json({ error: getMissingKeyMessage("server", route) });
+            return;
+          }
+          const projectContext = Array.isArray(files) && files.length > 0
+            ? "\\n\\nProject files:\\n" + files
+                .filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string")
+                .map((f: any) => `--- ${f.path} ---\\n${f.content.slice(0, 5000)}`)
+                .join("\\n\\n")
+            : "";
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 90000);
+          try {
+            const aiResponse = await fetch(route.endpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify({
+                model: route.model,
+                messages: [
+                  { role: "system", content: "You are Lurk, a helpful AI assistant inside an AI app and game builder. Answer clearly and naturally. If the user asks for an explanation or idea, answer directly. Do not claim to have changed code or performed actions unless Lurk's tools actually did so." },
+                  { role: "user", content: trimmed + projectContext },
+                ],
+                max_tokens: 1024,
+                stream: false,
+              }),
+              signal: controller.signal,
+            });
+            const responseBody = await aiResponse.json().catch(() => ({} as any));
+            if (!aiResponse.ok) {
+              const message = redactKeysAndTruncate(
+                typeof responseBody?.error?.message === "string"
+                  ? responseBody.error.message
+                  : typeof responseBody?.message === "string"
+                    ? responseBody.message
+                    : `Coarena request failed (HTTP ${aiResponse.status}).`,
+                300
+              );
+              res.status(aiResponse.status >= 400 && aiResponse.status < 500 ? aiResponse.status : 502).json({ error: message });
+              return;
+            }
+            const reply = responseBody?.choices?.[0]?.message?.content;
+            const normalizedReply = typeof reply === "string"
+              ? reply.trim()
+              : Array.isArray(reply)
+                ? reply.map((part: any) => typeof part?.text === "string" ? part.text : "").join("").trim()
+                : "";
+            if (!normalizedReply) {
+              res.status(502).json({ error: "Coarena returned an empty response. Try another available model." });
+              return;
+            }
+            res.json({ intent: "question", reply: normalizedReply, modelUsed: route.label });
+            return;
+          } catch (err: any) {
+            const message = err?.name === "AbortError"
+              ? "Coarena took too long to respond. Please try again."
+              : redactKeysAndTruncate(err instanceof Error ? err.message : "Coarena request failed.", 250);
+            res.status(502).json({ error: message });
+            return;
+          } finally {
+            clearTimeout(timeout);
+          }
+        }
 
         const hasGemini = hasValidGeminiKey();
 

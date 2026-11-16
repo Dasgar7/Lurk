@@ -648,8 +648,8 @@ function pickAutoRoute(
 ): ActiveModelRoute | null {
   const preferred =
     task === "plan" || task === "write"
-      ? ["kimi-k3", "glm-5.3", "gpt-oss-120b", "gpt-oss-20b"]
-      : ["glm-5.3-flash", "gpt-oss-20b", "kimi-k3", "muse-glimmer-30b"];
+      ? ["co:deepseek-v4-1-flash-1017", "kimi-k3", "glm-5.3", "gpt-oss-120b", "gpt-oss-20b"]
+      : ["co:deepseek-v4-1-flash-1017", "glm-5.3-flash", "gpt-oss-20b", "kimi-k3", "muse-glimmer-30b"];
 
   // Auto deliberately interleaves NVIDIA and OpenRouter free models instead of
   // treating OpenRouter as a last-resort fallback. Discovered models are refreshed
@@ -670,7 +670,10 @@ function pickAutoRoute(
     if (all.indexOf(id) !== index || excluded.has(id) || isRouteDown(id)) return false;
     if (id.startsWith("or:") && !hasValidOpenRouterKey()) return false;
     if (id.startsWith("groq:") && !hasValidGroqKey()) return false;
-    return Object.prototype.hasOwnProperty.call(MODEL_ROUTES, id) || discoveryCache.has(id);
+    const isKnownRoute = Object.prototype.hasOwnProperty.call(MODEL_ROUTES, id) || discoveryCache.has(id);
+    if (!isKnownRoute) return false;
+    // Never let Auto select a provider route whose credential is absent.
+    return hasValidKeyForRoute(getRouteById(id));
   });
 
   if (!candidates.length) {
@@ -1355,6 +1358,14 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
       const rawId = typeof item?.id === "string" ? item.id.trim() : "";
       if (!rawId) continue;
       const rawName = typeof item.name === "string" ? item.name.trim() : "";
+      // Coarena's catalogue includes paid models even for free-tier API keys.
+      // Only expose the three models explicitly available on the free tier.
+      const normalizedModel = (rawId + " " + rawName).toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const isFreeTierModel =
+        normalizedModel.includes("deepseekv41flash1017") ||
+        normalizedModel.includes("gpt6luna") ||
+        normalizedModel.includes("gemini38flash");
+      if (!isFreeTierModel) continue;
       const owner = typeof item.owned_by === "string" ? item.owned_by.trim() : "";
       const model: DiscoveredModel = {
         id: "co:" + rawId,
@@ -1363,13 +1374,20 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
         label: rawName || formatNvidiaModelLabel(rawId),
         providerId: owner ? owner.toLowerCase().replace(/[^a-z0-9-]+/g, "-") : "coarena",
         providerLabel: owner ? toTitleCase(owner.replace(/[-_]+/g, " ")) : "Coarena",
-        note: "Coarena · Available",
+        note: "Free · Coarena",
       };
       if (typeof item.context_length === "number" && Number.isFinite(item.context_length) && item.context_length > 0) {
         model.contextLength = item.context_length;
       }
       models.push(model);
     }
+    const freeTierOrder = (model: DiscoveredModel) => {
+      const id = (model.model + " " + model.label).toLowerCase().replace(/[^a-z0-9]+/g, "");
+      if (id.includes("deepseekv41flash1017")) return 0;
+      if (id.includes("gpt6luna")) return 1;
+      return 2;
+    };
+    models.sort((a, b) => freeTierOrder(a) - freeTierOrder(b));
     return { models };
   } catch (err: unknown) {
     return { error: redactKeysAndTruncate(err instanceof Error ? err.message : "Failed to fetch Coarena models", 200) };

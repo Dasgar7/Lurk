@@ -238,7 +238,7 @@ export function getAllProviders(): CatalogProvider[] {
     a.label.localeCompare(b.label)
   );
 
-  return [...curatedList, ...unknownList];
+  return [AUTO_PROVIDER, ...curatedList, ...unknownList];
 }
 
 export function findModel(id: string): CatalogModel | undefined {

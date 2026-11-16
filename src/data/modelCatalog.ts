@@ -57,8 +57,7 @@ function isFreeCoarenaModel(model: DiscoveredModel): boolean {
     .replace(/[^a-z0-9]+/g, '');
   return (
     normalized.includes('deepseekv41flash1017') ||
-    normalized.includes('gpt6luna') ||
-    normalized.includes('gemini4hydrogen')
+    normalized.includes('gpt6luna')
   );
 }
 
@@ -126,7 +125,22 @@ export async function refreshDiscoveredModels(
 }
 
 // The provider catalogue is populated exclusively from Coarena's live model endpoint.
-export const MODEL_PROVIDERS: CatalogProvider[] = [];
+export const MODEL_PROVIDERS: CatalogProvider[] = [
+  {
+    id: 'google',
+    label: 'Google Gemini',
+    models: [
+      {
+        id: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        providerId: 'google',
+        via: 'gemini',
+        access: 'free',
+        note: 'Uses your GEMINI_API_KEY configured on the Lurk server',
+      },
+    ],
+  },
+];
 
 export function getAllProviders(): CatalogProvider[] {
   const curatedMap = new Map<string, CatalogProvider>();

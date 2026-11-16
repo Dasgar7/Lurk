@@ -4514,7 +4514,7 @@ async function startServer() {
     });
   });
 
-  app.get("/api/models/discover", requireOwner, async (req: Request, res: Response) => {
+  app.get("/api/models/discover", async (req: Request, res: Response) => {
     const force = req.query.force === "1" || req.query.force === "true" || discoveryFetchedAt === null;
     await refreshDiscoveryCache(force);
     const models = Array.from(discoveryCache.values()).filter((model) => model.via === "coarena");

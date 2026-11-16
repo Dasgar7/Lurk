@@ -140,6 +140,28 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
       },
     ],
   },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA',
+    models: [
+      {
+        id: 'glm-5.3-flash',
+        label: 'GLM 5.3 Flash',
+        providerId: 'nvidia',
+        via: 'nvidia',
+        access: 'free',
+        note: 'Free NVIDIA API endpoint',
+      },
+      {
+        id: 'gpt-oss-20b',
+        label: 'GPT-OSS 20B',
+        providerId: 'nvidia',
+        via: 'nvidia',
+        access: 'free',
+        note: 'Free NVIDIA API endpoint',
+      },
+    ],
+  },
 ];
 
 export function getAllProviders(): CatalogProvider[] {

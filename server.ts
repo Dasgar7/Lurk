@@ -577,6 +577,13 @@ const NVIDIA_FREE_MODEL_IDS = new Set([
   "nvidia/nemotron-3-ultra-550b-a55b",
 ]);
 
+// Groq's documented developer-plan free models; exclude paid/enterprise entries.
+const GROQ_FREE_MODEL_IDS = new Set([
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+]);
+
 function toTitleCase(input: string): string {
   return input
     .split(/\s+/)
@@ -668,7 +675,9 @@ function pickAutoRoute(
           "nv:deepseek-ai/deepseek-v4.1-flash",
           "gemini-4-hydrogen",
           "co:gpt-6-luna",
-          "nv:z-ai/glm-5.3-flash",
+          "glm-5.3-flash",
+          "groq:qwen/qwen3.8-27b",
+          "groq:openai/gpt-oss-120b",
           "or:cohere/north-mini-code:free",
           "or:recursive/flint-v1.0:free",
         ]
@@ -677,13 +686,17 @@ function pickAutoRoute(
           "gemini-4-hydrogen",
           "co:deepseek-v4-1-flash-1017",
           "co:gpt-6-luna",
-          "nv:z-ai/glm-5.3-flash",
+          "glm-5.3-flash",
+          "groq:qwen/qwen3.8-27b",
+          "groq:openai/gpt-oss-120b",
           "or:baidu/ernie-5.5-flash-preview:free",
           "or:nvidia/nemotron-3-ultra-550b-a55b:free",
         ]
       : task === "check" || task === "repair"
       ? [
-          "nv:z-ai/glm-5.3-flash",
+          "glm-5.3-flash",
+          "groq:qwen/qwen3.8-27b",
+          "groq:openai/gpt-oss-120b",
           "co:deepseek-v4-1-flash-1017",
           "gemini-4-hydrogen",
           "or:cohere/north-mini-code:free",
@@ -693,7 +706,9 @@ function pickAutoRoute(
           "gemini-4-hydrogen",
           "co:deepseek-v4-1-flash-1017",
           "co:gpt-6-luna",
-          "nv:z-ai/glm-5.3-flash",
+          "glm-5.3-flash",
+          "groq:qwen/qwen3.8-27b",
+          "groq:openai/gpt-oss-120b",
           "or:baidu/ernie-5.5-flash-preview:free",
         ];
 
@@ -1337,7 +1352,7 @@ async function fetchGroqDiscoveredModels(): Promise<{
     for (const item of items) {
       const rawId = typeof item?.id === "string" ? item.id.trim() : "";
       if (!rawId) continue;
-      if (/whisper|audio|guard|distil-whisper/i.test(rawId)) continue;
+      if (!GROQ_FREE_MODEL_IDS.has(rawId.toLowerCase())) continue;
       if (item.active === false) continue;
 
       const { providerId, providerLabel } = mapOrgToProvider(rawId);

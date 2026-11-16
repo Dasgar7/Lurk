@@ -157,15 +157,51 @@ export const EffortControl: React.FC<EffortControlProps> = ({
       ref={containerRef}
       className={`relative inline-flex items-center gap-1 ${className}`}
     >
-      {/* Anchor for Effort Pill Button & Popover */}
+      {/* Anchor for model and effort controls */}
       <div className="relative inline-flex items-center">
-        {/* Floating Popover directly above the button */}
         {isOpen && (
-          <div
-            role="dialog"
-            aria-label="Effort settings"
-            className="absolute bottom-full left-0 sm:left-auto sm:right-0 mb-2.5 z-40 w-[240px] sm:w-[260px] bg-[#1C1C22] border border-zinc-800/90 rounded-2xl p-3.5 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-md animate-in fade-in duration-150"
-          >
+          <>
+            {/* Mobile backdrop */}
+            <button
+              type="button"
+              aria-label="Close model menu"
+              onClick={() => { setIsOpen(false); setIsAdvancedExpanded(false); }}
+              className="sm:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px]"
+            />
+            {/* Bottom sheet on mobile, anchored popover on desktop */}
+            <div
+              role="dialog"
+              aria-label="Model selector and effort settings"
+              aria-modal="true"
+              className="fixed inset-x-0 bottom-0 z-50 w-full max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border border-zinc-700/80 bg-[#17171C] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[0_-16px_50px_rgba(0,0,0,0.55)] animate-in slide-in-from-bottom duration-200 sm:absolute sm:inset-auto sm:bottom-full sm:left-auto sm:right-0 sm:mb-2.5 sm:z-40 sm:w-[280px] sm:max-h-[min(80vh,560px)] sm:rounded-2xl sm:border-zinc-800/90 sm:bg-[#1C1C22] sm:p-3.5 sm:shadow-[0_12px_40px_rgba(0,0,0,0.65)] sm:backdrop-blur-md sm:animate-in sm:fade-in sm:duration-150"
+            >
+              <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-zinc-600 sm:hidden" />
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white sm:text-sm">Choose a model</h2>
+                  <p className="mt-0.5 text-xs text-zinc-500 sm:hidden">Select the model Lurk will use</p>
+                </div>
+                <button type="button" aria-label="Close model menu" onClick={() => setIsOpen(false)} className="h-8 w-8 rounded-full text-zinc-400 hover:bg-white/10 hover:text-white inline-flex items-center justify-center sm:hidden">
+                  <span className="text-xl leading-none">×</span>
+                </button>
+              </div>
+              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                {availableModels.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => { onSelectModelId?.(m.id); }}
+                    className={`w-full min-h-11 flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm text-left transition-colors cursor-pointer ${
+                      selectedModelId === m.id
+                        ? 'bg-white/12 text-white font-semibold border border-white/20'
+                        : 'text-zinc-300 border border-transparent hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{m.label}</span>
+                    {selectedModelId === m.id && <Check className="w-4 h-4 text-white shrink-0" />}
+                  </button>
+                ))}
+              </div>
           {/* Header row: "Advanced >" */}
           <div className="flex items-center justify-between">
             <button
@@ -265,32 +301,6 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           {/* Advanced options dropdown / drawer */}
           {isAdvancedExpanded && (
             <div className="mt-3 pt-3 border-t border-zinc-800/80 space-y-2.5 animate-in fade-in duration-150">
-              {/* Model selection */}
-              <div>
-                <label className="text-[11px] font-medium text-zinc-400 block mb-1">
-                  Model
-                </label>
-                <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
-                  {availableModels.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onSelectModelId?.(m.id)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                        selectedModelId === m.id
-                          ? 'bg-white/20 text-white font-medium border border-[#2F80ED]/40'
-                          : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
-                      }`}
-                    >
-                      <span className="truncate">{m.label}</span>
-                      {selectedModelId === m.id && (
-                        <Check className="w-3.5 h-3.5 text-white shrink-0 ml-1.5" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               {/* Flash Speed Toggle */}
               {onToggleFlash && (
                 <div className="flex items-center justify-between pt-1">
@@ -315,8 +325,10 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               )}
             </div>
           )}
-        </div>
-      )}
+            </div>
+          </>
+        )}
+      </div>
 
       {/* Trigger Button: compact text label with small chevron */}
       <button
@@ -339,7 +351,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           />
         </span>
       </button>
-    </div>
+
 
       {/* Microphone Icon Button: small, simple icon button */}
       {onToggleMic && (

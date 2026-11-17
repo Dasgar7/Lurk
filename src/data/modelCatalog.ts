@@ -57,7 +57,8 @@ function isFreeCoarenaModel(model: DiscoveredModel): boolean {
     .replace(/[^a-z0-9]+/g, '');
   return (
     normalized.includes('deepseekv41flash1017') ||
-    normalized.includes('gpt6luna')
+    normalized.includes('gpt6luna') ||
+    normalized.includes('claudefable52')
   );
 }
 

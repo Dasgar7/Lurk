@@ -29,6 +29,7 @@ import { ProjectsView } from './components/ProjectsView';
 import { TemplatesView } from './components/TemplatesView';
 import { SettingsView } from './components/SettingsView';
 import { AuthModal } from './components/AuthModal';
+import { LegalPage } from './components/LegalPage';
 import {
   DEFAULT_MODEL_ID,
   findModel,
@@ -3718,6 +3719,10 @@ export default function App() {
   const latestActivityText =
     currentProject?.activities[currentProject.activities.length - 1]?.message ||
     'Planning project…';
+
+  const legalPath = window.location.pathname.replace(/\/$/, '');
+  if (legalPath === '/privacy-policy') return <LegalPage type="privacy" />;
+  if (legalPath === '/terms-of-use') return <LegalPage type="terms" />;
 
   return (
     <div className="min-h-dvh h-dvh w-full max-w-full overflow-hidden flex flex-col bg-[#09090B] text-[#FAFAFA]">

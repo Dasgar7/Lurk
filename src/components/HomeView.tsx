@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Check, Plus, Sparkles, X } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
-import { DEFAULT_MODEL_ID, findModel, readDiscovered } from '../data/modelCatalog';
+import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
 
 interface HomeViewProps {
   onStartBuild: (prompt: string, options?: { effort: number; flash: boolean }) => void;
@@ -36,14 +36,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const availableModels = readDiscovered().models
-    .filter((model) => model.via === 'coarena')
-    .map((model) => ({ id: model.id, label: model.label }));
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  const availableModels = useMemo(
+    () => [
+      { id: 'auto', label: 'Auto' },
+      ...getAllProviders().flatMap((provider) =>
+        provider.models.map((model) => ({ id: model.id, label: model.label }))
+      ),
+    ],
+    [catalogVersion]
+  );
+
+  useEffect(() => {
+    const handleModelCatalogUpdate = () => setCatalogVersion((version) => version + 1);
+    window.addEventListener('lurk-models-updated', handleModelCatalogUpdate);
+    return () => window.removeEventListener('lurk-models-updated', handleModelCatalogUpdate);
+  }, []);
 
   const currentModelLabel =
-    (selectedModelId && findModel(selectedModelId)?.label) ||
-    availableModels[0]?.label ||
-    'Loading Coarena models';
+    (selectedModelId && findModel(selectedModelId)?.label) || 'Auto';
 
   // Auto-resize textarea dynamically (comfortable 3-4 lines initial height)
   useEffect(() => {

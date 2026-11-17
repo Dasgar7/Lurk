@@ -38,18 +38,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const [catalogVersion, setCatalogVersion] = useState(0);
   const availableModels = useMemo(
-    () => [
-      { id: 'auto', label: 'Auto' },
-      ...getAllProviders().flatMap((provider) =>
+    () =>
+      getAllProviders().flatMap((provider) =>
         provider.models.map((model) => ({ id: model.id, label: model.label }))
       ),
-    ],
     [catalogVersion]
   );
 
   useEffect(() => {
     const handleModelCatalogUpdate = () => setCatalogVersion((version) => version + 1);
     window.addEventListener('lurk-models-updated', handleModelCatalogUpdate);
+    // Read the already-cached discovery result too: the app-level request may finish
+    // before HomeView mounts, in which case the one-time event would otherwise be missed.
+    handleModelCatalogUpdate();
     return () => window.removeEventListener('lurk-models-updated', handleModelCatalogUpdate);
   }, []);
 

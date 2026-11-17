@@ -4052,12 +4052,50 @@ async function callGeminiWithBlocks(
             temperature: providerConfig.temperature,
           },
         });
+        const iterator = responseStream[Symbol.asyncIterator]();
+        const timeoutMs = Math.max(
+          10000,
+          Number(process.env.GEMINI_STREAM_TIMEOUT_MS) || 90000
+        );
+        const deadline = Date.now() + timeoutMs;
         let fullText = "";
         onProgress("writing", 0);
-        for await (const chunk of responseStream) {
-          const text = chunk.text || "";
-          fullText += text;
-          onProgress("writing", fullText.length);
+        try {
+          while (true) {
+            const remainingMs = deadline - Date.now();
+            if (remainingMs <= 0) {
+              throw new Error(`Gemini streaming timed out after ${timeoutMs}ms without completing the response.`);
+            }
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            let next: IteratorResult<unknown>;
+            try {
+              next = await Promise.race([
+                iterator.next() as Promise<IteratorResult<unknown>>,
+                new Promise<never>((_, reject) => {
+                  timeoutId = setTimeout(
+                    () => reject(new Error(`Gemini streaming timed out after ${timeoutMs}ms.`)),
+                    remainingMs
+                  );
+                }),
+              ]);
+            } finally {
+              if (timeoutId) clearTimeout(timeoutId);
+            }
+            if (next.done) break;
+            const chunk = next.value as { text?: string };
+            const text = chunk?.text || "";
+            if (text) {
+              fullText += text;
+              onProgress("writing", fullText.length);
+            }
+          }
+        } catch (streamErr) {
+          // Stop consuming a stalled stream so the caller can receive the timeout/error.
+          void iterator.return?.().catch(() => {});
+          throw streamErr;
+        }
+        if (!fullText.trim()) {
+          throw new Error(`Gemini model ${modelToUse} completed without returning any text.`);
         }
         als.getStore()?.actualModels.add(modelToUse);
         return fullText;
@@ -4942,13 +4980,16 @@ async function startServer() {
         if (route.via === "gemini") {
           const startTime = Date.now();
           try {
-            const ai = getGeminiClient();
-            const resp = await ai.models.generateContent({
-              model: route.model,
-              contents: "Reply with the single word READY.",
-            });
+            const text = await callGeminiWithBlocks(
+              "You are testing model connectivity. Follow the user's instruction exactly.",
+              "Reply with the single word READY.",
+              route.model,
+              () => {}
+            );
+            if (!text.trim()) {
+              throw new Error(`Gemini model ${route.model} returned an empty streaming response.`);
+            }
             const latencyMs = Date.now() - startTime;
-            const text = resp.text || "READY";
             res.json({
               ok: true,
               connected: true,

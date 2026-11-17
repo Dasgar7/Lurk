@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowLeft, ShieldCheck, FileText } from 'lucide-react';
 
 type LegalPageProps = { type: 'privacy' | 'terms' };
@@ -14,8 +14,34 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 
 export const LegalPage: React.FC<LegalPageProps> = ({ type }) => {
   const privacy = type === 'privacy';
+
+  // The main app intentionally locks document scrolling. Legal pages are
+  // standalone documents, so temporarily release that lock while mounted.
+  useEffect(() => {
+    const elements = [document.documentElement, document.body, document.getElementById('root')].filter(Boolean) as HTMLElement[];
+    const previous = elements.map((element) => ({
+      element,
+      overflow: element.style.overflow,
+      overflowY: element.style.overflowY,
+      height: element.style.height,
+    }));
+
+    elements.forEach((element) => {
+      element.style.overflow = 'auto';
+      element.style.overflowY = 'auto';
+      element.style.height = '100%';
+    });
+
+    return () => {
+      previous.forEach(({ element, overflow, overflowY, height }) => {
+        element.style.overflow = overflow;
+        element.style.overflowY = overflowY;
+        element.style.height = height;
+      });
+    };
+  }, []);
   return (
-    <div className="fixed inset-0 z-[120] h-[100dvh] w-full overflow-x-hidden overflow-y-auto touch-scroll bg-[#09090B] text-white" style={{ WebkitOverflowScrolling: "touch" }}>
+    <div className="fixed inset-0 z-[120] h-[100dvh] w-full overflow-x-hidden overflow-y-scroll touch-scroll bg-[#09090B] text-white" style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}>
       <header className="sticky top-0 z-10 border-b border-white/10 bg-[#09090B]/95 px-5 py-4 backdrop-blur sm:px-8">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <a href="/" className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">

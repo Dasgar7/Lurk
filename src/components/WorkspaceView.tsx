@@ -180,6 +180,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     const handleModelCatalogUpdate = () => setCatalogVersion((version) => version + 1);
     window.addEventListener('lurk-models-updated', handleModelCatalogUpdate);
+    // Read the already-cached discovery result too: the app-level request may finish
+    // before HomeView mounts, in which case the one-time event would otherwise be missed.
+    handleModelCatalogUpdate();
     return () => window.removeEventListener('lurk-models-updated', handleModelCatalogUpdate);
   }, []);
 

@@ -133,6 +133,9 @@ export async function refreshDiscoveredModels(
     const models: DiscoveredModel[] = Array.isArray(data.models) ? data.models : [];
     const fetchedAt = typeof data.fetchedAt === 'number' ? data.fetchedAt : Date.now();
     writeDiscovered({ fetchedAt, models });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('lurk-models-updated'));
+    }
     return {
       counts: data.counts || {},
       errors: data.errors || {},

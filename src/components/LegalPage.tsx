@@ -15,7 +15,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 export const LegalPage: React.FC<LegalPageProps> = ({ type }) => {
   const privacy = type === 'privacy';
   return (
-    <div className="min-h-dvh w-full overflow-y-auto bg-[#09090B] text-white">
+    <div className="fixed inset-0 z-[120] h-[100dvh] w-full overflow-x-hidden overflow-y-auto touch-scroll bg-[#09090B] text-white" style={{ WebkitOverflowScrolling: "touch" }}>
       <header className="sticky top-0 z-10 border-b border-white/10 bg-[#09090B]/95 px-5 py-4 backdrop-blur sm:px-8">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <a href="/" className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">

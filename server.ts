@@ -1425,7 +1425,7 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
       const isFreeTierModel =
         normalizedModel.includes("deepseekv41flash1017") ||
         normalizedModel.includes("gpt6luna") ||
-        normalizedModel.includes("claudefable52");
+        normalizedModel.includes("gemini38flash");
       if (!isFreeTierModel) continue;
       const owner = typeof item.owned_by === "string" ? item.owned_by.trim() : "";
       const model: DiscoveredModel = {
@@ -1446,7 +1446,7 @@ async function fetchCoarenaDiscoveredModels(): Promise<{
       const id = (model.model + " " + model.label).toLowerCase().replace(/[^a-z0-9]+/g, "");
       if (id.includes("deepseekv41flash1017")) return 0;
       if (id.includes("gpt6luna")) return 1;
-      if (id.includes("claudefable52")) return 2;
+      if (id.includes("gemini38flash")) return 2;
       return 3;
     };
     models.sort((a, b) => freeTierOrder(a) - freeTierOrder(b));

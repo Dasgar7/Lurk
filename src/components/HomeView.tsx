@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Check, Plus, Sparkles, X } from 'lucide-react';
+import { Check, Plus, Sparkles, X, Menu, PanelLeftClose, FolderOpen, LayoutGrid, Settings } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
@@ -29,6 +29,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const { user, openAuthModal } = useAuth();
   const [prompt, setPrompt] = useState('');
   const [openPopover, setOpenPopover] = useState<'add' | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [effortLevel, setEffortLevel] = useState<EffortStep>('high');
   const [flash, setFlash] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
@@ -147,6 +148,49 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div
       className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#09090B]"
     >
+      <button
+        type="button"
+        aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+        aria-expanded={sidebarOpen}
+        onClick={() => setSidebarOpen((open) => !open)}
+        className="absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl border border-white/10 bg-[#18181B]/90 text-zinc-300 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors"
+      >
+        {sidebarOpen ? <PanelLeftClose className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+      </button>
+
+      {sidebarOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close sidebar overlay"
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-40 bg-black/50"
+          />
+          <aside className="fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe">
+            <div className="flex items-center justify-between mb-7">
+              <span className="text-lg font-semibold tracking-tight text-white">Lurk</span>
+              <button type="button" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} className="h-9 w-9 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 inline-flex items-center justify-center">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <button type="button" onClick={() => { setSidebarOpen(false); setPrompt(''); textareaRef.current?.focus(); }} className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2">
+              <Plus className="w-4 h-4" /> New project
+            </button>
+            <div className="mt-7 mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Recent projects</div>
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+              {recentProjects.length === 0 ? (
+                <p className="px-2 py-3 text-sm text-zinc-500">Your projects will appear here.</p>
+              ) : recentProjects.slice(0, 12).map((project) => (
+                <button key={project.id} type="button" onClick={() => { setSidebarOpen(false); onOpenProject(project); }} className="w-full min-h-10 rounded-lg px-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.07] hover:text-white flex items-center gap-2.5">
+                  <FolderOpen className="w-4 h-4 shrink-0 text-zinc-500" />
+                  <span className="truncate">{project.name}</span>
+                </button>
+              ))}
+            </div>
+          </aside>
+        </>
+      )}
+
       {/* Top Hero Section with Green-White Gradient */}
       <div
         className="relative w-full flex flex-col justify-center flex-1 min-h-0 py-6 sm:py-10 pt-safe"

@@ -59,22 +59,58 @@ export const AuthModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#09090B] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
       {!showPage ? (
-        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden">
-          <div className="absolute h-48 w-48 rounded-full bg-emerald-400/[0.08] blur-3xl animate-pulse" />
-          <div className="relative flex flex-col items-center">
-            <div className="relative flex h-20 w-20 items-center justify-center">
-              <div className="absolute inset-0 rounded-[26px] border border-emerald-300/20 animate-ping" style={{ animationDuration: '1.4s' }} />
-              <div className="absolute inset-1 rounded-[23px] border border-white/10" />
-              <div className="relative flex h-16 w-16 items-center justify-center rounded-[20px] border border-white/10 bg-gradient-to-br from-zinc-700 via-zinc-900 to-black text-3xl font-semibold tracking-tight text-white shadow-[0_0_45px_rgba(52,211,153,0.18)]">L</div>
+        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]">
+          <style>{`
+            @keyframes lurk-loader-spin {
+              to { transform: rotate(360deg); }
+            }
+            @keyframes lurk-loader-pulse {
+              0%, 100% { transform: translate(-50%, -50%) scale(0.85); opacity: 0.6; }
+              50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+            }
+            @keyframes lurk-loader-fade {
+              0%, 100% { opacity: 0.45; }
+              50% { opacity: 1; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .lurk-loader-ring, .lurk-loader-dot, .lurk-loader-text { animation-duration: 3s !important; }
+            }
+          `}</style>
+          <div className="flex flex-col items-center gap-7">
+            <div className="relative h-14 w-14">
+              <span
+                className="lurk-loader-ring absolute inset-0 rounded-full border-[3px] border-transparent"
+                style={{
+                  borderTopColor: '#6366f1',
+                  borderRightColor: '#818cf8',
+                  animation: 'lurk-loader-spin 0.9s cubic-bezier(0.5, 0.1, 0.4, 0.9) infinite'
+                }}
+              />
+              <span
+                className="lurk-loader-ring absolute inset-2 rounded-full border-2"
+                style={{
+                  borderColor: 'rgba(99, 102, 241, 0.15)',
+                  borderTopColor: 'rgba(99, 102, 241, 0.45)',
+                  animation: 'lurk-loader-spin 1.4s cubic-bezier(0.5, 0.15, 0.4, 0.85) infinite reverse'
+                }}
+              />
+              <span
+                className="lurk-loader-dot absolute left-1/2 top-1/2 h-2.5 w-2.5 rounded-full"
+                style={{
+                  background: '#818cf8',
+                  animation: 'lurk-loader-pulse 1.6s ease-in-out infinite'
+                }}
+              />
             </div>
-            <div className="mt-7 flex h-1.5 items-center gap-1.5">
-              <span className="h-1.5 w-5 rounded-full bg-emerald-300 animate-pulse" />
-              <span className="h-1.5 w-3 rounded-full bg-white/60 animate-pulse" style={{ animationDelay: '140ms' }} />
-              <span className="h-1.5 w-2 rounded-full bg-white/30 animate-pulse" style={{ animationDelay: '280ms' }} />
-            </div>
+            <span
+              className="lurk-loader-text text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400"
+              style={{ animation: 'lurk-loader-fade 1.8s ease-in-out infinite' }}
+            >
+              Loading
+            </span>
           </div>
         </div>
-      ) : (
+
         <div className="relative flex min-h-[100dvh] flex-col">
           <header className="flex items-center justify-between px-5 py-5 sm:px-8">
             <button type="button" onClick={closeAuthModal} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">

@@ -163,7 +163,7 @@ export const AuthModal: React.FC = () => {
                   </form>
                 </>
               )}
-              <p className="mt-7 text-center text-xs leading-relaxed text-zinc-500">By continuing, you agree to use Lurk responsibly. Your projects stay in your workspace.</p>
+              <p className="mt-7 text-center text-xs leading-relaxed text-zinc-500">By continuing, you agree to GenX <a href="/privacy-policy" className="text-zinc-300 underline underline-offset-2 transition-colors hover:text-white">Privacy Policy</a> and <a href="/terms-of-use" className="text-zinc-300 underline underline-offset-2 transition-colors hover:text-white">Terms of Use</a>.</p>
             </section>
           </main>
         </div>

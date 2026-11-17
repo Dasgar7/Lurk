@@ -3,6 +3,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://lurk-backend-od55.onrender.com/api/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

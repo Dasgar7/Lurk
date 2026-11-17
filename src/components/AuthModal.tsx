@@ -99,7 +99,7 @@ export const AuthModal: React.FC = () => {
                       {authActionLoading === 'google' ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleLogo className="h-4 w-4" />} Continue with Google
                     </button>
                     <button type="button" onClick={() => void signInWithGithub()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-[#18181F] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
-                      {authActionLoading === 'github' ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitHubLogo className="h-4 w-4" />} Continue with GitHub
+                      {authActionLoading === 'github' ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitHubLogo className="h-5 w-5" />} Continue with GitHub
                     </button>
                   </div>
 

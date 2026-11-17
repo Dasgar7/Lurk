@@ -93,11 +93,9 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
   // Group collapse state
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => {
     if (sessionExpandedGroupIds) return new Set(sessionExpandedGroupIds);
-    const initial = new Set<string>();
     const providers = getAllProviders();
-    if (providers.length > 0) {
-      initial.add(providers[0].id);
-    }
+    // Show every provider group by default so discovered models are immediately visible.
+    const initial = new Set<string>(providers.map((provider) => provider.id));
     const current = findModel(selectedModelId);
     if (current) {
       initial.add(current.providerId);
@@ -119,18 +117,27 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
   const allProviders = useMemo(() => getAllProviders(), [isOpen]);
 
-  // Once the live catalogue is available, expand its first provider group by default.
+  // Expand provider groups that arrive after the live catalogue refreshes.
+  // Existing groups retain the user's open/closed choice.
+  const knownProviderIdsRef = useRef<Set<string>>(
+    new Set(allProviders.map((provider) => provider.id))
+  );
   useEffect(() => {
-    if (!allProviders.length) return;
-    const current = findModel(selectedModelId);
+    const newlyDiscoveredIds = allProviders
+      .map((provider) => provider.id)
+      .filter((id) => !knownProviderIdsRef.current.has(id));
+    if (newlyDiscoveredIds.length === 0) return;
+
+    for (const id of newlyDiscoveredIds) {
+      knownProviderIdsRef.current.add(id);
+    }
     setExpandedGroups((prev) => {
-      if (prev.size > 0) return prev;
-      const next = new Set<string>([allProviders[0].id]);
-      if (current) next.add(current.providerId);
+      const next = new Set(prev);
+      for (const id of newlyDiscoveredIds) next.add(id);
       sessionExpandedGroupIds = next;
       return next;
     });
-  }, [allProviders, selectedModelId]);
+  }, [allProviders]);
 
   const selectedModel = useMemo(() => {
     return (
@@ -643,7 +650,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
                       Choose a model
                     </div>
                     <div className="text-xs text-zinc-400 mt-0.5">
-                      Models from Coarena
+                      Models from connected providers
                     </div>
                   </div>
                   <button

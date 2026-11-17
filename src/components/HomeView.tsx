@@ -175,12 +175,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onClick={() => setSidebarOpen(false)}
         tabIndex={sidebarOpen ? 0 : -1}
         aria-hidden={!sidebarOpen}
-        className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 ease-out ${sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+        className="fixed inset-0 z-40 bg-black/50"
+        style={{
+          opacity: sidebarOpen ? 1 : 0,
+          pointerEvents: sidebarOpen ? 'auto' : 'none',
+          transition: 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+          WebkitTapHighlightColor: 'transparent',
+        }}
       />
       <aside
         aria-hidden={!sidebarOpen}
         inert={!sidebarOpen}
-        className={`fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe transform-gpu will-change-transform transition-[transform,opacity] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${sidebarOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : '-translate-x-full opacity-0 pointer-events-none'}`}
+        className="fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe"
+        style={{
+          transform: sidebarOpen ? 'translate3d(0, 0, 0)' : 'translate3d(-100%, 0, 0)',
+          opacity: sidebarOpen ? 1 : 0,
+          pointerEvents: sidebarOpen ? 'auto' : 'none',
+          transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease',
+          willChange: 'transform, opacity',
+          WebkitBackfaceVisibility: 'hidden',
+          backfaceVisibility: 'hidden',
+        }}
       >
             <div className="flex items-center justify-between mb-7">
               <span className="text-lg font-semibold tracking-tight text-white">Lurk</span>

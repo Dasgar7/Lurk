@@ -8,6 +8,9 @@ import React, {
 import {
   onAuthStateChanged,
   signInWithPopup,
+  sendSignInLinkToEmail,
+  isSignInWithEmailLink,
+  signInWithEmailLink,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
@@ -38,7 +41,7 @@ export interface AuthUser {
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  authActionLoading: 'google' | 'github' | null;
+  authActionLoading: 'google' | 'github' | 'email' | null;
   error: string | null;
   clearError: () => void;
   isAuthModalOpen: boolean;
@@ -46,6 +49,7 @@ interface AuthContextValue {
   closeAuthModal: () => void;
   signInWithGoogle: () => Promise<void>;
   signInWithGithub: () => Promise<void>;
+  sendEmailSignIn: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -258,6 +262,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [authActionLoading]);
 
+  const sendEmailSignIn = useCallback(async (email: string) => {
+    if (authActionLoading) return;
+    setError(null);
+    setAuthActionLoading('email');
+    try {
+      const actionCodeSettings = {
+        url: window.location.origin,
+        handleCodeInApp: true,
+      };
+      await sendSignInLinkToEmail(auth, email.trim(), actionCodeSettings);
+      window.sessionStorage.setItem('lurk-email-for-signin', email.trim());
+    } catch (err) {
+      setError(formatAuthError(err, 'Email'));
+      throw err;
+    } finally {
+      setAuthActionLoading(null);
+    }
+  }, [authActionLoading]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isSignInWithEmailLink(auth, window.location.href)) return;
+    const email = window.sessionStorage.getItem('lurk-email-for-signin');
+    if (!email) {
+      setError('Please enter the email address where you received the sign-in link.');
+      setIsAuthModalOpen(true);
+      return;
+    }
+    setAuthActionLoading('email');
+    void signInWithEmailLink(auth, email, window.location.href)
+      .then(async (cred) => {
+        window.sessionStorage.removeItem('lurk-email-for-signin');
+        setUser(toAuthUser(cred.user));
+        await syncBackendSession(cred.user);
+        void syncUserProfileToFirestore(cred.user).catch(() => {});
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setIsAuthModalOpen(false);
+      })
+      .catch((err) => setError(formatAuthError(err, 'Email')))
+      .finally(() => setAuthActionLoading(null));
+  }, []);
+
   const signOut = useCallback(async () => {
     setError(null);
     try {
@@ -287,6 +332,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         closeAuthModal,
         signInWithGoogle,
         signInWithGithub,
+        sendEmailSignIn,
         signOut,
       }}
     >

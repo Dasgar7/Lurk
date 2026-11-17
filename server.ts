@@ -5128,8 +5128,14 @@ async function startServer() {
         timeToFirstTokenMs = gen.timeToFirstTokenMs;
         timeToFirstContentMs = gen.timeToFirstContentMs;
 
+        if (!gen.content.trim()) {
+          throw new Error(
+            `Model ${route.model} produced no user-visible response text (reasoning alone does not count as a successful test).`
+          );
+        }
+
         const latencyMs = Date.now() - startTime;
-        const tokensStreamed = reasoningChars > 0 || gen.content.length > 0;
+        const tokensStreamed = gen.content.length > 0;
         const isLengthWithTokens = finishReason === "length" && tokensStreamed;
         const warning = isLengthWithTokens
           ? 'Model is thinking a lot; set KIMI_REASONING_EFFORT="low" or raise KIMI_MAX_TOKENS'

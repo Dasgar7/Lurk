@@ -370,7 +370,11 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           onClick={onSend}
           disabled={!canSend || isAgentBusy}
           aria-label="Send"
-          className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white hover:bg-zinc-200 active:bg-zinc-300 disabled:opacity-35 text-black shadow-none transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed"
+          className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white text-black shadow-none transition-colors duration-150 ${
+            canSend && !isAgentBusy
+              ? 'hover:bg-zinc-200 active:bg-zinc-300 cursor-pointer'
+              : 'opacity-35 cursor-not-allowed'
+          }`}
         >
           {isAgentBusy ? (
             <Loader2 className="w-[18px] h-[18px] animate-spin" />

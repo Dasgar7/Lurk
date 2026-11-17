@@ -30,7 +30,7 @@ export const AuthModal: React.FC = () => {
       return;
     }
     setShowPage(false);
-    const timer = window.setTimeout(() => setShowPage(true), 480);
+    const timer = window.setTimeout(() => setShowPage(true), 900);
     return () => window.clearTimeout(timer);
   }, [isAuthModalOpen]);
 
@@ -59,10 +59,19 @@ export const AuthModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#09090B] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
       {!showPage ? (
-        <div className="flex min-h-[100dvh] items-center justify-center">
-          <div className="flex flex-col items-center gap-4">
-            <div className="h-10 w-10 rounded-full border-[3px] border-zinc-700 border-t-white animate-spin" />
-            <span className="text-sm text-zinc-400">Opening secure sign in…</span>
+        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden">
+          <div className="absolute h-48 w-48 rounded-full bg-emerald-400/[0.08] blur-3xl animate-pulse" />
+          <div className="relative flex flex-col items-center">
+            <div className="relative flex h-20 w-20 items-center justify-center">
+              <div className="absolute inset-0 rounded-[26px] border border-emerald-300/20 animate-ping" style={{ animationDuration: '1.4s' }} />
+              <div className="absolute inset-1 rounded-[23px] border border-white/10" />
+              <div className="relative flex h-16 w-16 items-center justify-center rounded-[20px] border border-white/10 bg-gradient-to-br from-zinc-700 via-zinc-900 to-black text-3xl font-semibold tracking-tight text-white shadow-[0_0_45px_rgba(52,211,153,0.18)]">L</div>
+            </div>
+            <div className="mt-7 flex h-1.5 items-center gap-1.5">
+              <span className="h-1.5 w-5 rounded-full bg-emerald-300 animate-pulse" />
+              <span className="h-1.5 w-3 rounded-full bg-white/60 animate-pulse" style={{ animationDelay: '140ms' }} />
+              <span className="h-1.5 w-2 rounded-full bg-white/30 animate-pulse" style={{ animationDelay: '280ms' }} />
+            </div>
           </div>
         </div>
       ) : (

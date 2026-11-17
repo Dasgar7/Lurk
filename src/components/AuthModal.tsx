@@ -157,7 +157,7 @@ export const AuthModal: React.FC = () => {
                       <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                       <input id="lurk-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-h-12 w-full rounded-xl border border-zinc-700 bg-[#111116] pl-10 pr-4 text-base text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-zinc-400" style={{ fontSize: "16px" }} />
                     </div>
-                    <button type="submit" disabled={!email.trim() || authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-black transition-transform duration-150 ease-out enabled:active:scale-[0.98] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50">
+                    <button type="submit" disabled={!email.trim() || authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-black transition-colors duration-150 ease-out enabled:active:bg-zinc-200 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50">
                       {authActionLoading === 'email' ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Continue with email
                     </button>
                   </form>

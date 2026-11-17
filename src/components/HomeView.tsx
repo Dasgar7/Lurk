@@ -177,11 +177,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={() => setSidebarOpen(false)}
             className="fixed inset-0 z-40 bg-black/50"
           />
-          <aside className="fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe">
+          <aside className={`fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe transform-gpu transition-[transform,opacity] duration-300 ease-out ${sidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0 pointer-events-none'}`}>
             <div className="flex items-center justify-between mb-7">
               <span className="text-lg font-semibold tracking-tight text-white">Lurk</span>
-              <button type="button" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} className="h-9 w-9 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 inline-flex items-center justify-center">
-                <X className="w-5 h-5" />
+              <button type="button" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} className="h-9 w-9 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className="shrink-0">
+                  <rect x="2" y="2" width="20" height="20" rx="5" stroke="#7a7a7a" strokeWidth="1.5" />
+                  <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#7a7a7a" strokeWidth="1.5" />
+                </svg>
               </button>
             </div>
             <button type="button" onClick={() => { setSidebarOpen(false); setPrompt(''); textareaRef.current?.focus(); }} className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2">

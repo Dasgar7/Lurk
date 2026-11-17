@@ -111,6 +111,7 @@ export const AuthModal: React.FC = () => {
           </div>
         </div>
 
+      ) : (
         <div className="relative flex min-h-[100dvh] flex-col">
           <header className="flex items-center justify-between px-5 py-5 sm:px-8">
             <button type="button" onClick={closeAuthModal} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">

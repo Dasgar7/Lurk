@@ -54,7 +54,7 @@ import { ConsolePane } from './workspace/ConsolePane';
 import { TerminalPane } from './workspace/TerminalPane';
 import { IntegrationsPane } from './workspace/IntegrationsPane';
 import { useIsDesktop } from './Sidebar';
-import { findModel } from '../data/modelCatalog';
+import { findModel, getAllProviders } from '../data/modelCatalog';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import {
   registerApplicationActionHandlers,
@@ -92,14 +92,6 @@ interface WorkspaceViewProps {
   onSelectModelId?: (modelId: string) => void;
   onUpdateSettings?: (settings: WorkspaceSettings) => void;
 }
-
-const AVAILABLE_MODELS = [
-  { id: 'terra-5.6', label: '5.6 Terra' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-  { id: 'kimi-k3', label: 'Kimi K3' },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro' },
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-];
 
 const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string; desc: string }> = [
   { id: 'low', label: 'Low', desc: 'Fastest generation' },
@@ -158,6 +150,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // Popover menus state
   const [isOverflowMenuOpen, setIsOverflowMenuOpen] = useState<boolean>(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState<boolean>(false);
+  const [catalogVersion, setCatalogVersion] = useState<number>(0);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState<boolean>(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState<boolean>(false);
 
@@ -177,8 +170,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setExpandedStepIds((prev) => ({ ...prev, [stepId]: !prev[stepId] }));
   };
 
+  const availableModels = useMemo(
+    () => getAllProviders().flatMap((provider) => provider.models),
+    [catalogVersion, isModelMenuOpen]
+  );
   const currentModelLabel =
-    (selectedModelId && findModel(selectedModelId)?.label) || '5.6 Terra';
+    (selectedModelId && findModel(selectedModelId)?.label) || 'Auto';
+
+  useEffect(() => {
+    const handleModelCatalogUpdate = () => setCatalogVersion((version) => version + 1);
+    window.addEventListener('lurk-models-updated', handleModelCatalogUpdate);
+    return () => window.removeEventListener('lurk-models-updated', handleModelCatalogUpdate);
+  }, []);
 
   // Voice speech-to-text
   const [isListening, setIsListening] = useState<boolean>(false);
@@ -1621,11 +1624,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         </button>
 
                         {isModelMenuOpen && (
-                          <div className="absolute bottom-full left-0 mb-2 z-50 w-52 bg-[#141417] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
+                          <div className="absolute bottom-full left-0 mb-2 z-50 w-56 max-h-72 overflow-y-auto bg-[#141417] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
                             <div className="text-[10px] text-zinc-500 font-medium px-2 py-1 uppercase tracking-wider">
                               Select Model
                             </div>
-                            {AVAILABLE_MODELS.map((m) => (
+                            {availableModels.map((m) => (
                               <button
                                 key={m.id}
                                 type="button"
@@ -1634,7 +1637,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                   setIsModelMenuOpen(false);
                                 }}
                                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
-                                  (selectedModelId || 'terra-5.6') === m.id
+                                  (selectedModelId || 'auto') === m.id
                                     ? 'bg-violet-600/30 text-white font-medium border border-violet-500/30'
                                     : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
                                 }`}

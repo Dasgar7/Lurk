@@ -63,6 +63,8 @@ function isFreeCoarenaModel(model: DiscoveredModel): boolean {
 
 const NVIDIA_FREE_MODEL_IDS = new Set([
   'deepseek-ai/deepseek-v4.1-flash',
+  'z-ai/glm-5.3-flash',
+  'openai/gpt-oss-20b',
   'google/gemma-4-31b-it',
   'nvidia/nemotron-3-ultra-550b-a55b',
 ]);

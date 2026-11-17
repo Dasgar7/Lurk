@@ -169,17 +169,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </svg>
       </button>
 
-      {sidebarOpen && (
-        <>
-          <button
-            type="button"
-            aria-label="Close sidebar overlay"
-            onClick={() => setSidebarOpen(false)}
-            tabIndex={sidebarOpen ? 0 : -1}
-            aria-hidden={!sidebarOpen}
-            className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-          />
-          <aside className={`fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe transform-gpu transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${sidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0 pointer-events-none'}`}>
+      <button
+        type="button"
+        aria-label="Close sidebar overlay"
+        onClick={() => setSidebarOpen(false)}
+        tabIndex={sidebarOpen ? 0 : -1}
+        aria-hidden={!sidebarOpen}
+        className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 ease-out ${sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+      />
+      <aside
+        aria-hidden={!sidebarOpen}
+        inert={!sidebarOpen}
+        className={`fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#111113] shadow-2xl flex flex-col p-4 pt-safe transform-gpu will-change-transform transition-[transform,opacity] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${sidebarOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : '-translate-x-full opacity-0 pointer-events-none'}`}
+      >
             <div className="flex items-center justify-between mb-7">
               <span className="text-lg font-semibold tracking-tight text-white">Lurk</span>
               <button type="button" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} className="h-9 w-9 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors">
@@ -203,9 +205,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </button>
               ))}
             </div>
-          </aside>
-        </>
-      )}
+      </aside>
 
       {/* Top Hero Section with Green-White Gradient */}
       <div

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Check, Plus, Sparkles, X, Menu, PanelLeftClose, FolderOpen } from 'lucide-react';
+import { Check, Plus, Sparkles, X, FolderOpen } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
@@ -153,9 +153,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
         aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
         aria-expanded={sidebarOpen}
         onClick={() => setSidebarOpen((open) => !open)}
-        className="absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl border border-white/10 bg-[#18181B]/90 text-zinc-300 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors"
+        className="absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl bg-transparent hover:bg-white/[0.06] active:bg-white/[0.10] inline-flex items-center justify-center transition-colors"
       >
-        {sidebarOpen ? <PanelLeftClose className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        <svg
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="shrink-0"
+        >
+          <rect x="2" y="2" width="20" height="20" rx="5" stroke="#7a7a7a" strokeWidth="1.5" />
+          <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#7a7a7a" strokeWidth="1.5" />
+        </svg>
       </button>
 
       {sidebarOpen && (

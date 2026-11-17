@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Check, Plus, Sparkles, X, Menu, PanelLeftClose, FolderOpen, LayoutGrid, Settings } from 'lucide-react';
+import { Check, Plus, Sparkles, X, Menu, PanelLeftClose, FolderOpen } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';

@@ -3,6 +3,7 @@ import { Check, Plus, Sparkles, X } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
+import { useAuth } from '../contexts/AuthContext';
 
 interface HomeViewProps {
   onStartBuild: (prompt: string, options?: { effort: number; flash: boolean }) => void;
@@ -25,6 +26,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   selectedModelId,
   onSelectModelId,
 }) => {
+  const { user, openAuthModal } = useAuth();
   const [prompt, setPrompt] = useState('');
   const [openPopover, setOpenPopover] = useState<'add' | null>(null);
   const [effortLevel, setEffortLevel] = useState<EffortStep>('high');
@@ -156,6 +158,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
               'linear-gradient(180deg, #141416 0%, #101012 58%, #09090B 100%)',
           }}
         />
+
+        {!user && (
+          <button
+            type="button"
+            onClick={openAuthModal}
+            className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 min-h-10 px-4 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 active:bg-zinc-300 transition-colors duration-150 cursor-pointer"
+          >
+            Sign in
+          </button>
+        )}
 
         <div className="relative z-10 w-full max-w-2xl mx-auto px-4 sm:px-6">
           {/* Headline & Subtitle */}

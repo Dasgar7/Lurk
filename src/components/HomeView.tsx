@@ -166,7 +166,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
         >
           <rect x="2" y="2" width="20" height="20" rx="5" stroke="#7a7a7a" strokeWidth="1.5" />
           <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#7a7a7a" strokeWidth="1.5" />
-          <path d="M14.5 9.5 L12 12 L14.5 14.5" stroke="#7a7a7a" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="origin-center transition-transform duration-300 ease-out group-hover:-translate-x-0.5 group-hover:stroke-white" />
+          {sidebarOpen ? (
+            <path
+              d="M14.5 9.5 L12 12 L14.5 14.5"
+              stroke="#7a7a7a"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="origin-center transition-transform duration-300 ease-out group-hover:-translate-x-1 group-hover:stroke-white"
+            />
+          ) : (
+            <path
+              d="M11.5 9 L14.5 12 L11.5 15"
+              stroke="#7a7a7a"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="origin-center transition-transform duration-300 ease-out group-hover:translate-x-1 group-hover:stroke-white"
+            />
+          )}
         </svg>
       </button>
 

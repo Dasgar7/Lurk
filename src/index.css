@@ -311,3 +311,20 @@ iframe[class*="sp-preview-iframe"] {
   0%, 100% { opacity: .45; }
   50% { opacity: 1; }
 }
+
+/* Shared auth-intro loader animation, also used for task startup. */
+@keyframes lurk-loader-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes lurk-loader-pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.85); opacity: 0.6; }
+  50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+}
+@keyframes lurk-loader-fade {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lurk-loader-ring, .lurk-loader-dot, .lurk-loader-text { animation-duration: 3s !important; }
+}
+

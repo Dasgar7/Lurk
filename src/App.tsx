@@ -270,6 +270,8 @@ function createInitialBuildSteps(
       liveLabel: isBlueprint
         ? 'Thinking & planning…'
         : `Waiting for ${modelLabel}… (0s)`,
+      toolType: 'thinking',
+      thinkingSummary: 'Reviewing your request and preparing an execution plan.',
       status: 'running',
     },
     { id: 'check', label: 'Checking code', status: 'pending' },

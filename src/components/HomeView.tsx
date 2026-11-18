@@ -249,8 +249,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div
           className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
           style={{
-            background:
-              'linear-gradient(180deg, #141416 0%, #101012 58%, #09090B 100%)',
+            background: '#111113',
           }}
         />
 

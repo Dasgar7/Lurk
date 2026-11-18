@@ -273,15 +273,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
 
         <div className="relative z-10 w-full max-w-2xl mx-auto px-4 sm:px-6">
-          {/* Lurk brand mark */}
+          {/* Animated Lurk brand lockup */}
           <div className="flex justify-center mb-5 sm:mb-6">
-            <img
-              src="/lurk-icon.svg?v=2"
-              alt="Lurk"
-              width="80"
-              height="80"
-              className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_0_24px_rgba(168,85,247,0.28)]"
-            />
+            <div className="lurk-home-brand flex items-center justify-center gap-3">
+              <img
+                src="/lurk-icon.svg?v=2"
+                alt=""
+                aria-hidden="true"
+                width="80"
+                height="80"
+                className="lurk-home-brand-icon w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_0_24px_rgba(168,85,247,0.28)]"
+              />
+              <span className="lurk-home-brand-name text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                Lurk
+              </span>
+            </div>
           </div>
 
           {/* Headline & Subtitle */}

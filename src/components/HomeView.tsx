@@ -301,7 +301,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   handleSubmit(e);
                 }
               }}
-              placeholder="Describe what you want"
+              placeholder="Describe what you want…"
               className="w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[64px] leading-relaxed block"
             />
 

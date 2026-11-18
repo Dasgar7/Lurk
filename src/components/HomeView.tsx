@@ -249,7 +249,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div
           className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
           style={{
-            background: '#111113',
+            background: '#18181B',
           }}
         />
 

@@ -9531,10 +9531,10 @@ Output ONLY a single block:
         // Route every chat through the task-aware free-model router.
         // Auto selects a configured provider and retries other providers when one fails.
         const chatSystemPrompt = "You are Lurk, a helpful AI agent. Answer the user directly and naturally. Never return an empty response. Do not claim actions succeeded unless tools confirm them."; 
-        const projectContext = hasFiles
+        const chatProjectContext = hasFiles
           ? "\\n\\nProject files:\\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\\n" + f.content.slice(0, 5000)).join("\\n\\n")
           : "";
-        const chatResult = await callKimiK3(chatSystemPrompt, trimmed + projectContext, undefined, 1024, false, "chat");
+        const chatResult = await callKimiK3(chatSystemPrompt, trimmed + chatProjectContext, undefined, 1024, false, "chat");
         const safeReply = typeof chatResult?.text === "string" ? chatResult.text.trim() : "";
         if (!safeReply) {
           throw new AgentStageError("empty_response", 502, "The selected free model returned no reply. Auto routing will try another available model.");

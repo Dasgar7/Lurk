@@ -1749,7 +1749,7 @@ async function streamSingleKimiCall(
       ? NVIDIA_NIM_FALLBACK_MODELS.filter((m) => m !== currentModel)
       : [];
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < (callLabel === "chat" ? 1 : 2); attempt++) {
     if (attempt > 0) {
       await sleep(2000);
     }
@@ -1844,10 +1844,10 @@ async function streamSingleKimiCall(
       signal.removeEventListener("abort", onOuterAbort);
     };
 
-    const headersWaitMs = Math.min(
-      providerConfig.firstByteTimeoutMs,
-      attempt === 0 ? 75000 : 90000
-    );
+    const headersWaitMs =
+      callLabel === "chat"
+        ? 12000
+        : Math.min(providerConfig.firstByteTimeoutMs, attempt === 0 ? 75000 : 90000);
     armAttemptTimer(headersWaitMs, "waiting for response headers");
 
     onProgress?.("waiting", 0);
@@ -1903,7 +1903,7 @@ async function streamSingleKimiCall(
       msToHeaders = Date.now() - callStart;
       onActivity?.();
       armAttemptTimer(
-        Math.min(providerConfig.firstByteTimeoutMs, 90000),
+        callLabel === "chat" ? 20000 : Math.min(providerConfig.firstByteTimeoutMs, 90000),
         "waiting for first stream chunk"
       );
     } catch (netErr: unknown) {
@@ -8193,6 +8193,18 @@ complete repaired code
     }
 
     const user = getUser(req);
+    const trimmedMessage = (message || "").trim();
+    if (!trimmedMessage) {
+      res.status(400).json({ error: "Message is required" });
+      return;
+    }
+
+    // Simple greetings should never wait for model routing or consume chat credits.
+    if (/^(hi|hey|hello|hiya|howdy|good morning|good afternoon|good evening)[!?.\\s]*$/i.test(trimmedMessage)) {
+      res.json({ intent: "question", reply: "Hey! What can I help you with?", modelUsed: "Lurk" });
+      return;
+    }
+
     const day = getUtcDayKey();
     const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
     const remaining = user.owner ? DAILY_CREDITS : usage.remaining;

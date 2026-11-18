@@ -230,3 +230,72 @@ iframe[class*="sp-preview-iframe"] {
     transform: none;
   }
 }
+
+
+/* Shared purple double-ring loader used by authentication and task startup. */
+.lurk-purple-loader {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+}
+.lurk-purple-loader i {
+  position: absolute;
+  inset: 0;
+  border: 2.5px solid transparent;
+  border-top-color: #a78bfa;
+  border-right-color: #8b5cf6;
+  border-radius: 9999px;
+  animation: lurk-purple-loader-spin 900ms cubic-bezier(.5,.1,.4,.9) infinite;
+}
+.lurk-purple-loader i:nth-child(2) {
+  inset: 7px;
+  border-width: 2px;
+  border-color: rgba(139,92,246,.16);
+  border-top-color: rgba(196,181,253,.9);
+  animation-duration: 1.35s;
+  animation-direction: reverse;
+}
+.lurk-purple-loader b {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c4b5fd;
+  box-shadow: 0 0 12px rgba(167,139,250,.7);
+  transform: translate(-50%,-50%);
+  animation: lurk-purple-loader-pulse 1.3s ease-in-out infinite;
+}
+.lurk-purple-loader--compact {
+  width: 18px;
+  height: 18px;
+}
+.lurk-purple-loader--compact i { border-width: 1.7px; }
+.lurk-purple-loader--compact i:nth-child(2) { inset: 3px; border-width: 1px; }
+.lurk-purple-loader--compact b { width: 3px; height: 3px; }
+.lurk-purple-loader--button { width: 19px; height: 19px; }
+.lurk-purple-loader--task { width: 34px; height: 34px; }
+.lurk-purple-loader--task i { border-width: 2px; }
+.lurk-purple-loader--task i:nth-child(2) { inset: 5px; }
+.lurk-purple-loader--task b { width: 5px; height: 5px; }
+.lurk-task-starting {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  color: #c4b5fd;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .01em;
+}
+@keyframes lurk-purple-loader-spin { to { transform: rotate(360deg); } }
+@keyframes lurk-purple-loader-pulse {
+  0%,100% { opacity: .55; scale: .82; }
+  50% { opacity: 1; scale: 1.15; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lurk-purple-loader i, .lurk-purple-loader b { animation-duration: 3s; }
+}

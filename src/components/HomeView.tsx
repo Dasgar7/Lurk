@@ -205,7 +205,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <aside
         aria-hidden={!sidebarOpen}
         inert={!sidebarOpen}
-        className="fixed inset-y-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#18181B] shadow-2xl flex flex-col p-4"
+        className="fixed top-[env(safe-area-inset-top,0px)] bottom-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#18181B] shadow-2xl flex flex-col p-4"
         style={{
           transform: sidebarOpen ? 'translate3d(0, 0, 0)' : 'translate3d(-100%, 0, 0)',
           opacity: sidebarOpen ? 1 : 0,
@@ -214,7 +214,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           willChange: 'transform, opacity',
           WebkitBackfaceVisibility: 'hidden',
           backfaceVisibility: 'hidden',
-          paddingTop: 'calc(env(safe-area-inset-top, 0px) + 1rem)',
+          paddingTop: '1rem',
         }}
       >
             <div className="flex items-center justify-between mb-7">

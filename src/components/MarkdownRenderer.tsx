@@ -160,7 +160,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
   }
 
   return (
-    <div className={`space-y-2 text-zinc-200 text-sm sm:text-[15px] leading-relaxed break-words ${className}`}>
+    <div className={`space-y-2 text-zinc-200 text-base sm:text-[17px] leading-relaxed break-words ${className}`}>
       {segments.map((segment, segIdx) => {
         if (segment.type === 'code') {
           return <CodeBlock key={`code-${segIdx}`} code={segment.code} language={segment.language} />;

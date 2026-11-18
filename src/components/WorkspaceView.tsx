@@ -1564,130 +1564,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         )}
                       </div>
 
-                      {/* Model Selector Button: compact text label with small chevron */}
-                      <div className="relative" ref={modelMenuRef}>
-                        <button
-                          type="button"
-                          onClick={() => setIsModelMenuOpen((v) => !v)}
-                          className="h-10 px-2 rounded-xl hover:bg-white/[0.06] text-white/80 hover:text-white text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-                          aria-label="Select model"
-                        >
-                          <span className="truncate max-w-[95px] sm:max-w-[140px]">
-                            {currentModelLabel}
-                          </span>
-                          <ChevronDown className="w-3 h-3 text-zinc-500 shrink-0" />
-                        </button>
-
-                        {isModelMenuOpen && (
-                          <div className="absolute bottom-full left-0 mb-2 z-50 w-56 max-h-72 overflow-y-auto bg-[#141417] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
-                            <div className="text-[10px] text-zinc-500 font-medium px-2 py-1 uppercase tracking-wider">
-                              Select Model
-                            </div>
-                            {availableModels.map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => {
-                                  onSelectModelId?.(m.id);
-                                  setIsModelMenuOpen(false);
-                                }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
-                                  (selectedModelId || 'auto') === m.id
-                                    ? 'bg-violet-600/30 text-white font-medium border border-violet-500/30'
-                                    : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
-                                }`}
-                              >
-                                <span className="truncate">{m.label}</span>
-                                {(selectedModelId || 'terra-5.6') === m.id && (
-                                  <Check className="w-3.5 h-3.5 text-violet-400 shrink-0 ml-1.5" />
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Plan / Effort Button: compact label */}
-                      <div className="relative" ref={effortMenuRef}>
-                        <button
-                          type="button"
-                          onClick={() => setIsEffortMenuOpen((v) => !v)}
-                          className="h-10 px-2 rounded-xl hover:bg-white/[0.06] text-white/80 hover:text-white text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-                          aria-label="Reasoning effort"
-                        >
-                          <Lightbulb className="w-3 h-3 text-zinc-500 shrink-0" />
-                          <span className="hidden xs:inline">Plan</span>
-                        </button>
-
-                        {isEffortMenuOpen && (
-                          <div className="absolute bottom-full left-0 sm:left-auto sm:right-0 mb-2 z-50 w-[240px] sm:w-[260px] bg-[#181822] border border-zinc-800 rounded-xl p-3 shadow-xl animate-in fade-in zoom-in-95 duration-100">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-medium text-zinc-300">
-                                Reasoning Effort
-                              </span>
-                              <span className="text-[11px] font-semibold text-violet-400">
-                                {EFFORT_STEPS[currentEffortIndex].label}
-                              </span>
-                            </div>
-
-                            {/* Effort Segmented Slider Track */}
-                            <div className="relative w-full h-[18px] bg-[#2A2A34] rounded-full overflow-hidden select-none cursor-pointer flex items-center touch-none">
-                              {/* Fill bar */}
-                              <div
-                                className="absolute top-0 bottom-0 left-0 bg-violet-600 rounded-full transition-all duration-150"
-                                style={{ width: `${STEP_POSITIONS[currentEffortIndex]}%` }}
-                              />
-
-                              {/* Step Dots */}
-                              {STEP_POSITIONS.map((pos, idx) => {
-                                const isBefore = idx < currentEffortIndex;
-                                if (idx === currentEffortIndex) return null;
-                                return (
-                                  <div
-                                    key={idx}
-                                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
-                                    style={{ left: `${pos}%` }}
-                                  >
-                                    <div
-                                      className={`w-1 h-1 rounded-full ${
-                                        isBefore ? 'bg-violet-200/80' : 'bg-zinc-500/70'
-                                      }`}
-                                    />
-                                  </div>
-                                );
-                              })}
-
-                              {/* White Thumb */}
-                              <div
-                                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none transition-all duration-150"
-                                style={{ left: `${STEP_POSITIONS[currentEffortIndex]}%` }}
-                              >
-                                <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
-                              </div>
-                            </div>
-
-                            {/* Step labels */}
-                            <div className="flex justify-between px-0.5 mt-1.5 text-[10px] text-zinc-400 font-medium select-none">
-                              {EFFORT_STEPS.map((s) => (
-                                <button
-                                  key={s.id}
-                                  type="button"
-                                  onClick={() => handleSetEffort(s.id)}
-                                  className={`hover:text-white transition-colors cursor-pointer ${
-                                    s.id === currentEffortStep
-                                      ? 'text-white font-semibold'
-                                      : ''
-                                  }`}
-                                >
-                                  {s.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
                     {/* Right Group: Microphone & Send Button */}
                     <div className="flex items-center gap-1 shrink-0">
                       {/* Microphone Button: small, simple icon button */}
@@ -1696,13 +1572,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         disabled={isAgentBusy}
                         onClick={handleToggleMic}
                         aria-label={isListening ? 'Stop listening' : 'Start voice input'}
-                        className={`h-6 w-6 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                          isListening
-                            ? 'bg-red-500/20 text-red-400 animate-pulse'
-                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/70'
+                        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
+                          isListening ? 'text-red-300' : 'text-white'
                         }`}
                       >
-                        <Mic className="w-3.5 h-3.5" />
+                        <Mic className="w-5 h-5" />
                       </button>
 
                       {/* Send Button: compact square or softly rounded button */}
@@ -1710,12 +1584,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         type="submit"
                         disabled={!chatInput.trim() || isAgentBusy}
                         aria-label="Send"
-                        className="h-8 w-8 rounded-lg bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-30 disabled:hover:bg-violet-600 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed"
+                        className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white text-black shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-zinc-200 active:bg-zinc-300 cursor-pointer"
                       >
                         {isAgentBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
+                          <Loader2 className="w-[18px] h-[18px] animate-spin" />
                         ) : (
-                          <ArrowUp className="w-3.5 h-3.5 text-white" strokeWidth={2.25} />
+                          <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
                         )}
                       </button>
                     </div>

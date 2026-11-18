@@ -135,6 +135,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         .toLowerCase() === 'index.html'
   );
 
+  const [showTaskIntro, setShowTaskIntro] = useState<boolean>(false);
+  const taskIntroProjectRef = useRef<string | null>(null);
+
   const [activePanel, setActivePanel] = useState<WorkspacePanelTab>('chat');
   const [activeSubTab, setActiveSubTab] = useState<WorkspaceSubTab>('preview');
   const [isChatCollapsed, setIsChatCollapsed] = useState<boolean>(false);
@@ -237,6 +240,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const plusMenuRef = useRef<HTMLDivElement>(null);
 
   const prevProjectIdRef = useRef<string>(project.id);
+
+  useEffect(() => {
+    if (!isAgentBusy || taskIntroProjectRef.current === project.id) return;
+    taskIntroProjectRef.current = project.id;
+    setShowTaskIntro(true);
+    const timer = window.setTimeout(() => setShowTaskIntro(false), 1000);
+    return () => window.clearTimeout(timer);
+  }, [isAgentBusy, project.id]);
 
   useEffect(() => {
     setRenameProjectValue(project.name);
@@ -1583,7 +1594,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white text-black shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-zinc-200 active:bg-zinc-300 cursor-pointer"
                       >
                         {isAgentBusy ? (
-                          <span className="lurk-purple-loader lurk-purple-loader--compact lurk-purple-loader--button" aria-hidden="true"><i /><i /><b /></span>
+                          <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                         ) : (
                           <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
                         )}
@@ -1989,7 +2000,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </div>
         </div>
       )}
-      {isAgentBusy && (
+      {showTaskIntro && (
         <div className="fixed inset-0 z-[90] flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]" role="status" aria-live="polite" aria-label="Starting your task">
           <div className="flex flex-col items-center gap-7">
             <div className="relative h-14 w-14" aria-hidden="true">

@@ -110,9 +110,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onNewProject}
             className="md:hidden flex items-center gap-2.5 px-2 py-1.5 mb-6 text-left w-full group focus:outline-none"
           >
-            <div className="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center text-white">
-              <Terminal className="w-4 h-4" />
-            </div>
+            <img
+              src="/lurk-icon.svg?v=2"
+              alt=""
+              width="28"
+              height="28"
+              className="w-7 h-7 object-contain"
+            />
             <span className="text-lg font-bold tracking-tight text-white">
               Lurk
             </span>

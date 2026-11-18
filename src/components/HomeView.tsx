@@ -221,13 +221,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
             <div className="flex items-center justify-between mb-7">
               <span className="text-lg font-semibold tracking-tight text-white">Lurk</span>
-              <button type="button" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} className="h-9 w-9 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className="shrink-0">
-                  <rect x="2" y="2" width="20" height="20" rx="5" stroke="#FFFFFF" strokeWidth="1.5" />
-                  <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#FFFFFF" strokeWidth="1.5" />
-                  <path d="M14.5 9.5 L12 12 L14.5 14.5" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+
             </div>
             <button type="button" onClick={() => { setSidebarOpen(false); setPrompt(''); textareaRef.current?.focus(); }} className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2">
               <Plus className="w-4 h-4" /> New project

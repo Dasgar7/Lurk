@@ -153,7 +153,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
         aria-expanded={sidebarOpen}
         onClick={() => setSidebarOpen((open) => !open)}
-        className="absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl bg-transparent hover:bg-white/[0.06] active:bg-white/[0.10] inline-flex items-center justify-center transition-colors"
+        className="group absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl bg-transparent hover:bg-white/[0.06] active:bg-white/[0.10] inline-flex items-center justify-center transition-colors"
       >
         <svg
           width="24"
@@ -162,10 +162,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
-          className="shrink-0"
+          className="shrink-0 overflow-visible"
         >
           <rect x="2" y="2" width="20" height="20" rx="5" stroke="#7a7a7a" strokeWidth="1.5" />
           <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#7a7a7a" strokeWidth="1.5" />
+          <path d="M14.5 9.5 L12 12 L14.5 14.5" stroke="#7a7a7a" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="origin-center transition-transform duration-300 ease-out group-hover:-translate-x-0.5 group-hover:stroke-white" />
         </svg>
       </button>
 
@@ -203,6 +204,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className="shrink-0">
                   <rect x="2" y="2" width="20" height="20" rx="5" stroke="#7a7a7a" strokeWidth="1.5" />
                   <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#7a7a7a" strokeWidth="1.5" />
+                  <path d="M14.5 9.5 L12 12 L14.5 14.5" stroke="#7a7a7a" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </button>
             </div>

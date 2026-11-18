@@ -245,6 +245,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
 
         <div className="relative z-10 w-full max-w-2xl mx-auto px-4 sm:px-6">
+          {/* Lurk brand mark */}
+          <div className="flex justify-center mb-5 sm:mb-6">
+            <img
+              src="/lurk-icon.svg?v=2"
+              alt="Lurk"
+              width="54"
+              height="54"
+              className="w-12 h-12 sm:w-14 sm:h-14 object-contain drop-shadow-[0_0_24px_rgba(168,85,247,0.28)]"
+            />
+          </div>
+
           {/* Headline & Subtitle */}
           <div className="text-center mb-7 sm:mb-9 px-2">
             <h1

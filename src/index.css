@@ -213,8 +213,8 @@ iframe[class*="sp-preview-iframe"] {
 }
 
 @keyframes lurk-brand-mark-settle {
-  from { transform: translate3d(34px, 0, 0) scale(1.04); }
-  to { transform: translate3d(0, 0, 0) scale(1); }
+  from { transform: translate3d(34px, 0, 0) scale(1.04) rotate(-180deg); }
+  to { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
 }
 
 @keyframes lurk-brand-name-reveal {

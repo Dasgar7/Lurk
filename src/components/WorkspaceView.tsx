@@ -1101,34 +1101,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </div>
                     )}
 
-                    {/* AI Build Activity: Minimal, compact progress rows with expandable deep details */}
+                    {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
-                      <div className="rounded-xl border border-zinc-800/80 bg-[#101015]/70 p-3 space-y-3">
-                        {(() => {
-                          const completedCount = msg.buildSteps!.filter((step) => step.status === 'done').length;
-                          const totalCount = msg.buildSteps!.length;
-                          const activeStep = msg.buildSteps!.find((step) => step.status === 'running');
-                          const progress = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
-                          return (
-                            <>
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="min-w-0">
-                                  <div className="text-[11px] font-semibold tracking-[0.12em] uppercase text-zinc-300">Live activity</div>
-                                  <div className="mt-1 text-[11px] text-zinc-500">
-                                    {completedCount} of {totalCount} steps completed
-                                  </div>
-                                </div>
-                                <span className={`shrink-0 text-[10px] font-medium px-2 py-1 rounded-full border ${activeStep ? 'text-violet-300 border-violet-500/30 bg-violet-500/10' : progress === 100 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : 'text-zinc-400 border-zinc-700 bg-zinc-800/60'}`}>
-                                  {activeStep ? 'In progress' : progress === 100 ? 'Completed' : 'Queued'}
-                                </span>
-                              </div>
-                              <div className="h-1 w-full rounded-full bg-zinc-800 overflow-hidden">
-                                <div className="h-full rounded-full bg-violet-500 transition-[width] duration-300" style={{ width: `${progress}%` }} />
-                              </div>
-                            </>
-                          );
-                        })()}
-                        <div className="space-y-1.5 font-mono text-xs text-zinc-300">
+                      <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
+                        <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
                         {msg.buildSteps.map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
@@ -1152,36 +1128,36 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           return (
                             <div
                               key={step.id}
-                              className="group rounded-lg border border-transparent hover:border-zinc-800/60 p-1.5 transition-colors"
+                              className="group py-0.5 transition-colors"
                             >
                               <div
                                 onClick={() => toggleStepExpanded(step.id)}
-                                className="flex items-start gap-2.5 cursor-pointer select-none"
+                                className="flex items-start gap-2 cursor-pointer select-none"
                               >
                                 {step.status === 'running' ? (
-                                  <Loader2 className="w-3.5 h-3.5 text-violet-400 animate-spin shrink-0 mt-0.5" />
+                                  <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
                                 ) : step.status === 'done' ? (
-                                  <span className="text-emerald-400 font-bold shrink-0 text-sm leading-none mt-0.5">✓</span>
+                                  <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (
-                                  <span className="text-red-400 font-bold shrink-0 text-sm leading-none mt-0.5">✕</span>
+                                  <span className="text-zinc-500 shrink-0 text-xs leading-none mt-0.5">✕</span>
                                 ) : (
-                                  <span className="text-zinc-600 font-bold shrink-0 text-sm leading-none mt-0.5">○</span>
+                                  <span className="text-zinc-700 shrink-0 text-xs leading-none mt-0.5">○</span>
                                 )}
 
                                 <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
                                   <span
                                     className={
                                       step.status === 'running'
-                                        ? 'text-white font-medium'
+                                        ? 'text-zinc-400 font-normal'
                                         : step.status === 'done'
-                                        ? 'text-zinc-300'
+                                        ? 'text-zinc-600'
                                         : step.status === 'error'
-                                        ? 'text-red-300 font-medium'
-                                        : 'text-zinc-500'
+                                        ? 'text-zinc-400 font-normal'
+                                        : 'text-zinc-600'
                                     }
                                   >
                                     {displayLabel}
-                                    {isWriting && <span className="ml-1 text-violet-300 animate-pulse" aria-hidden="true">▍</span>}
+                                    {isWriting && <span className="ml-1 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
                                   </span>
                                   <ChevronRight
                                     className={`w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-transform ${

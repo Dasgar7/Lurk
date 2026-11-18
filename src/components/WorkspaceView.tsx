@@ -1104,7 +1104,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
-                        {msg.buildSteps.map((step) => {
+                        {msg.buildSteps.filter((step) => step.status !== 'pending').map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
                           const displayLabel =

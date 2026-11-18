@@ -2036,7 +2036,24 @@ export default function App() {
       activities: [],
       messages: [
         { id: 'msg-user-' + now, role: 'user', content: trimmed, timestamp: now },
-        { id: assistantMsgId, role: 'assistant', content: 'Thinking…', timestamp: now + 1 },
+        {
+          id: assistantMsgId,
+          role: 'assistant',
+          content: 'Thinking…',
+          timestamp: now + 1,
+          buildSteps: [
+            {
+              id: 'chat-thinking',
+              label: 'Thinking',
+              liveLabel: 'Reviewing your message…',
+              toolType: 'thinking',
+              thinkingSummary: 'Understanding your request and preparing a direct answer.',
+              status: 'running',
+            },
+            { id: 'chat-writing', label: 'Writing response', status: 'pending' },
+            { id: 'chat-reply', label: 'Replying', status: 'pending' },
+          ],
+        },
       ],
       suggestions: [],
       buildPhase: 'idle',
@@ -2051,16 +2068,97 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: trimmed, modelId: selectedModelId, projectName: chatProject.name, projectSummary: chatProject.summary, files: [] }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || 'Unable to get a response.');
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData?.error || errorData?.message || 'Unable to get a response.');
+      }
+
+      const updateChatSteps = (phase: 'thinking' | 'writing', charsOrSec = 0) => {
+        setProjects((prev) => prev.map((project) => {
+          if (project.id !== projectId) return project;
+          return {
+            ...project,
+            updatedAt: Date.now(),
+            messages: project.messages.map((msg) => {
+              if (msg.id !== assistantMsgId) return msg;
+              const steps: BuildStepItem[] = [
+                {
+                  id: 'chat-thinking',
+                  label: 'Thinking',
+                  liveLabel: phase === 'thinking' ? 'Thinking through your request…' : 'Understanding complete',
+                  toolType: 'thinking',
+                  thinkingSummary: 'Understanding your request and preparing a direct answer.',
+                  status: phase === 'thinking' ? 'running' : 'done',
+                },
+                {
+                  id: 'chat-writing',
+                  label: 'Writing response',
+                  liveLabel: phase === 'writing' ? `Writing response… (${charsOrSec} characters)` : undefined,
+                  status: phase === 'writing' ? 'running' : phase === 'thinking' ? 'pending' : 'done',
+                },
+                { id: 'chat-reply', label: 'Replying', status: 'pending' },
+              ];
+              return { ...msg, buildSteps: steps };
+            }),
+          };
+        }));
+      };
+
+      let data: any;
+      if (response.headers.get('content-type')?.includes('text/event-stream')) {
+        if (!response.body) throw new Error('The live response stream was unavailable.');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let resultData: any = null;
+        let streamError: string | null = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary: number;
+          while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+            const packet = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const dataLine = packet.split('\n').find((line) => line.startsWith('data:'));
+            if (!dataLine) continue;
+            let event: any;
+            try { event = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
+            if (event.type === 'progress') {
+              updateChatSteps(event.phase === 'writing' ? 'writing' : 'thinking', Number(event.charsOrSec) || 0);
+            } else if (event.type === 'result') {
+              resultData = event.data;
+            } else if (event.type === 'error') {
+              streamError = event.message || 'The model could not complete the response.';
+            }
+          }
+        }
+        if (streamError) throw new Error(streamError);
+        if (!resultData) throw new Error('The response stream ended before Lurk received an answer.');
+        data = resultData;
+      } else {
+        data = await response.json();
+      }
+
       const reply = typeof data.reply === 'string' && data.reply.trim() ? data.reply.trim() : 'I’m here. What would you like to work on?';
       setProjects((prev) => prev.map((project) => project.id === projectId
-        ? { ...project, updatedAt: Date.now(), messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: reply, sources: data.sources || [] } : msg) }
+        ? {
+            ...project,
+            updatedAt: Date.now(),
+            messages: project.messages.map((msg) => msg.id === assistantMsgId
+              ? {
+                  ...msg,
+                  content: reply,
+                  sources: data.sources || [],
+                  buildSteps: (msg.buildSteps || []).map((step) => ({ ...step, status: 'done' as const, liveLabel: undefined })),
+                }
+              : msg),
+          }
         : project));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       setProjects((prev) => prev.map((project) => project.id === projectId
-        ? { ...project, messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: errorMessage } : msg) }
+        ? { ...project, messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: errorMessage, buildSteps: (msg.buildSteps || []).map((step) => step.status === 'running' ? { ...step, status: 'error' as const, error: errorMessage } : step) } : msg) }
         : project));
     } finally {
       setIsAgentBusy(false);

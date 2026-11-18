@@ -275,7 +275,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="relative z-10 w-full max-w-2xl mx-auto px-4 sm:px-6">
           {/* Animated Lurk brand lockup */}
           <div className="flex justify-center mb-5 sm:mb-6">
-            <div className="lurk-home-brand flex items-center justify-center gap-3">
+            <div className="lurk-home-brand flex items-center justify-center gap-1">
               <img
                 src="/lurk-icon.svg?v=2"
                 alt=""

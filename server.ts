@@ -9525,77 +9525,21 @@ Output ONLY a single block:
             lower
           );
 
-        // Coarena is OpenAI-compatible: send ordinary chat directly to the selected model.
-        if (route.via === "coarena") {
-          const apiKey = (process.env.COARENA_API_KEY || "").trim();
-          if (!apiKey) {
-            res.status(401).json({ error: getMissingKeyMessage("server", route) });
-            return;
-          }
-          const projectContext = Array.isArray(files) && files.length > 0
-            ? "\\n\\nProject files:\\n" + files
-                .filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string")
-                .map((f: any) => `--- ${f.path} ---\\n${f.content.slice(0, 5000)}`)
-                .join("\\n\\n")
-            : "";
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 90000);
-          try {
-            const aiResponse = await fetch(route.endpoint, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${apiKey}`,
-                "Content-Type": "application/json",
-                Accept: "application/json",
-              },
-              body: JSON.stringify({
-                model: route.model,
-                messages: [
-                  { role: "system", content: "You are Lurk, a helpful AI assistant inside an AI app and game builder. Answer clearly and naturally. If the user asks for an explanation or idea, answer directly. Do not claim to have changed code or performed actions unless Lurk's tools actually did so." },
-                  { role: "user", content: trimmed + projectContext },
-                ],
-                max_tokens: 1024,
-                stream: false,
-              }),
-              signal: controller.signal,
-            });
-            const responseBody = await aiResponse.json().catch(() => ({} as any));
-            if (!aiResponse.ok) {
-              const message = redactKeysAndTruncate(
-                typeof responseBody?.error?.message === "string"
-                  ? responseBody.error.message
-                  : typeof responseBody?.message === "string"
-                    ? responseBody.message
-                    : `Coarena request failed (HTTP ${aiResponse.status}).`,
-                300
-              );
-              res.status(aiResponse.status >= 400 && aiResponse.status < 500 ? aiResponse.status : 502).json({ error: message });
-              return;
-            }
-            const reply = responseBody?.choices?.[0]?.message?.content;
-            const normalizedReply = typeof reply === "string"
-              ? reply.trim()
-              : Array.isArray(reply)
-                ? reply.map((part: any) => typeof part?.text === "string" ? part.text : "").join("").trim()
-                : "";
-            if (!normalizedReply) {
-              res.status(502).json({ error: "Coarena returned an empty response. Try another available model." });
-              return;
-            }
-            res.json({ intent: "question", reply: normalizedReply, modelUsed: route.label });
-            return;
-          } catch (err: any) {
-            const message = err?.name === "AbortError"
-              ? "Coarena took too long to respond. Please try again."
-              : redactKeysAndTruncate(err instanceof Error ? err.message : "Coarena request failed.", 250);
-            res.status(502).json({ error: message });
-            return;
-          } finally {
-            clearTimeout(timeout);
-          }
+        // Route every chat through the task-aware free-model router.
+        // Auto selects a configured provider and retries other providers when one fails.
+        const chatSystemPrompt = "You are Lurk, a helpful AI agent. Answer the user directly and naturally. Never return an empty response. Do not claim actions succeeded unless tools confirm them."; 
+        const projectContext = hasFiles
+          ? "\\n\\nProject files:\\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\\n" + f.content.slice(0, 5000)).join("\\n\\n")
+          : "";
+        const chatResult = await callKimiK3(chatSystemPrompt, trimmed + projectContext, undefined, 1024, false, "chat");
+        const safeReply = typeof chatResult?.text === "string" ? chatResult.text.trim() : "";
+        if (!safeReply) {
+          throw new AgentStageError("empty_response", 502, "The selected free model returned no reply. Auto routing will try another available model.");
         }
+        res.json({ intent: "question", reply: safeReply, modelUsed: resolveHonestModelUsed() });
+        return;
 
-        const hasGemini = hasValidGeminiKey();
+
 
         if (!hasValidKimiKey() && !(route.via === "nvidia" && hasGemini) && !(route.via === "gemini" && hasGemini)) {
           if (looksLikeQuestionHeuristic) {

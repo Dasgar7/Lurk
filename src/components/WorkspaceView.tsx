@@ -1992,8 +1992,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {isAgentBusy && (
         <div className="fixed inset-0 z-[90] flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]" role="status" aria-live="polite" aria-label="Starting your task">
           <div className="flex flex-col items-center gap-7">
-            <span className="lurk-purple-loader lurk-purple-loader--center" aria-hidden="true"><i /><i /><b /></span>
-            <span className="text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-task-label-fade 1.8s ease-in-out infinite' }}>
+            <div className="relative h-14 w-14" aria-hidden="true">
+              <span className="lurk-loader-ring absolute inset-0 rounded-full border-[3px] border-transparent" style={{ borderTopColor: '#6366f1', borderRightColor: '#818cf8', animation: 'lurk-loader-spin 0.9s cubic-bezier(0.5, 0.1, 0.4, 0.9) infinite' }} />
+              <span className="lurk-loader-ring absolute inset-2 rounded-full border-2" style={{ borderColor: 'rgba(99, 102, 241, 0.15)', borderTopColor: 'rgba(99, 102, 241, 0.45)', animation: 'lurk-loader-spin 1.4s cubic-bezier(0.5, 0.15, 0.4, 0.85) infinite reverse' }} />
+              <span className="lurk-loader-dot absolute left-1/2 top-1/2 h-2.5 w-2.5 rounded-full" style={{ background: '#818cf8', animation: 'lurk-loader-pulse 1.6s ease-in-out infinite' }} />
+            </div>
+            <span className="lurk-loader-text text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-loader-fade 1.8s ease-in-out infinite' }}>
               Starting your task
             </span>
           </div>

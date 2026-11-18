@@ -982,55 +982,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           )}
         </div>
 
-        {/* Right Header Action Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          {!isDesktop && activePanel === 'preview' ? (
-            <>
-              {activeSubTab !== 'preview' && (
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('preview')}
-                  className="h-8 px-2 rounded-lg bg-violet-600/30 text-violet-300 border border-violet-500/40 text-xs font-medium cursor-pointer"
-                >
-                  Preview
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleRestartPreview}
-                title="Restart Preview"
-                className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsStandalonePreviewOpen(true)}
-                title="Open in new window"
-                className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-              {renderOverflowMenu()}
-            </>
-          ) : (
-            <>
-              {renderOverflowMenu()}
-              {/* ONE Prominent Preview Button (matching Bolt screenshot) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveSubTab('preview');
-                  setActivePanel('preview');
-                }}
-                className="h-8 sm:h-9 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 active:bg-violet-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Preview</span>
-              </button>
-            </>
-          )}
-        </div>
+        {/* Keep the conversation header intentionally minimal. */}
       </header>
 
       {storageError && (
@@ -1055,7 +1007,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <div
             className={
               isDesktop
-                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[380px] lg:w-[440px] flex-none border-r border-zinc-800/80 bg-[#09090B]'
+                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#09090B]'
                 : 'flex-1 flex flex-col overflow-hidden bg-[#09090B]'
             }
           >
@@ -1075,12 +1027,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             )}
 
             {/* Continuous Conversation Message List (Spacious & Minimal) */}
-            <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-6 py-6 space-y-6 max-w-2xl w-full mx-auto">
+            <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-5 py-5 sm:py-6 space-y-7 max-w-2xl w-full mx-auto">
               {project.messages.map((msg) => {
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end pt-1">
-                      <div className="bg-[#181824] text-white text-sm sm:text-[15px] px-4 py-2.5 rounded-2xl max-w-[85%] leading-relaxed shadow-sm">
+                      <div className="bg-[#1B1B24] text-white text-[15px] sm:text-base px-4 py-3 rounded-2xl max-w-[88%] leading-relaxed">
                         {msg.content}
                       </div>
                     </div>
@@ -1522,11 +1474,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </div>
 
             {/* 3. MINIMAL AI COMPOSER */}
-            <div className="px-2.5 sm:px-4 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-1 bg-[#09090B] shrink-0">
+            <div className="px-3 sm:px-4 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-2 bg-[#09090B] shrink-0">
               <div className="max-w-2xl w-full mx-auto">
                 <form
                   onSubmit={handleSendChat}
-                  className="relative bg-[#141417] border border-zinc-800 focus-within:border-zinc-700/80 rounded-xl px-2.5 py-2 shadow-sm transition-colors"
+                  className="relative bg-[#141417] border border-zinc-800/90 focus-within:border-zinc-700 rounded-2xl px-3 py-3 shadow-sm transition-colors"
                 >
                   {/* Clean text input / textarea */}
                   <textarea
@@ -1544,11 +1496,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       }
                     }}
                     placeholder="Ask Lurk to change anything…"
-                    className="w-full bg-transparent text-zinc-100 placeholder-zinc-500 text-[13px] sm:text-sm resize-none focus:outline-none min-h-[24px] max-h-32 leading-snug py-0.5 px-0.5 block"
+                    className="w-full bg-transparent text-zinc-100 placeholder-zinc-500 text-[15px] sm:text-base resize-none focus:outline-none min-h-[30px] max-h-36 leading-relaxed py-1 px-0.5 block"
                   />
 
                   {/* Compact composer bottom toolbar row */}
-                  <div className="flex items-center justify-between gap-1.5 mt-1.5 pt-1.5 border-t border-zinc-800/40 select-none">
+                  <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-zinc-800/50 select-none">
                     {/* Left Group: (+) Plus, Model Selector, Plan */}
                     <div className="flex items-center gap-1 min-w-0">
                       {/* Plus button with quick suggestions */}
@@ -1557,7 +1509,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           type="button"
                           onClick={() => setIsPlusMenuOpen((v) => !v)}
                           aria-label="Add options"
-                          className="h-6 w-6 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                          className="h-8 w-8 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                         >
                           <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                         </button>
@@ -1617,7 +1569,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsModelMenuOpen((v) => !v)}
-                          className="h-6 px-1.5 rounded-md hover:bg-zinc-800/70 text-zinc-400 hover:text-zinc-200 text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          className="h-8 px-2 rounded-lg hover:bg-zinc-800/70 text-zinc-400 hover:text-zinc-200 text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                           aria-label="Select model"
                         >
                           <span className="truncate max-w-[95px] sm:max-w-[140px]">
@@ -1758,7 +1710,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         type="submit"
                         disabled={!chatInput.trim() || isAgentBusy}
                         aria-label="Send"
-                        className="h-6 w-6 sm:h-6.5 sm:w-6.5 rounded-md bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-30 disabled:hover:bg-violet-600 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed"
+                        className="h-8 w-8 rounded-lg bg-violet-600 hover:bg-violet-500 active:bg-violet-700 disabled:opacity-30 disabled:hover:bg-violet-600 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed"
                       >
                         {isAgentBusy ? (
                           <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />

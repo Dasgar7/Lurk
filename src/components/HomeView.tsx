@@ -250,9 +250,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <img
               src="/lurk-icon.svg?v=2"
               alt="Lurk"
-              width="54"
-              height="54"
-              className="w-12 h-12 sm:w-14 sm:h-14 object-contain drop-shadow-[0_0_24px_rgba(168,85,247,0.28)]"
+              width="80"
+              height="80"
+              className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_0_24px_rgba(168,85,247,0.28)]"
             />
           </div>
 

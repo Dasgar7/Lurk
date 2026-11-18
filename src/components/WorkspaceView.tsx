@@ -1032,7 +1032,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end pt-1">
-                      <div className="bg-[#1B1B24] text-white text-[15px] sm:text-base px-4 py-3 rounded-2xl max-w-[88%] leading-relaxed">
+                      <div className="bg-[#1B1B24] text-white text-base sm:text-[17px] px-4 py-3 rounded-2xl max-w-[88%] leading-relaxed">
                         {msg.content}
                       </div>
                     </div>

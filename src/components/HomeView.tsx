@@ -277,7 +277,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {/* Headline & Subtitle */}
-          <div className="text-center mb-7 sm:mb-9 px-2">
+          <div className="relative top-3 text-center mb-4 sm:mb-6 px-2">
             <h1
               className="text-2xl sm:text-4xl font-bold text-white tracking-tight mb-2.5"
               style={{ textWrap: 'balance' }}

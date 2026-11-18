@@ -196,3 +196,37 @@ iframe[class*="sp-preview-iframe"] {
 @media (prefers-reduced-motion: reduce) {
   .lurk-thinking-dots i { animation: none; opacity: .7; }
 }
+
+
+/* Home brand reveal: the mark settles left as the Lurk name fades in. */
+.lurk-home-brand {
+  min-height: 80px;
+}
+
+.lurk-home-brand-icon {
+  animation: lurk-brand-mark-settle 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.lurk-home-brand-name {
+  animation: lurk-brand-name-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+}
+
+@keyframes lurk-brand-mark-settle {
+  from { transform: translate3d(34px, 0, 0) scale(1.04); }
+  to { transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes lurk-brand-name-reveal {
+  from { opacity: 0; transform: translate3d(-10px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lurk-home-brand-icon,
+  .lurk-home-brand-name {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+}

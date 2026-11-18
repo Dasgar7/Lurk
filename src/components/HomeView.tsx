@@ -284,9 +284,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               What will you create today?
             </h1>
-            <p className="text-sm sm:text-base text-zinc-400 font-normal">
-              Start with an idea. Lurk helps you bring it to life.
-            </p>
           </div>
 
           {/* Main Prompt Input Card */}

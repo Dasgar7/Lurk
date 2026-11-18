@@ -1042,12 +1042,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 // AI Message: Clean typography without heavy cards
                 return (
                   <div key={msg.id} className="space-y-3 pt-1">
-                    {msg.content === 'Thinking…' ? (
-                      <div className="lurk-task-starting" role="status" aria-label="Starting your task">
-                        <span className="lurk-purple-loader lurk-purple-loader--task" aria-hidden="true"><i /><i /><b /></span>
-                        <span>Starting your task</span>
-                      </div>
-                    ) : msg.content && (
+                    {msg.content === 'Thinking…' ? null : msg.content && (
                       <MarkdownRenderer content={msg.content} />
                     )}
 
@@ -1991,6 +1986,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <span className="text-zinc-500 font-mono">Prompt:</span> {selectedArtifact.prompt}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {isAgentBusy && (
+        <div className="fixed inset-0 z-[90] flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]" role="status" aria-live="polite" aria-label="Starting your task">
+          <div className="flex flex-col items-center gap-7">
+            <span className="lurk-purple-loader lurk-purple-loader--center" aria-hidden="true"><i /><i /><b /></span>
+            <span className="text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-loader-fade 1.8s ease-in-out infinite' }}>
+              Starting your task
+            </span>
           </div>
         </div>
       )}

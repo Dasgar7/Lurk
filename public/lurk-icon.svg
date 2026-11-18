@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
   <defs>
-    <linearGradient id="lurkSpark" x1="64" y1="40" x2="194" y2="220" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#D45CFF"/>
-      <stop offset=".5" stop-color="#8B20FF"/>
-      <stop offset="1" stop-color="#5B16D6"/>
+    <linearGradient id="lurkMark" x1="42" y1="28" x2="214" y2="228" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E7B7FF"/>
+      <stop offset=".42" stop-color="#B65CFF"/>
+      <stop offset="1" stop-color="#7025E8"/>
     </linearGradient>
   </defs>
-  <path d="M128 22 158 98 234 128 158 158 128 234 98 158 22 128 98 98 128 22Z" fill="url(#lurkSpark)"/>
+  <path d="M34 24C67 53 91 82 128 82C165 82 189 53 222 24C193 61 174 91 174 128C174 165 193 195 222 232C189 203 165 174 128 174C91 174 67 203 34 232C63 195 82 165 82 128C82 91 63 61 34 24Z" fill="url(#lurkMark)"/>
 </svg>

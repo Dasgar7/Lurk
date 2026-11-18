@@ -2145,7 +2145,8 @@ export default function App() {
         data = await response.json();
       }
 
-      const reply = typeof data.reply === 'string' && data.reply.trim() ? data.reply.trim() : 'I’m here. What would you like to work on?';
+      const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
+      if (!reply) throw new Error('Lurk received an empty answer. Please try again.');
       setProjects((prev) => prev.map((project) => project.id === projectId
         ? {
             ...project,

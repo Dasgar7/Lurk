@@ -1563,6 +1563,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           </div>
                         )}
                       </div>
+                    </div>
 
                     {/* Right Group: Microphone & Send Button */}
                     <div className="flex items-center gap-1 shrink-0">

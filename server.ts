@@ -727,7 +727,10 @@ function pickAutoRoute(
 
   const candidates = [...preferred, ...discovered].filter((id, index, all) => {
     if (all.indexOf(id) !== index || excluded.has(id) || isRouteDown(id)) return false;
-    if (id.startsWith("or:") && !hasValidOpenRouterKey()) return false;
+    // Auto stays within the configured free providers: Google AI Studio, NVIDIA,
+    // Groq, and explicitly free OpenRouter models. Do not route through Coarena.
+    if (id.startsWith("co:")) return false;
+    if (id.startsWith("or:") && (!id.endsWith(":free") || !hasValidOpenRouterKey())) return false;
     if (id.startsWith("groq:") && !hasValidGroqKey()) return false;
     const isKnownRoute =
       Object.prototype.hasOwnProperty.call(MODEL_ROUTES, id) ||

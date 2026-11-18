@@ -153,7 +153,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
         aria-expanded={sidebarOpen}
         onClick={() => setSidebarOpen((open) => !open)}
-        className="group absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl bg-transparent hover:bg-white/[0.06] active:bg-white/[0.10] inline-flex items-center justify-center transition-colors"
+        className="group absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl bg-transparent inline-flex items-center justify-center transition-none"
       >
         <svg
           width="24"

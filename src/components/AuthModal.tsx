@@ -142,10 +142,10 @@ export const AuthModal: React.FC = () => {
                 <>
                   <div className="space-y-3">
                     <button type="button" onClick={() => void signInWithGoogle()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-[#18181F] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
-                      {authActionLoading === 'google' ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleLogo className="h-4 w-4" />} Continue with Google
+                      {authActionLoading === 'google' ? <span className="lurk-purple-loader lurk-purple-loader--compact" aria-hidden="true"><i /><i /><b /></span> : <GoogleLogo className="h-4 w-4" />} Continue with Google
                     </button>
                     <button type="button" onClick={() => void signInWithGithub()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-[#18181F] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
-                      {authActionLoading === 'github' ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitHubLogo className="h-5 w-5" />} Continue with GitHub
+                      {authActionLoading === 'github' ? <span className="lurk-purple-loader lurk-purple-loader--compact" aria-hidden="true"><i /><i /><b /></span> : <GitHubLogo className="h-5 w-5" />} Continue with GitHub
                     </button>
                   </div>
 
@@ -158,7 +158,7 @@ export const AuthModal: React.FC = () => {
                       <input id="lurk-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-h-12 w-full rounded-xl border border-zinc-700 bg-[#111116] pl-10 pr-4 text-base text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-zinc-400" style={{ fontSize: "16px" }} />
                     </div>
                     <button type="submit" disabled={!email.trim() || authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-black transition-colors duration-150 ease-out enabled:active:bg-zinc-200 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50">
-                      {authActionLoading === 'email' ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Continue with email
+                      {authActionLoading === 'email' ? <span className="lurk-purple-loader lurk-purple-loader--compact" aria-hidden="true"><i /><i /><b /></span> : null} Continue with email
                     </button>
                   </form>
                 </>

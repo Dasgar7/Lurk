@@ -1478,12 +1478,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <div className="max-w-2xl w-full mx-auto">
                 <form
                   onSubmit={handleSendChat}
-                  className="relative bg-[#141417] border border-zinc-800/90 focus-within:border-zinc-700 rounded-2xl px-3 py-3 shadow-sm transition-colors"
+                  className="relative bg-[#292929] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
                 >
                   {/* Clean text input / textarea */}
                   <textarea
                     ref={chatInputRef}
-                    rows={1}
+                    rows={2}
                     value={chatInput}
                     onChange={(e) => {
                       setChatInput(e.target.value);
@@ -1496,11 +1496,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       }
                     }}
                     placeholder="Ask Lurk to change anything…"
-                    className="w-full bg-transparent text-zinc-100 placeholder-zinc-500 text-[15px] sm:text-base resize-none focus:outline-none min-h-[30px] max-h-36 leading-relaxed py-1 px-0.5 block"
+                    className="w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[64px] max-h-36 leading-relaxed block"
                   />
 
                   {/* Compact composer bottom toolbar row */}
-                  <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-zinc-800/50 select-none">
+                  <div className="flex items-center justify-between gap-2 mt-2 select-none">
                     {/* Left Group: (+) Plus, Model Selector, Plan */}
                     <div className="flex items-center gap-1 min-w-0">
                       {/* Plus button with quick suggestions */}
@@ -1509,9 +1509,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           type="button"
                           onClick={() => setIsPlusMenuOpen((v) => !v)}
                           aria-label="Add options"
-                          className="h-8 w-8 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                          className="h-10 w-10 translate-y-0.5 rounded-xl bg-transparent hover:bg-white/[0.06] active:bg-white/[0.12] text-white inline-flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0 border border-transparent"
                         >
-                          <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                          <Plus className="w-5 h-5" strokeWidth={2} />
                         </button>
 
                         {isPlusMenuOpen && (
@@ -1569,7 +1569,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsModelMenuOpen((v) => !v)}
-                          className="h-8 px-2 rounded-lg hover:bg-zinc-800/70 text-zinc-400 hover:text-zinc-200 text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          className="h-10 px-2 rounded-xl hover:bg-white/[0.06] text-white/80 hover:text-white text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                           aria-label="Select model"
                         >
                           <span className="truncate max-w-[95px] sm:max-w-[140px]">
@@ -1612,7 +1612,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsEffortMenuOpen((v) => !v)}
-                          className="h-6 px-1.5 rounded-md hover:bg-zinc-800/70 text-zinc-400 hover:text-zinc-200 text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                          className="h-10 px-2 rounded-xl hover:bg-white/[0.06] text-white/80 hover:text-white text-xs font-normal flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                           aria-label="Reasoning effort"
                         >
                           <Lightbulb className="w-3 h-3 text-zinc-500 shrink-0" />

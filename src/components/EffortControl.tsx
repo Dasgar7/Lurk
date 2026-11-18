@@ -170,28 +170,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
               className="model-sheet-panel touch-scroll fixed inset-x-0 bottom-0 z-50 w-full max-h-[82dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border border-zinc-700/80 border-t-0 bg-[#202024] px-5 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.38)] sm:absolute sm:inset-auto sm:bottom-full sm:left-auto sm:right-0 sm:mb-2.5 sm:z-40 sm:w-[280px] sm:max-h-[min(80vh,560px)] sm:rounded-2xl sm:border-zinc-800/90 sm:bg-[#202024] sm:p-3.5 sm:shadow-[0_12px_40px_rgba(0,0,0,0.45)] sm:backdrop-blur-md sm:animate-in sm:fade-in sm:duration-150"
             >
               <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-zinc-600 sm:hidden" />
-              <div className="flex items-center justify-center mb-3 text-center">
-                <div>
-                  <h2 className="text-base font-semibold text-white sm:text-sm">Select model</h2>
-                </div>
-              </div>
-              <div className="touch-scroll space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                {availableModels.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => { onSelectModelId?.(m.id); }}
-                    className={`w-full min-h-11 flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm text-left transition-colors cursor-pointer ${
-                      selectedModelId === m.id
-                        ? 'bg-white/12 text-white font-semibold border border-white/20'
-                        : 'text-zinc-300 border border-transparent hover:bg-white/[0.06] hover:text-white'
-                    }`}
-                  >
-                    <span className="truncate">{m.label}</span>
-                    {selectedModelId === m.id && <Check className="w-4 h-4 text-white shrink-0" />}
-                  </button>
-                ))}
-              </div>
+              <div className="flex items-center justify-center mb-3 text-center"><h2 className="text-base font-semibold text-white sm:text-sm">Response settings</h2></div>
           {/* Advanced toggle remains visible; controls appear only when expanded */}
           <div className="flex items-center justify-between">
             <button
@@ -325,28 +304,14 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         )}
       </div>
 
-      {/* Trigger Button: compact text label with small chevron */}
-      <button
-        type="button"
-        disabled={isAgentBusy}
-        aria-label={`Model and effort: ${modelLabel} ${activeEffortObj.label}`}
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="h-10 px-3 translate-x-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-white/[0.06] active:bg-white/[0.12] text-[13px] font-medium text-white transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0"
-      >
-        <span className="truncate max-w-[112px] sm:max-w-[150px] text-white">
-          {modelLabel}
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-0.5 text-zinc-400">
-          <span>{activeEffortObj.label}</span>
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
-              isOpen ? 'rotate-180' : ''
-            }`}
-          />
-        </span>
+      {/* Response effort only; Lurk chooses the model automatically. */}
+      <button type="button" disabled={isAgentBusy}
+        aria-label={`Response effort: ${activeEffortObj.label}`}
+        aria-expanded={isOpen} onClick={() => setIsOpen((prev) => !prev)}
+        className="h-10 px-3 translate-x-3 rounded-xl inline-flex items-center justify-center gap-1.5 bg-transparent border border-transparent hover:bg-white/[0.06] active:bg-white/[0.12] text-[13px] font-medium text-zinc-400 transition-colors duration-150 cursor-pointer disabled:opacity-60 shrink min-w-0">
+        <span>{activeEffortObj.label}</span>
+        <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
-
 
       {/* Microphone Icon Button: small, simple icon button */}
       {onToggleMic && (

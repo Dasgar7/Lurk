@@ -1134,7 +1134,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  {project.summary === "Chat conversation" ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse shrink-0 mt-1.5" /> : <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />}
+                                  project.summary === "Chat conversation" ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse shrink-0 mt-1.5" /> : <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (

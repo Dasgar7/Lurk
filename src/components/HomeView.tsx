@@ -220,13 +220,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           paddingTop: '1rem',
         }}
       >
-            <div className="flex items-center justify-between mb-7">
-              <span className="text-lg font-semibold tracking-tight text-white">Lurk</span>
+            <div className="relative flex w-full min-w-0 items-center mb-7" style={{ minHeight: '44px' }}>
+              <span className="block min-w-0 pr-14 text-lg font-semibold tracking-tight text-white">Lurk</span>
               <button
                 type="button"
                 aria-label="Close sidebar"
                 onClick={() => setSidebarOpen(false)}
-                className="group h-9 w-9 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors"
+                className="absolute right-0 top-1/2 h-9 w-9 -translate-y-1/2 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors"
               >
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className="shrink-0">
                   <rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" strokeWidth="1.5" />

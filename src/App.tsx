@@ -2043,15 +2043,13 @@ export default function App() {
           timestamp: now + 1,
           buildSteps: [
             {
-              id: 'chat-thinking',
-              label: 'Thinking',
-              liveLabel: 'Reviewing your message…',
-              toolType: 'thinking',
-              thinkingSummary: 'Understanding your request and preparing a direct answer.',
+              id: 'chat-connecting',
+              label: 'Connecting to model',
+              liveLabel: 'Connecting…',
               status: 'running',
             },
+            { id: 'chat-thinking', label: 'Thinking', status: 'pending' },
             { id: 'chat-writing', label: 'Writing response', status: 'pending' },
-            { id: 'chat-reply', label: 'Replying', status: 'pending' },
           ],
         },
       ],
@@ -2073,7 +2071,7 @@ export default function App() {
         throw new Error(errorData?.error || errorData?.message || 'Unable to get a response.');
       }
 
-      const updateChatSteps = (phase: 'thinking' | 'writing', charsOrSec = 0) => {
+      const updateChatSteps = (phase: 'waiting' | 'thinking' | 'writing', charsOrSec = 0) => {
         setProjects((prev) => prev.map((project) => {
           if (project.id !== projectId) return project;
           return {
@@ -2081,22 +2079,27 @@ export default function App() {
             updatedAt: Date.now(),
             messages: project.messages.map((msg) => {
               if (msg.id !== assistantMsgId) return msg;
+              const seconds = Math.max(0, Math.floor(charsOrSec));
               const steps: BuildStepItem[] = [
+                {
+                  id: 'chat-connecting',
+                  label: 'Connecting to model',
+                  liveLabel: phase === 'waiting' ? (seconds > 0 ? `Connecting… ${seconds}s` : 'Connecting…') : undefined,
+                  status: phase === 'waiting' ? 'running' : 'done',
+                },
                 {
                   id: 'chat-thinking',
                   label: 'Thinking',
-                  liveLabel: phase === 'thinking' ? 'Thinking through your request…' : 'Understanding complete',
+                  liveLabel: phase === 'thinking' ? 'Thinking…' : undefined,
                   toolType: 'thinking',
-                  thinkingSummary: 'Understanding your request and preparing a direct answer.',
-                  status: phase === 'thinking' ? 'running' : 'done',
+                  status: phase === 'thinking' ? 'running' : phase === 'waiting' ? 'pending' : 'done',
                 },
                 {
                   id: 'chat-writing',
                   label: 'Writing response',
-                  liveLabel: phase === 'writing' ? `Writing response… (${charsOrSec} characters)` : undefined,
-                  status: phase === 'writing' ? 'running' : phase === 'thinking' ? 'pending' : 'done',
+                  liveLabel: phase === 'writing' ? 'Writing…' : undefined,
+                  status: phase === 'writing' ? 'running' : 'pending',
                 },
-                { id: 'chat-reply', label: 'Replying', status: 'pending' },
               ];
               return { ...msg, buildSteps: steps };
             }),
@@ -2125,9 +2128,11 @@ export default function App() {
             let event: any;
             try { event = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
             if (event.type === 'progress') {
-              updateChatSteps(event.phase === 'writing' ? 'writing' : 'thinking', Number(event.charsOrSec) || 0);
+              const phase = event.phase === 'writing' ? 'writing' : event.phase === 'thinking' ? 'thinking' : 'waiting';
+              updateChatSteps(phase, Number(event.charsOrSec) || 0);
             } else if (event.type === 'result') {
               resultData = event.data;
+              updateChatSteps('writing');
             } else if (event.type === 'error') {
               streamError = event.message || 'The model could not complete the response.';
             }
@@ -2150,7 +2155,10 @@ export default function App() {
                   ...msg,
                   content: reply,
                   sources: data.sources || [],
-                  buildSteps: (msg.buildSteps || []).map((step) => ({ ...step, status: 'done' as const, liveLabel: undefined })),
+                  buildSteps: [
+                    ...(msg.buildSteps || []).map((step) => ({ ...step, status: 'done' as const, liveLabel: undefined })),
+                    { id: 'chat-reply', label: 'Replying', status: 'done' as const },
+                  ],
                 }
               : msg),
           }

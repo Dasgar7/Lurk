@@ -1993,7 +1993,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <div className="fixed inset-0 z-[90] flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]" role="status" aria-live="polite" aria-label="Starting your task">
           <div className="flex flex-col items-center gap-7">
             <span className="lurk-purple-loader lurk-purple-loader--center" aria-hidden="true"><i /><i /><b /></span>
-            <span className="text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-loader-fade 1.8s ease-in-out infinite' }}>
+            <span className="text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-task-label-fade 1.8s ease-in-out infinite' }}>
               Starting your task
             </span>
           </div>

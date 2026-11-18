@@ -1043,9 +1043,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 return (
                   <div key={msg.id} className="space-y-3 pt-1">
                     {msg.content === 'Thinking…' ? (
-                      <div className="lurk-thinking" role="status" aria-label="Thinking">
-                        <span>Thinking</span>
-                        <span className="lurk-thinking-dots"><i /><i /><i /></span>
+                      <div className="lurk-task-starting" role="status" aria-label="Starting your task">
+                        <span className="lurk-purple-loader lurk-purple-loader--task" aria-hidden="true"><i /><i /><b /></span>
+                        <span>Starting your task</span>
                       </div>
                     ) : msg.content && (
                       <MarkdownRenderer content={msg.content} />
@@ -1588,7 +1588,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white text-black shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-zinc-200 active:bg-zinc-300 cursor-pointer"
                       >
                         {isAgentBusy ? (
-                          <Loader2 className="w-[18px] h-[18px] animate-spin" />
+                          <span className="lurk-purple-loader lurk-purple-loader--compact lurk-purple-loader--button" aria-hidden="true"><i /><i /><b /></span>
                         ) : (
                           <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
                         )}

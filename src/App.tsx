@@ -382,7 +382,15 @@ function buildStepsFromPlan(
     };
   });
   const allSteps: BuildStepItem[] = [
-    { id: 'plan', label: 'Thinking & planning', status: 'done' },
+    {
+      id: 'plan',
+      label: 'Thinking & planning',
+      toolType: 'thinking',
+      thinkingSummary:
+        plan.summary ||
+        'Breaking the request into actionable steps and selecting the tools needed.',
+      status: 'done',
+    },
     ...toolSteps,
     ...fileSteps,
     { id: 'check', label: 'Checking code', status: 'pending' },

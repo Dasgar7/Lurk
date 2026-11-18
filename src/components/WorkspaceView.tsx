@@ -173,6 +173,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setExpandedStepIds((prev) => ({ ...prev, [stepId]: !prev[stepId] }));
   };
 
+  const autoExpandedActivityRef = useRef<string | null>(null);
+  useEffect(() => {
+    const activeMessage = [...project.messages]
+      .reverse()
+      .find((message) => message.role === 'assistant' && message.buildSteps?.length);
+    const activeStep = activeMessage?.buildSteps?.find((step) => step.status === 'running');
+    if (!activeMessage || !activeStep) return;
+    const activityKey = `${activeMessage.id}:${activeStep.id}`;
+    if (autoExpandedActivityRef.current === activityKey) return;
+    autoExpandedActivityRef.current = activityKey;
+    setExpandedStepIds((prev) => ({ ...prev, [activeStep.id]: true }));
+  }, [project.id, project.messages]);
+
   const availableModels = useMemo(
     () => getAllProviders().flatMap((provider) => provider.models),
     [catalogVersion, isModelMenuOpen]
@@ -1090,9 +1103,35 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                     {/* AI Build Activity: Minimal, compact progress rows with expandable deep details */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
-                      <div className="space-y-1.5 font-mono text-xs pt-1 text-zinc-300">
+                      <div className="rounded-xl border border-zinc-800/80 bg-[#101015]/70 p-3 space-y-3">
+                        {(() => {
+                          const completedCount = msg.buildSteps!.filter((step) => step.status === 'done').length;
+                          const totalCount = msg.buildSteps!.length;
+                          const activeStep = msg.buildSteps!.find((step) => step.status === 'running');
+                          const progress = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
+                          return (
+                            <>
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-semibold tracking-[0.12em] uppercase text-zinc-300">Live activity</div>
+                                  <div className="mt-1 text-[11px] text-zinc-500">
+                                    {completedCount} of {totalCount} steps completed
+                                  </div>
+                                </div>
+                                <span className={`shrink-0 text-[10px] font-medium px-2 py-1 rounded-full border ${activeStep ? 'text-violet-300 border-violet-500/30 bg-violet-500/10' : progress === 100 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : 'text-zinc-400 border-zinc-700 bg-zinc-800/60'}`}>
+                                  {activeStep ? 'In progress' : progress === 100 ? 'Completed' : 'Queued'}
+                                </span>
+                              </div>
+                              <div className="h-1 w-full rounded-full bg-zinc-800 overflow-hidden">
+                                <div className="h-full rounded-full bg-violet-500 transition-[width] duration-300" style={{ width: `${progress}%` }} />
+                              </div>
+                            </>
+                          );
+                        })()}
+                        <div className="space-y-1.5 font-mono text-xs text-zinc-300">
                         {msg.buildSteps.map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
+                          const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
                           const displayLabel =
                             step.status === 'running' && step.liveLabel
                               ? step.liveLabel
@@ -1120,7 +1159,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className="flex items-start gap-2.5 cursor-pointer select-none"
                               >
                                 {step.status === 'running' ? (
-                                  <span className="w-2.5 h-2.5 rounded-full bg-violet-400 animate-pulse shrink-0 mt-1" />
+                                  <Loader2 className="w-3.5 h-3.5 text-violet-400 animate-spin shrink-0 mt-0.5" />
                                 ) : step.status === 'done' ? (
                                   <span className="text-emerald-400 font-bold shrink-0 text-sm leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (
@@ -1142,6 +1181,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                     }
                                   >
                                     {displayLabel}
+                                    {isWriting && <span className="ml-1 text-violet-300 animate-pulse" aria-hidden="true">▍</span>}
                                   </span>
                                   <ChevronRight
                                     className={`w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-transform ${
@@ -1436,6 +1476,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             </div>
                           );
                         })}
+                        </div>
                       </div>
                     )}
 

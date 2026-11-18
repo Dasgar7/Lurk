@@ -1451,7 +1451,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             </div>
                           );
                         })}
-                        </div>
                       </div>
                     )}
 

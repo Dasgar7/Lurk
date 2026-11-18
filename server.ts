@@ -9546,9 +9546,16 @@ Output ONLY a single block:
 
         // Route every chat through the task-aware free-model router.
         // Auto selects a configured provider and retries other providers when one fails.
-        const chatSystemPrompt = "You are Lurk, a helpful AI agent. Answer the user directly and naturally. Never return an empty response. Do not claim actions succeeded unless tools confirm them."; 
+        const chatSystemPrompt = [
+          "You are Lurk, a capable and accurate AI assistant.",
+          "Answer the user's actual question directly. Do not change the subject, give a generic greeting, or return an empty answer.",
+          "Use the conversation and project context only when relevant to the user's request.",
+          "For factual questions, be clear about uncertainty instead of inventing details.",
+          "Keep simple answers concise; explain more when the question needs it.",
+          "Do not claim that you searched, edited, generated, tested, or completed anything unless that action actually happened.",
+        ].join("\\n");
         const chatProjectContext = hasFiles
-          ? "\\n\\nProject files:\\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\\n" + f.content.slice(0, 5000)).join("\\n\\n")
+          ? "\\n\\nProject files (use only when relevant):\\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\\n" + f.content.slice(0, 5000)).join("\\n\\n")
           : "";
         // Stream real provider progress to the chat UI while the answer is generated.
         res.status(200);
@@ -9563,7 +9570,6 @@ Output ONLY a single block:
           res.write(`data: ${JSON.stringify(event)}\n\n`);
         };
 
-        sendChatEvent({ type: "progress", phase: "thinking", charsOrSec: 0, message: "Reviewing your message…" });
         const chatResult = await callKimiK3(
           chatSystemPrompt,
           trimmed + chatProjectContext,
@@ -9822,7 +9828,7 @@ When the user asks questions, brainstorms ideas, requests creative writing, or a
           err instanceof Error ? err.message : "Failed to process chat message";
         if (res.headersSent) {
           if (!res.writableEnded && !res.destroyed) {
-            res.write(`data: ${JSON.stringify({ type: "error", message: msg })}\\n\\n`);
+            res.write(`data: ${JSON.stringify({ type: "error", message: msg })}\n\n`);
             res.end();
           }
         } else {

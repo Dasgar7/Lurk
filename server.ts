@@ -7564,6 +7564,22 @@ complete repaired code
     }
 
     const user = getUser(req);
+    const trimmedMessage = (message || "").trim();
+    if (!trimmedMessage) {
+      res.status(400).json({ error: "Message is required" });
+      return;
+    }
+
+    // Keep greetings instant: don't resolve providers or wait for a model.
+    if (/^(hi|hey|hello|hiya|howdy|good morning|good afternoon|good evening)[!?.\s]*$/i.test(trimmedMessage)) {
+      res.json({
+        intent: "question",
+        reply: "Hey! What can I help you with?",
+        modelUsed: "Lurk",
+      });
+      return;
+    }
+
     const day = getUtcDayKey();
     const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
     const remaining = user.owner ? DAILY_CREDITS : usage.remaining;
@@ -9534,12 +9550,37 @@ Output ONLY a single block:
         const chatProjectContext = hasFiles
           ? "\\n\\nProject files:\\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\\n" + f.content.slice(0, 5000)).join("\\n\\n")
           : "";
-        const chatResult = await callKimiK3(chatSystemPrompt, trimmed + chatProjectContext, undefined, 1024, false, "chat");
+        // Stream real provider progress to the chat UI while the answer is generated.
+        res.status(200);
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
+        res.flushHeaders?.();
+
+        const sendChatEvent = (event: Record<string, unknown>) => {
+          if (res.writableEnded || res.destroyed) return;
+          res.write(`data: ${JSON.stringify(event)}\\n\\n`);
+        };
+
+        sendChatEvent({ type: "progress", phase: "thinking", charsOrSec: 0, message: "Reviewing your message…" });
+        const chatResult = await callKimiK3(
+          chatSystemPrompt,
+          trimmed + chatProjectContext,
+          (phase, charsOrSec) => sendChatEvent({ type: "progress", phase, charsOrSec }),
+          384,
+          false,
+          "chat"
+        );
         const safeReply = typeof chatResult?.text === "string" ? chatResult.text.trim() : "";
         if (!safeReply) {
           throw new AgentStageError("empty_response", 502, "The selected free model returned no reply. Auto routing will try another available model.");
         }
-        res.json({ intent: "question", reply: safeReply, modelUsed: resolveHonestModelUsed() });
+        sendChatEvent({
+          type: "result",
+          data: { intent: "question", reply: safeReply, modelUsed: resolveHonestModelUsed() },
+        });
+        res.end();
         return;
 
 
@@ -9779,7 +9820,14 @@ When the user asks questions, brainstorms ideas, requests creative writing, or a
       } catch (err: unknown) {
         const msg =
           err instanceof Error ? err.message : "Failed to process chat message";
-        res.status(500).json({ error: msg });
+        if (res.headersSent) {
+          if (!res.writableEnded && !res.destroyed) {
+            res.write(`data: ${JSON.stringify({ type: "error", message: msg })}\\n\\n`);
+            res.end();
+          }
+        } else {
+          res.status(500).json({ error: msg });
+        }
       }
     });
   });

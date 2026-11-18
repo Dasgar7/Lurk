@@ -299,3 +299,15 @@ iframe[class*="sp-preview-iframe"] {
 @media (prefers-reduced-motion: reduce) {
   .lurk-purple-loader i, .lurk-purple-loader b { animation-duration: 3s; }
 }
+
+.lurk-purple-loader--center {
+  width: 56px;
+  height: 56px;
+}
+.lurk-purple-loader--center i { border-width: 3px; }
+.lurk-purple-loader--center i:nth-child(2) { inset: 8px; border-width: 2px; }
+.lurk-purple-loader--center b { width: 10px; height: 10px; }
+@keyframes lurk-task-label-fade {
+  0%, 100% { opacity: .45; }
+  50% { opacity: 1; }
+}

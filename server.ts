@@ -9560,7 +9560,7 @@ Output ONLY a single block:
 
         const sendChatEvent = (event: Record<string, unknown>) => {
           if (res.writableEnded || res.destroyed) return;
-          res.write(`data: ${JSON.stringify(event)}\\n\\n`);
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
         };
 
         sendChatEvent({ type: "progress", phase: "thinking", charsOrSec: 0, message: "Reviewing your message…" });

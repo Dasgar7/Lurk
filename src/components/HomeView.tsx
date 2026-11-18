@@ -194,7 +194,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onClick={() => setSidebarOpen(false)}
         tabIndex={sidebarOpen ? 0 : -1}
         aria-hidden={!sidebarOpen}
-        className="fixed inset-0 z-40 bg-black/50"
+        className="fixed inset-x-0 bottom-0 top-[env(safe-area-inset-top,0px)] z-40 bg-black/50"
         style={{
           opacity: sidebarOpen ? 1 : 0,
           pointerEvents: sidebarOpen ? 'auto' : 'none',

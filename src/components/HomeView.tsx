@@ -146,7 +146,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div
-      className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#09090B]"
+      className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#18181B]"
     >
       <div aria-hidden="true" className="fixed inset-x-0 top-0 z-[60] pointer-events-none bg-[#18181B]" style={{ height: "env(safe-area-inset-top, 0px)" }} />
       <div aria-hidden="true" className="fixed inset-x-0 bottom-0 z-[60] pointer-events-none bg-[#18181B]" style={{ height: "env(safe-area-inset-bottom, 0px)" }} />

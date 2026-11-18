@@ -148,12 +148,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div
       className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#09090B]"
     >
+      <div aria-hidden="true" className="fixed inset-x-0 top-0 z-[60] pointer-events-none bg-[#18181B]" style={{ height: "env(safe-area-inset-top, 0px)" }} />
       <button
         type="button"
         aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
         aria-expanded={sidebarOpen}
         onClick={() => setSidebarOpen((open) => !open)}
-        className="group absolute top-4 left-4 sm:top-6 sm:left-6 z-40 h-10 w-10 rounded-xl bg-transparent inline-flex items-center justify-center transition-none"
+        className="group absolute left-4 z-[61] h-10 w-10 rounded-xl bg-transparent inline-flex items-center justify-center transition-none"
+        style={{ top: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}
       >
         <svg
           width="24"

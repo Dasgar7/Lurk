@@ -117,16 +117,16 @@ export const AuthModal: React.FC = () => {
             <button type="button" onClick={closeAuthModal} className="relative z-10 inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">
               <ArrowLeft className="h-4 w-4" /> Back
             </button>
-            <span className="absolute left-1/2 -translate-x-1/2 text-base font-semibold tracking-tight text-white sm:text-lg">Lurk</span>
             <span className="w-[68px]" aria-hidden="true" />
           </header>
 
           <main className="flex flex-1 items-center justify-center px-5 pb-12 pt-4">
             <section className="w-full max-w-[400px]">
-              <div className="mb-8 text-center">
-                <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center"><img src="/lurk-icon.svg" alt="Lurk" className="h-16 w-16 object-contain" /></div>
-                <h1 id="lurk-auth-title" className="text-2xl font-semibold tracking-tight">Welcome to Lurk</h1>
-                <p className="mt-2 text-sm text-zinc-400">Sign in or create an account to continue</p>
+              <div className="mb-8 flex items-center justify-start gap-3 pl-1 pt-2">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center">
+                  <img src="/lurk-icon.svg" alt="Lurk" className="h-12 w-12 object-contain" />
+                </div>
+                <h1 id="lurk-auth-title" className="text-2xl font-semibold tracking-tight">Login</h1>
               </div>
 
               {error && <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-900/60 bg-red-950/40 p-3 text-xs leading-relaxed text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>}

@@ -113,11 +113,11 @@ export const AuthModal: React.FC = () => {
 
       ) : (
         <div className="relative flex min-h-[100dvh] flex-col">
-          <header className="flex items-center justify-between px-5 py-5 sm:px-8">
-            <button type="button" onClick={closeAuthModal} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">
+          <header className="relative flex items-center justify-between px-5 py-5 sm:px-8">
+            <button type="button" onClick={closeAuthModal} className="relative z-10 inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white">
               <ArrowLeft className="h-4 w-4" /> Back
             </button>
-            <span className="text-sm font-semibold tracking-tight text-white">Lurk</span>
+            <span className="absolute left-1/2 -translate-x-1/2 text-base font-semibold tracking-tight text-white sm:text-lg">Lurk</span>
             <span className="w-[68px]" aria-hidden="true" />
           </header>
 

@@ -152,7 +152,7 @@ export const AuthModal: React.FC = () => {
                   <div className="my-6 flex items-center gap-4"><div className="h-px flex-1 bg-zinc-800" /><span className="text-xs text-zinc-500">OR</span><div className="h-px flex-1 bg-zinc-800" /></div>
 
                   <form onSubmit={handleEmailSubmit} className="space-y-3">
-                    <label htmlFor="lurk-email" className="block text-sm font-medium text-zinc-200">Continue with email</label>
+                    <label htmlFor="lurk-email" className="block text-sm font-medium text-zinc-200">Email</label>
                     <div className="relative">
                       <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                       <input id="lurk-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-h-12 w-full rounded-xl border border-zinc-700 bg-[#111116] pl-10 pr-4 text-base text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-zinc-400" style={{ fontSize: "16px" }} />

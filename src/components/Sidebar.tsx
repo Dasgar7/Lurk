@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="md:hidden flex items-center gap-2.5 px-2 py-1.5 mb-6 text-left w-full group focus:outline-none"
           >
             <img
-              src="/lurk-icon.svg?v=2"
+              src="/lurk-icon.svg?v=3"
               alt=""
               width="28"
               height="28"

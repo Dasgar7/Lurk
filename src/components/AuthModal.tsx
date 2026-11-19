@@ -122,11 +122,11 @@ export const AuthModal: React.FC = () => {
 
           <main className="flex flex-1 items-center justify-center px-5 pb-12 pt-4">
             <section className="w-full max-w-[400px]">
-              <div className="mb-8 flex flex-col items-start justify-start gap-1 pl-1 pt-2">
-                <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center">
-                  <img src="/lurk-icon.svg" alt="Lurk" className="h-[72px] w-[72px] object-contain" />
+              <div className="mb-8 -ml-4 flex flex-col items-start justify-start gap-1 pt-2">
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center">
+                  <img src="/lurk-icon.svg" alt="Lurk" className="h-24 w-24 object-contain" />
                 </div>
-                <h1 id="lurk-auth-title" className="text-2xl font-semibold tracking-tight">Log in</h1>
+                <h1 id="lurk-auth-title" className="text-[28px] font-semibold tracking-tight">Log in</h1>
               </div>
 
               {error && <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-900/60 bg-red-950/40 p-3 text-xs leading-relaxed text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>}

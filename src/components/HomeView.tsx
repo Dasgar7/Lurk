@@ -277,7 +277,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex justify-center mb-5 sm:mb-6">
             <div className="lurk-home-brand flex items-center justify-center gap-1">
               <img
-                src="/lurk-icon.svg?v=2"
+                src="/lurk-icon.svg?v=3"
                 alt=""
                 aria-hidden="true"
                 width="80"

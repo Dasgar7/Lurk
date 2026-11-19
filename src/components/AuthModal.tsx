@@ -122,9 +122,9 @@ export const AuthModal: React.FC = () => {
 
           <main className="flex flex-1 items-center justify-center px-5 pb-12 pt-4">
             <section className="w-full max-w-[400px]">
-              <div className="mb-8 flex items-center justify-start gap-3 pl-1 pt-2">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center">
-                  <img src="/lurk-icon.svg" alt="Lurk" className="h-12 w-12 object-contain" />
+              <div className="mb-8 -translate-y-3 flex flex-col items-center justify-center gap-1 pt-2">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center">
+                  <img src="/lurk-icon.svg" alt="Lurk" className="h-16 w-16 object-contain" />
                 </div>
                 <h1 id="lurk-auth-title" className="text-2xl font-semibold tracking-tight">Login</h1>
               </div>

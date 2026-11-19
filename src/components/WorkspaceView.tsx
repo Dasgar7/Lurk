@@ -973,9 +973,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <span>Chat</span>
             </button>
           ) : (
-            <div className="w-6 h-6 rounded-md bg-violet-600 flex items-center justify-center shrink-0 text-white font-bold text-xs select-none shadow-sm">
-              L
-            </div>
+            <img src="/lurk-icon.svg?v=3" alt="Lurk" width="24" height="24" className="w-6 h-6 object-contain shrink-0" />
           )}
 
           {isRenamingProject ? (
@@ -2018,10 +2016,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {showTaskIntro && (
         <div className="fixed inset-0 z-[90] flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]" role="status" aria-live="polite" aria-label="Starting your task">
           <div className="flex flex-col items-center gap-7">
-            <div className="relative h-14 w-14" aria-hidden="true">
-              <span className="lurk-loader-ring absolute inset-0 rounded-full border-[3px] border-transparent" style={{ borderTopColor: '#6366f1', borderRightColor: '#818cf8', animation: 'lurk-loader-spin 0.9s cubic-bezier(0.5, 0.1, 0.4, 0.9) infinite' }} />
-              <span className="lurk-loader-ring absolute inset-2 rounded-full border-2" style={{ borderColor: 'rgba(99, 102, 241, 0.15)', borderTopColor: 'rgba(99, 102, 241, 0.45)', animation: 'lurk-loader-spin 1.4s cubic-bezier(0.5, 0.15, 0.4, 0.85) infinite reverse' }} />
-              <span className="lurk-loader-dot absolute left-1/2 top-1/2 h-2.5 w-2.5 rounded-full" style={{ background: '#818cf8', animation: 'lurk-loader-pulse 1.6s ease-in-out infinite' }} />
+            <div className="relative h-16 w-16" aria-hidden="true">
+              <img src="/lurk-icon.svg?v=3" alt="" className="h-full w-full object-contain drop-shadow-[0_0_22px_rgba(168,85,247,0.35)]" style={{ animation: 'lurk-loader-spin 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite' }} />
             </div>
             <span className="lurk-loader-text text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-loader-fade 1.8s ease-in-out infinite' }}>
               Starting your task

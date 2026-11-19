@@ -57,7 +57,7 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#09090B] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
+    <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#141416] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
       {!showPage ? (
         <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]">
           <style>{`

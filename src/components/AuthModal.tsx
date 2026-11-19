@@ -57,9 +57,9 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#202124] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
+    <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#292929] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
       {!showPage ? (
-        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#202124]">
+        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#292929]">
           <style>{`
             @keyframes lurk-loader-spin {
               to { transform: rotate(360deg); }
@@ -126,7 +126,7 @@ export const AuthModal: React.FC = () => {
                 <div className="-translate-x-2 flex h-24 w-24 shrink-0 items-center justify-center">
                   <img src="/lurk-icon.svg" alt="Lurk" className="h-20 w-20 object-contain" />
                 </div>
-                <h1 id="lurk-auth-title" className="text-[28px] tracking-tight" style={{ fontWeight: 650 }}>Log in</h1>
+                <h1 id="lurk-auth-title" className="text-[32px] tracking-tight" style={{ fontWeight: 650 }}>Log in</h1>
               </div>
 
               {error && <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-900/60 bg-red-950/40 p-3 text-xs leading-relaxed text-red-300"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>}
@@ -141,10 +141,10 @@ export const AuthModal: React.FC = () => {
               ) : (
                 <>
                   <div className="space-y-3">
-                    <button type="button" onClick={() => void signInWithGoogle()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-[#303236] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
+                    <button type="button" onClick={() => void signInWithGoogle()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-transparent px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
                       {authActionLoading === 'google' ? <span className="lurk-purple-loader lurk-purple-loader--compact" aria-hidden="true"><i /><i /><b /></span> : <GoogleLogo className="h-4 w-4" />} Continue with Google
                     </button>
-                    <button type="button" onClick={() => void signInWithGithub()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-[#303236] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
+                    <button type="button" onClick={() => void signInWithGithub()} disabled={authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-zinc-700/80 bg-transparent px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50">
                       {authActionLoading === 'github' ? <span className="lurk-purple-loader lurk-purple-loader--compact" aria-hidden="true"><i /><i /><b /></span> : <GitHubLogo className="h-5 w-5" />} Continue with GitHub
                     </button>
                   </div>
@@ -155,7 +155,7 @@ export const AuthModal: React.FC = () => {
                     <label htmlFor="lurk-email" className="block text-sm font-medium text-zinc-200">Email</label>
                     <div className="relative">
                       <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-                      <input id="lurk-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-h-12 w-full rounded-xl border border-zinc-700 bg-[#303236] pl-10 pr-4 text-base text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-zinc-400" style={{ fontSize: "16px" }} />
+                      <input id="lurk-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-h-12 w-full rounded-xl border border-zinc-700 bg-transparent pl-10 pr-4 text-base text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-zinc-400" style={{ fontSize: "16px" }} />
                     </div>
                     <button type="submit" disabled={!email.trim() || authActionLoading !== null} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-black transition-colors duration-150 ease-out enabled:active:bg-zinc-200 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50">
                       {authActionLoading === 'email' ? <span className="lurk-purple-loader lurk-purple-loader--compact" aria-hidden="true"><i /><i /><b /></span> : null} Continue

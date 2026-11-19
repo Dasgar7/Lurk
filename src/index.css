@@ -3,13 +3,13 @@
 @layer base {
   :root {
     color-scheme: dark;
-    background: #18181B;
+    background: #202124;
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
   html, body, #root {
-    background-color: #18181B !important;
+    background-color: #202124 !important;
     height: 100%;
     width: 100%;
     margin: 0;
@@ -19,7 +19,7 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #18181B;
+    background-color: #202124;
     color: #FAFAFA;
     letter-spacing: 0.005em;
     -webkit-tap-highlight-color: transparent;

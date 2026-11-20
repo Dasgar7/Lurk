@@ -262,15 +262,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
           }}
         />
 
-        {!user && (
-          <button
-            type="button"
-            onClick={openAuthModal}
-            className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 min-h-10 px-4 rounded-xl bg-white text-black text-sm font-semibold hover:bg-zinc-200 active:bg-zinc-300 transition-colors duration-150 cursor-pointer"
-          >
-            Sign in
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={!user ? openAuthModal : undefined}
+          aria-label={user ? 'Profile avatar' : 'Sign in'}
+          title={user ? 'Profile' : 'Sign in'}
+          className="absolute right-4 sm:right-6 z-20 h-10 w-10 overflow-hidden rounded-full border border-white/15 bg-[#242424] shadow-lg inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+          style={{ top: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}
+        >
+          <img
+            src={user?.photoURL || '/lurk-icon.svg?v=3'}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+          />
+        </button>
 
         <div className="relative z-10 w-full max-w-2xl mx-auto px-4 sm:px-6">
           {/* Animated Lurk brand lockup */}

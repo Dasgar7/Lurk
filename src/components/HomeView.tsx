@@ -269,19 +269,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onClick={() => user ? setAccountMenuOpen(true) : openAuthModal()}
           aria-label={user ? 'Open account menu' : 'Sign in'}
           title={user ? 'Account' : 'Sign in'}
-          className="absolute right-4 sm:right-6 z-20 h-10 w-10 overflow-hidden rounded-full border border-white/15 bg-[#242424] shadow-lg inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+          className={user
+            ? "absolute right-4 sm:right-6 z-20 h-10 w-10 overflow-hidden rounded-full border border-white/15 bg-[#242424] shadow-lg inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+            : "absolute right-4 sm:right-6 z-20 min-h-10 rounded-xl border border-white/15 bg-[#242424] px-4 text-sm font-medium text-white shadow-lg inline-flex items-center justify-center hover:bg-white/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"}
           style={{ top: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}
         >
-          {user?.photoURL ? (
-            <img
-              src={user.photoURL}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
+          {user ? (
+            user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <UserRound className="h-5 w-5 text-zinc-300" strokeWidth={1.8} aria-hidden="true" />
+            )
           ) : (
-            <UserRound className="h-5 w-5 text-zinc-300" strokeWidth={1.8} aria-hidden="true" />
+            'Sign in'
           )}
         </button>
 

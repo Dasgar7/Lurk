@@ -57,9 +57,9 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#292929] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
+    <div className="fixed inset-0 z-[100] min-h-[100dvh] w-full overflow-y-auto bg-[#242424] text-white" role="dialog" aria-modal="true" aria-labelledby="lurk-auth-title">
       {!showPage ? (
-        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#292929]">
+        <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#242424]">
           <style>{`
             @keyframes lurk-loader-spin {
               to { transform: rotate(360deg); }

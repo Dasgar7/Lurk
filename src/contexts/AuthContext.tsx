@@ -21,6 +21,7 @@ import {
   getDoc,
   setDoc,
   updateDoc,
+  deleteField,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -350,7 +351,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     await firebaseUpdateProfile(fbUser, { displayName: cleanName, photoURL: cleanPhoto || null });
     const publicRef = doc(db, 'users', fbUser.uid);
-    await updateDoc(publicRef, { displayName: cleanName, ...(cleanPhoto ? { photoURL: cleanPhoto } : { photoURL: null }), updatedAt: serverTimestamp() });
+    await updateDoc(publicRef, { displayName: cleanName, photoURL: cleanPhoto ? cleanPhoto : deleteField(), updatedAt: serverTimestamp() });
     setUser(toAuthUser(fbUser));
   }, []);
 

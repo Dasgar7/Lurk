@@ -8,6 +8,8 @@ import React, {
 import {
   onAuthStateChanged,
   signInWithPopup,
+  linkWithPopup,
+  updateProfile as firebaseUpdateProfile,
   sendSignInLinkToEmail,
   isSignInWithEmailLink,
   signInWithEmailLink,
@@ -36,6 +38,7 @@ export interface AuthUser {
   displayName: string | null;
   photoURL: string | null;
   providerId: string;
+  providerIds: string[];
 }
 
 interface AuthContextValue {
@@ -51,6 +54,9 @@ interface AuthContextValue {
   signInWithGithub: () => Promise<void>;
   sendEmailSignIn: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
+  linkGoogle: () => Promise<void>;
+  linkGithub: () => Promise<void>;
+  updateProfile: (displayName: string, photoURL: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -73,6 +79,7 @@ function toAuthUser(fbUser: User): AuthUser {
       'Developer',
     photoURL: fbUser.photoURL || null,
     providerId: normalizeProviderId(fbUser),
+    providerIds: fbUser.providerData.map((item) => item.providerId),
   };
 }
 
@@ -303,6 +310,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       .finally(() => setAuthActionLoading(null));
   }, []);
 
+
+  const linkProvider = useCallback(async (provider: typeof googleProvider | typeof githubProvider, label: 'Google' | 'GitHub') => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) throw new Error('Please sign in before linking another provider.');
+    if (fbUser.providerData.some((item) => item.providerId === (label === 'Google' ? 'google.com' : 'github.com'))) {
+      throw new Error(label + ' is already linked to this account.');
+    }
+    setError(null);
+    setAuthActionLoading(label === 'Google' ? 'google' : 'github');
+    try {
+      const credential = await linkWithPopup(fbUser, provider);
+      setUser(toAuthUser(credential.user));
+      await syncUserProfileToFirestore(credential.user);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as {code?: unknown}).code || '') : '';
+      if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
+        setError('That ' + label + ' identity belongs to another Lurk account. Sign in to that account or contact support.');
+      } else {
+        setError(formatAuthError(err, label + ' linking'));
+      }
+      throw err;
+    } finally {
+      setAuthActionLoading(null);
+    }
+  }, []);
+
+  const linkGoogle = useCallback(() => linkProvider(googleProvider, 'Google'), [linkProvider]);
+  const linkGithub = useCallback(() => linkProvider(githubProvider, 'GitHub'), [linkProvider]);
+
+  const updateProfile = useCallback(async (displayName: string, photoURL: string) => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) throw new Error('Please sign in again to edit your profile.');
+    const cleanName = displayName.trim().slice(0, 100);
+    const cleanPhoto = photoURL.trim();
+    if (!cleanName) throw new Error('Display name cannot be empty.');
+    if (cleanPhoto && (!/^https:\/\//i.test(cleanPhoto) || cleanPhoto.length > 512)) {
+      throw new Error('Avatar must be an HTTPS image URL under 512 characters.');
+    }
+    await firebaseUpdateProfile(fbUser, { displayName: cleanName, photoURL: cleanPhoto || null });
+    const publicRef = doc(db, 'users', fbUser.uid);
+    await updateDoc(publicRef, { displayName: cleanName, ...(cleanPhoto ? { photoURL: cleanPhoto } : { photoURL: null }), updatedAt: serverTimestamp() });
+    setUser(toAuthUser(fbUser));
+  }, []);
+
   const signOut = useCallback(async () => {
     setError(null);
     try {
@@ -334,6 +385,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         signInWithGithub,
         sendEmailSignIn,
         signOut,
+        linkGoogle,
+        linkGithub,
+        updateProfile,
       }}
     >
       {children}

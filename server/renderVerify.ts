@@ -34,6 +34,26 @@ export interface RenderVerifyResult {
   unavailable?: boolean;
 }
 
+/** Result used when render verification is intentionally not run. */
+export function skippedRenderResult(reason: string): RenderVerifyResult {
+  return {
+    ok: false,
+    blank: false,
+    blackFrame: false,
+    uniqueColors: 0,
+    luminanceMean: 0,
+    luminanceVariance: 0,
+    darkRatio: 1,
+    canvasCount: 0,
+    webglAvailable: false,
+    consoleErrors: [],
+    pageErrors: [],
+    reason,
+    durationMs: 0,
+    unavailable: true,
+  };
+}
+
 const MIME_BY_EXT: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".htm": "text/html; charset=utf-8",

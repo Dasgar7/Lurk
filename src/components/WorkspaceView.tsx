@@ -1272,7 +1272,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
-                        {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
+                        {msg.buildSteps.filter((step) => step.status !== 'pending').map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
                           const displayLabel =
@@ -1295,14 +1295,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           return (
                             <div
                               key={step.id}
-                              className={project.summary === "Chat conversation" ? "py-0.5" : "group py-0.5 transition-colors"}
+                              className="group py-0.5 transition-colors"
                             >
                               <div
-                                onClick={() => { if (project.summary !== "Chat conversation") toggleStepExpanded(step.id); }}
-                                className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
+                                onClick={() => toggleStepExpanded(step.id)}
+                                className="flex items-start gap-2 cursor-pointer select-none"
                               >
                                 {step.status === 'running' ? (
-                                  project.summary === "Chat conversation" ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse shrink-0 mt-1.5" /> : <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
+                                  <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (
@@ -1326,16 +1326,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                     {displayLabel}
                                     {isWriting && <span className="ml-1 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
                                   </span>
-                                  {project.summary !== "Chat conversation" && <ChevronRight
+                                  <ChevronRight
                                     className={`w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-transform ${
                                       isExpanded ? 'rotate-90' : ''
                                     }`}
-                                  />}
+                                  />
                                 </div>
                               </div>
 
                               {/* Collapsed quick previews */}
-                              {project.summary !== "Chat conversation" && !isExpanded && (
+                              {!isExpanded && (
                                 <div className="ml-5">
                                   {/* Web search source badges */}
                                   {step.toolType === 'web_search' &&
@@ -1382,7 +1382,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               )}
 
                               {/* Expandable Rich Activity Details (Terminal, Tests, Code, Thinking, Media) */}
-                              {project.summary !== "Chat conversation" && isExpanded && (
+                              {isExpanded && (
                                 <div className="mt-2.5 ml-5 space-y-2 font-sans text-xs">
                                   {/* 0. Render verification screenshot */}
                                   {step.screenshot && (

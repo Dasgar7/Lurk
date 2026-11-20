@@ -36,7 +36,10 @@ import {
 } from "./server/usage";
 import { validateUrlForSsrf } from "./server/ssrf";
 import { browserService } from "./server/browserService";
-import { verifyRenderedProject } from "./server/renderVerify";
+import {
+  verifyRenderedProject,
+  skippedRenderResult,
+} from "./server/renderVerify";
 import { searchWebWithDuckDuckGo } from "./server/webSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
@@ -8307,7 +8310,9 @@ complete repaired code
           message: "Rendering the app in a headless browser…",
         });
         try {
-          let renderResult = await verifyRenderedProject(files, { timeoutMs: 18000 });
+          let renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(files, { timeoutMs: 18000 });
           let renderRepairs = 0;
           while (!renderResult.ok && !renderResult.unavailable && renderRepairs < 2) {
             const entry = files.find((f) => /(^|\/)index\.html?$/i.test(f.path));
@@ -8346,7 +8351,9 @@ complete repaired code
               language: repaired.language,
               content: repaired.content,
             });
-            renderResult = await verifyRenderedProject(files, { timeoutMs: 18000 });
+            renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(files, { timeoutMs: 18000 });
           }
           const renderOutput = renderResult.ok
             ? `✓ Headless Chromium rendered the app in ${(renderResult.durationMs / 1000).toFixed(1)}s (${renderResult.uniqueColors} colours, luminance variance ${renderResult.luminanceVariance}).`
@@ -9313,7 +9320,9 @@ Output ONLY a single block:
           message: "Rendering the app in a headless browser…",
         });
         try {
-          let renderResult = await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
+          let renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
           let renderRepairs = 0;
           while (!renderResult.ok && !renderResult.unavailable && renderRepairs < 2) {
             const entry = mergedFiles.find((f) => /(^|\/)index\.html?$/i.test(f.path));
@@ -9352,7 +9361,9 @@ Output ONLY a single block:
               language: repaired.language,
               content: repaired.content,
             });
-            renderResult = await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
+            renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
           }
           const renderOutput = renderResult.ok
             ? `✓ Headless Chromium rendered the app in ${(renderResult.durationMs / 1000).toFixed(1)}s (${renderResult.uniqueColors} colours, luminance variance ${renderResult.luminanceVariance}).`

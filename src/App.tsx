@@ -2213,7 +2213,14 @@ export default function App() {
                   status: phase === 'writing' ? 'running' : 'pending',
                 },
               ];
-              return { ...msg, content: phase === 'writing' ? 'Writing…' : msg.content, buildSteps: steps };
+              return {
+                ...msg,
+                content: phase === 'writing' ? 'Writing…' : msg.content,
+                buildSteps: [
+                  ...(msg.buildSteps || []).filter((s) => !s.id.startsWith('chat-')),
+                  ...steps,
+                ],
+              };
             }),
           };
         }));
@@ -3208,7 +3215,15 @@ export default function App() {
           ...p,
           updatedAt: Date.now(),
           messages: p.messages.map((m) =>
-            m.id === qaMsgId ? { ...m, buildSteps: steps } : m
+            m.id === qaMsgId
+              ? {
+                  ...m,
+                  buildSteps: [
+                    ...(m.buildSteps || []).filter((s) => !s.id.startsWith('chat-')),
+                    ...steps,
+                  ],
+                }
+              : m
           ),
         }));
       };

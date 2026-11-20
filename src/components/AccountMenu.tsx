@@ -35,7 +35,7 @@ export const AccountMenu: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme === 'system' ? 'dark light' : theme;
+    document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
     localStorage.setItem('lurk-theme', theme);
   }, [theme]);
 

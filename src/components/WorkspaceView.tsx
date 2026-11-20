@@ -143,74 +143,84 @@ const ChatPreviewCard: React.FC<ChatPreviewCardProps> = ({
       ? 'Web app / game'
       : 'Project';
 
+  const isTemplate = /blueprint|template/i.test(card.modelLabel || '');
+
   return (
-    <div className="mt-2.5 rounded-2xl border border-white/10 bg-[#0d0d12] overflow-hidden">
-      <div className="flex items-start justify-between gap-3 px-3.5 pt-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+    <div className="mt-3 rounded-2xl border border-white/10 bg-[#0c0c10] overflow-hidden max-w-md">
+      {/* Header: name + publish state, like an artifact card */}
+      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+        <div className="min-w-0 flex items-center gap-2">
+          <span className="text-[13px] font-medium text-white truncate">
+            {card.appName}
+          </span>
+          {isTemplate ? (
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-medium text-amber-300">
+              Template — no AI
             </span>
-            <span className="text-[13px] font-medium text-white truncate">
-              {card.appName}
+          ) : (
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[10px] font-medium text-zinc-400">
+              Not published
             </span>
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
-              Live
-            </span>
-          </div>
-          <div className="mt-1 text-[11px] text-zinc-500 truncate">
-            {kindLabel} · {card.fileCount} file{card.fileCount === 1 ? '' : 's'}
-            {card.modelLabel ? ` · built with ${card.modelLabel}` : ''}
-          </div>
+          )}
         </div>
+        <span className="shrink-0 text-[10px] text-zinc-500">
+          {kindLabel} · {card.fileCount} file{card.fileCount === 1 ? '' : 's'}
+        </span>
+      </div>
+
+      {/* Thumbnail: a scaled, non-interactive live render of the built app */}
+      <div className="relative mx-3.5 rounded-xl overflow-hidden border border-white/10 bg-black">
+        {srcDoc ? (
+          <div className="relative w-full h-44 overflow-hidden bg-white">
+            <iframe
+              key={`chat-thumb-${project.id}-${card.readyAt}`}
+              title={`${card.appName} thumbnail`}
+              srcDoc={srcDoc}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"
+              tabIndex={-1}
+              className="absolute top-0 left-0 border-0 bg-white origin-top-left pointer-events-none"
+              style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}
+            />
+          </div>
+        ) : (
+          <div className="w-full h-44 bg-gradient-to-br from-violet-500/10 via-white/[0.03] to-emerald-500/10 flex flex-col items-center justify-center gap-1.5">
+            <Eye className="w-4 h-4 text-zinc-400" />
+            <span className="text-[11px] text-zinc-400">Live preview ready</span>
+          </div>
+        )}
         <button
           type="button"
           onClick={onOpenPreview}
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium transition-colors"
+          aria-label={`Play ${card.appName}`}
+          className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/25 transition-colors group cursor-pointer"
         >
-          <Play className="w-3 h-3" />
-          <span>Open preview</span>
+          <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-black shadow-lg opacity-90 group-hover:opacity-100 transition-opacity">
+            <Play className="w-4 h-4 ml-0.5" />
+          </span>
         </button>
       </div>
 
-      {showInline && srcDoc ? (
+      {showInline && srcDoc && (
         <div className="mt-2.5 mx-3.5 rounded-xl overflow-hidden border border-white/10 bg-white">
           <iframe
             key={`chat-preview-${project.id}-${card.readyAt}`}
             title={`${card.appName} live preview`}
             srcDoc={srcDoc}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"
+            allow="fullscreen; gamepad; pointer-lock"
             className="w-full h-64 border-0 bg-white"
           />
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            if (srcDoc) {
-              setShowInline(true);
-            } else {
-              onOpenPreview();
-            }
-          }}
-          className="mt-2.5 mx-3.5 w-[calc(100%-1.75rem)] h-24 rounded-xl border border-white/10 bg-gradient-to-br from-violet-500/10 via-white/[0.03] to-emerald-500/10 flex flex-col items-center justify-center gap-1 hover:border-white/20 transition-colors"
-        >
-          <Eye className="w-4 h-4 text-zinc-300" />
-          <span className="text-[11px] text-zinc-300">
-            {srcDoc ? 'Show the running app in chat' : 'Open the running app'}
-          </span>
-        </button>
       )}
 
       <div className="flex items-center gap-2 px-3.5 py-2.5">
         <button
           type="button"
           onClick={onOpenPreview}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] transition-colors"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-medium transition-colors"
         >
-          <Globe className="w-3 h-3" />
-          <span>Preview panel</span>
+          <Play className="w-3 h-3" />
+          <span>Play</span>
         </button>
         <button
           type="button"
@@ -220,14 +230,20 @@ const ChatPreviewCard: React.FC<ChatPreviewCardProps> = ({
           <Code2 className="w-3 h-3" />
           <span>Open code</span>
         </button>
-        {showInline && (
+        {srcDoc && (
           <button
             type="button"
-            onClick={() => setShowInline(false)}
-            className="ml-auto text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors"
+            onClick={() => setShowInline((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] transition-colors"
           >
-            Hide preview
+            <Globe className="w-3 h-3" />
+            <span>{showInline ? 'Hide in chat' : 'In chat'}</span>
           </button>
+        )}
+        {card.modelLabel && (
+          <span className="ml-auto text-[10px] text-zinc-500 truncate">
+            {card.modelLabel}
+          </span>
         )}
       </div>
     </div>

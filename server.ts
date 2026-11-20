@@ -4641,6 +4641,33 @@ async function startServer() {
     });
   });
 
+  const SERVER_STARTED_AT = new Date().toISOString();
+
+  const buildInfo = () => {
+    const commit =
+      process.env.RENDER_GIT_COMMIT ||
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.GIT_COMMIT ||
+      "";
+    return {
+      commit: commit ? commit.slice(0, 40) : "unknown",
+      commitShort: commit ? commit.slice(0, 7) : "unknown",
+      branch:
+        process.env.RENDER_GIT_BRANCH ||
+        process.env.VERCEL_GIT_COMMIT_REF ||
+        "unknown",
+      service: process.env.RENDER_SERVICE_NAME || process.env.VERCEL || "local",
+      node: process.version,
+      startedAt: SERVER_STARTED_AT,
+      builtAt: process.env.BUILD_TIME || null,
+    };
+  };
+
+  app.get("/api/version", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, ...buildInfo() });
+  });
+
   app.get("/api/health", async (_req: Request, res: Response) => {
     const hasGemini = hasValidGeminiKey();
     const hasCoarenaKey = Boolean((process.env.COARENA_API_KEY || "").trim());
@@ -4659,6 +4686,7 @@ async function startServer() {
       connected: anyProviderConnected,
       hasKey: anyProviderConnected,
       discoveredCount: discoveryCache.size,
+      version: buildInfo(),
     });
   });
 

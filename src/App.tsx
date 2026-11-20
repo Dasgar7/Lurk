@@ -2046,18 +2046,24 @@ export default function App() {
             ? err.failedStep
             : activeStepId;
 
-        // Record fallback reason and fulfill the build using the complete blueprint
+        // Honest failure path: never substitute a bundled template for a real
+        // model build. Surface the actual error and let the user retry.
+        const friendly =
+          !errMsg || /load failed|failed to fetch|networkerror/i.test(errMsg)
+            ? 'Could not reach the Lurk server. Check your connection and retry.'
+            : errMsg;
+        console.error('[Build] AI generation failed:', errMsg);
+
         mutateProject(projectId, (p) => ({
           ...p,
-          name: matched.name,
-          summary: matched.summary,
-          builtBy: 'template',
-          runtimeError: null,
+          buildPhase: 'failed',
+          runtimeError: friendly,
+          activeEditingFile: null,
           activities: [
             ...p.activities.map((a) => ({ ...a, status: 'done' as const })),
             {
-              id: 'act-fallback-' + Date.now(),
-              message: `${selectedModelLabel} unavailable (${errMsg}) — falling back to complete game blueprint`,
+              id: 'act-failed-' + Date.now(),
+              message: `Build failed: ${friendly}`,
               type: 'error',
               timestamp: Date.now(),
               status: 'done',
@@ -2067,29 +2073,34 @@ export default function App() {
             if (m.id !== assistantMsgId) return m;
             return {
               ...m,
-              content: `AI generation experienced an issue (${errMsg}). Completed build using ${matched.name} blueprint.`,
-              previewCard: {
-                appName: matched.name,
-                kind: (matched.files.some((f) => /\.tsx?$/.test(f.path))
-                  ? 'react'
-                  : 'static') as ProjectKind,
-                fileCount: matched.files.length,
-                modelLabel: 'blueprint fallback',
-                entryFile:
-                  matched.files.find(
-                    (f) => f.path.toLowerCase() === 'index.html'
-                  )?.path || matched.files[0]?.path,
-                readyAt: Date.now(),
+              content: `Build failed: ${friendly}`,
+              previewCard: undefined,
+              canRetryFix: false,
+              buildRun: {
+                kind: 'generate' as const,
+                prompt,
+                failedStep,
+                errorMessage: friendly,
+                plan: latestPlan,
               },
-              buildSteps: (m.buildSteps || createInitialBuildSteps()).map((s) => ({
-                ...s,
-                status: 'done' as const,
-                liveLabel: undefined,
-                error: undefined,
-              })),
+              buildSteps: (m.buildSteps || createInitialBuildSteps()).map(
+                (s) =>
+                  s.status === 'running' || !s.status
+                    ? {
+                        ...s,
+                        status: 'error' as const,
+                        error: friendly,
+                        liveLabel: undefined,
+                      }
+                    : s.status === 'pending'
+                    ? { ...s, status: 'pending' as const, liveLabel: undefined }
+                    : s
+              ),
             };
           }),
         }));
+        setIsAgentBusy(false);
+        return;
       }
 
       const blueprintFiles: ProjectFile[] = matched.files.map((f) => ({

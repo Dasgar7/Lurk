@@ -230,7 +230,8 @@ export type BuildPhase =
   | 'building'
   | 'testing'
   | 'repairing'
-  | 'completed';
+  | 'completed'
+  | 'failed';
 
 export interface Project {
   id: string;

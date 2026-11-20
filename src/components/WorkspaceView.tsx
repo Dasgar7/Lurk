@@ -685,7 +685,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // Render the workspace content tabs
   const renderTabPanes = () => {
     return (
-      <div className="flex-1 flex flex-col min-h-0 w-full h-full relative overflow-hidden bg-[#242424]">
+      <div className="flex-1 flex flex-col min-h-0 w-full h-full relative overflow-hidden bg-[#1A1A1A]">
         {/* 1. Real Browser Pane (replaces basic preview with full browser experience) */}
         <div
           className={
@@ -958,9 +958,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#242424]">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#1A1A1A]">
       {/* 1. COMPACT MINIMAL PROJECT HEADER (Bolt-inspired) */}
-      <header className="h-12 shrink-0 px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#242424] flex items-center justify-between gap-3">
+      <header className="h-12 shrink-0 px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#1A1A1A] flex items-center justify-between gap-3">
         {/* Left: Lurk Logo + Project Name */}
         <div className="flex items-center gap-2.5 min-w-0">
           {!isDesktop && activePanel === 'preview' ? (
@@ -1023,14 +1023,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       )}
 
       {/* 2. WORKSPACE BODY: Mobile clean switch / Desktop split layout */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#242424]">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#1A1A1A]">
         {/* CHAT / CONVERSATION COLUMN */}
         {(isDesktop ? !isChatCollapsed : activePanel === 'chat') && (
           <div
             className={
               isDesktop
-                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#242424]'
-                : 'flex-1 flex flex-col overflow-hidden bg-[#242424]'
+                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#1A1A1A]'
+                : 'flex-1 flex flex-col overflow-hidden bg-[#1A1A1A]'
             }
           >
             {/* Desktop chat collapse toggle */}
@@ -1493,11 +1493,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </div>
 
             {/* 3. MINIMAL AI COMPOSER */}
-            <div className="px-3 sm:px-4 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-2 bg-[#242424] shrink-0">
+            <div className="px-3 sm:px-4 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-2 bg-[#1A1A1A] shrink-0">
               <div className="max-w-2xl w-full mx-auto">
                 <form
                   onSubmit={handleSendChat}
-                  className="relative bg-[#242424] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
+                  className="relative bg-[#1A1A1A] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
                 >
                   {/* Clean text input / textarea */}
                   <textarea
@@ -1625,13 +1625,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <div
             className={
               isDesktop
-                ? 'flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden bg-[#242424]'
-                : 'flex-1 flex flex-col overflow-hidden bg-[#242424]'
+                ? 'flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden bg-[#1A1A1A]'
+                : 'flex-1 flex flex-col overflow-hidden bg-[#1A1A1A]'
             }
           >
             {/* Desktop Toolbar Tab Header */}
             {isDesktop && (
-              <div className="h-10 px-4 border-b border-zinc-800/80 bg-[#242424] flex items-center justify-between gap-2 shrink-0">
+              <div className="h-10 px-4 border-b border-zinc-800/80 bg-[#1A1A1A] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-3 h-full">
                   {isChatCollapsed && (
                     <button
@@ -1768,7 +1768,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </button>
             </div>
           </div>
-          <div className="flex-1 bg-[#242424] border-x border-b border-zinc-800 rounded-b-xl overflow-hidden flex flex-col min-h-0">
+          <div className="flex-1 bg-[#1A1A1A] border-x border-b border-zinc-800 rounded-b-xl overflow-hidden flex flex-col min-h-0">
             {isReact && sandpackSetup ? (
               <SandpackProvider
                 key={`sandpack-modal-${project.id}-${previewKey}`}

@@ -379,3 +379,32 @@ iframe[class*="sp-preview-iframe"] {
   :root[data-theme="system"] .lurk-account-sheet { background: #ffffff !important; color: #18181b !important; }
   :root[data-theme="system"] .lurk-account-sheet .sticky { background: rgba(255,255,255,.96) !important; }
 }
+
+/* Explicitly release the root canvas from the original dark-only base palette. */
+:root[data-theme="light"] {
+  color-scheme: light !important;
+  background: #f8fafc !important;
+  color: #18181b !important;
+}
+:root[data-theme="light"] body,
+:root[data-theme="light"] #root {
+  background: #f8fafc !important;
+  background-color: #f8fafc !important;
+  color: #18181b !important;
+}
+:root[data-theme="system"] {
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    background: #f8fafc !important;
+    background-color: #f8fafc !important;
+    color: #18181b !important;
+  }
+  :root[data-theme="system"] body,
+  :root[data-theme="system"] #root {
+    background: #f8fafc !important;
+    background-color: #f8fafc !important;
+    color: #18181b !important;
+  }
+}

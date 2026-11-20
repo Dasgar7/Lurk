@@ -402,6 +402,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </div>
 
+      {accountMenuOpen && user && <AccountMenu onClose={() => setAccountMenuOpen(false)} />}
     </div>
   );
 };

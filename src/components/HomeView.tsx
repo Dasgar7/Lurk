@@ -146,10 +146,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div
-      className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#242424]"
+      className="flex-1 min-h-0 overflow-hidden overscroll-none flex flex-col items-center justify-center bg-[#1A1A1A]"
     >
-      <div aria-hidden="true" className="fixed inset-x-0 top-0 z-[60] pointer-events-none bg-[#242424]" style={{ height: "env(safe-area-inset-top, 0px)" }} />
-      <div aria-hidden="true" className="fixed inset-x-0 bottom-0 z-[60] pointer-events-none bg-[#242424]" style={{ height: "env(safe-area-inset-bottom, 0px)" }} />
+      <div aria-hidden="true" className="fixed inset-x-0 top-0 z-[60] pointer-events-none bg-[#1A1A1A]" style={{ height: "env(safe-area-inset-top, 0px)" }} />
+      <div aria-hidden="true" className="fixed inset-x-0 bottom-0 z-[60] pointer-events-none bg-[#1A1A1A]" style={{ height: "env(safe-area-inset-bottom, 0px)" }} />
       <button
         type="button"
         aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
@@ -208,7 +208,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <aside
         aria-hidden={!sidebarOpen}
         inert={!sidebarOpen}
-        className="fixed top-[env(safe-area-inset-top,0px)] bottom-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#242424] shadow-2xl flex flex-col p-4"
+        className="fixed top-[env(safe-area-inset-top,0px)] bottom-0 left-0 z-50 w-[min(290px,85vw)] border-r border-white/10 bg-[#1A1A1A] shadow-2xl flex flex-col p-4"
         style={{
           transform: sidebarOpen ? 'translate3d(0, 0, 0)' : 'translate3d(-100%, 0, 0)',
           opacity: sidebarOpen ? 1 : 0,
@@ -258,7 +258,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div
           className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
           style={{
-            background: '#242424',
+            background: '#1A1A1A',
           }}
         />
 
@@ -303,7 +303,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Main Prompt Input Card */}
           <form
             onSubmit={handleSubmit}
-            className="relative bg-[#242424] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
+            className="relative bg-[#1A1A1A] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
           >
             <textarea
               ref={textareaRef}

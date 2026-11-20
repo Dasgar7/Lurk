@@ -41,6 +41,35 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+      - name: Autonom Android emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set -e
+            git clone --depth 1 https://github.com/aiatsuk/autonom.git "$RUNNER_TEMP/autonom"
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" doctor --platform android
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" session start --serial emulator-5554 --install android/app/build/outputs/apk/debug/app-debug.apk --launch --app-id io.dasgar.lurk --log-stream
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" ui wait --settled --timeout-ms 20000
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" ui tree --format outline --interactable > "$RUNNER_TEMP/lurk-android-ui.txt"
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" screenshot --out "$RUNNER_TEMP/lurk-android-smoke.png"
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" logs tail --package io.dasgar.lurk --since 60 > "$RUNNER_TEMP/lurk-android-logs.json"
+            python3 "$RUNNER_TEMP/autonom/scripts/autonom.py" session stop
+      - name: Upload Autonom smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lurk-android-autonom-evidence
+          path: |
+            ${{ runner.temp }}/lurk-android-ui.txt
+            ${{ runner.temp }}/lurk-android-smoke.png
+            ${{ runner.temp }}/lurk-android-logs.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: lurk-android-debug-apk

@@ -36,6 +36,10 @@ import {
 } from "./server/usage";
 import { validateUrlForSsrf } from "./server/ssrf";
 import { browserService } from "./server/browserService";
+import {
+  verifyRenderedProject,
+  skippedRenderResult,
+} from "./server/renderVerify";
 import { searchWebWithDuckDuckGo } from "./server/webSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
@@ -1732,7 +1736,8 @@ async function streamSingleKimiCall(
   onActivity?: () => void,
   getAbortReason?: () => string,
   onBeforeRequest?: () => void,
-  callLabel = "kimi"
+  callLabel = "kimi",
+  onReasoning?: (textChunk: string) => void
 ): Promise<KimiStreamResult> {
   const route = activeRoute();
   let lastError: unknown = null;
@@ -2153,6 +2158,13 @@ async function streamSingleKimiCall(
                 timeToFirstTokenMs = Date.now() - callStart;
               }
               reasoningChars += deltaReasoning.length;
+              if (onReasoning) {
+                try {
+                  onReasoning(deltaReasoning);
+                } catch {
+                  // Reasoning consumers must never break generation.
+                }
+              }
               const totalReasoningNow =
                 accumulatedReasoningOffset + reasoningChars;
               if (
@@ -2325,7 +2337,8 @@ async function executeKimiCallSingleRoute(
   onProgress?: (phase: KimiProgressPhase, charsOrSec: number) => void,
   customMaxTokens?: number,
   expectFileBlock = true,
-  callLabel = "kimi"
+  callLabel = "kimi",
+  onReasoning?: (textChunk: string) => void
 ): Promise<{
   text: string;
   finishReason: string;
@@ -2347,7 +2360,8 @@ async function executeKimiCallSingleRoute(
         userPrompt,
         route.model,
         (phase, charsOrSec) =>
-          onProgress?.(phase as KimiProgressPhase, charsOrSec)
+          onProgress?.(phase as KimiProgressPhase, charsOrSec),
+        onReasoning
       );
       return {
         text: fullText,
@@ -2390,7 +2404,8 @@ async function executeKimiCallSingleRoute(
       resetIdle,
       getAbortReason,
       resetForFirstByte,
-      callLabel
+      callLabel,
+      onReasoning
     );
 
     let fullText = first.content;
@@ -2430,7 +2445,8 @@ async function executeKimiCallSingleRoute(
         resetIdle,
         getAbortReason,
         resetForFirstByte,
-        `${callLabel}:cont`
+        `${callLabel}:cont`,
+        onReasoning
       );
       fullText += second.content;
       finalFinishReason = second.finishReason;
@@ -2543,7 +2559,8 @@ async function callKimiK3(
   onProgress?: (phase: KimiProgressPhase, charsOrSec: number) => void,
   customMaxTokens?: number,
   expectFileBlock = true,
-  callLabel = "kimi"
+  callLabel = "kimi",
+  onReasoning?: (textChunk: string) => void
 ): Promise<{
   text: string;
   finishReason: string;
@@ -2564,7 +2581,8 @@ async function callKimiK3(
         systemPrompt,
         userPrompt,
         providerConfig.geminiModel,
-        onProgress
+        onProgress,
+        onReasoning
       );
       return {
         text: geminiText,
@@ -2581,7 +2599,8 @@ async function callKimiK3(
         onProgress,
         customMaxTokens,
         expectFileBlock,
-        callLabel
+        callLabel,
+        onReasoning
       );
       markRouteSuccess(route.id);
       return res;
@@ -2602,7 +2621,8 @@ async function callKimiK3(
           systemPrompt,
           userPrompt,
           providerConfig.geminiModel,
-          onProgress
+          onProgress,
+          onReasoning
         );
         return {
           text: geminiText,
@@ -2649,7 +2669,8 @@ async function callKimiK3(
         onProgress,
         customMaxTokens,
         expectFileBlock,
-        callLabel
+        callLabel,
+        onReasoning
       );
       markRouteSuccess(currentRoute.id);
       if (task === "write") {
@@ -3961,6 +3982,9 @@ QUALITY BAR:
 4. Visual design: modern cohesive palette via CSS variables, real type scale and spacing, rounded surfaces, soft shadows/gradients, hover/active/focus states, smooth transitions. No default browser look, no lorem ipsum, no 'coming soon'.
 5. Code: no TODO/placeholders, no console errors, null-guards, init once on DOMContentLoaded, every referenced DOM id exists, every function is defined.
 6. Ambition: 400-900 lines of JS total. Finish every file.
+7. FIRST FRAME RULE (critical): the very first rendered frame must show real content — a visible sky/background, ground, lighting and the player or main UI. Never leave the canvas black, never defer drawing until a user gesture, and never hide the whole game behind an async load that can fail.
+8. NO SILENT FAILURES: do not wrap setup in an 'if (window.THREE)' or other existence guard that skips rendering. If three.js fails to load or WebGL is unavailable, you MUST fall back to a playable 2D canvas implementation of the same game (same controls and rules) and show a short on-screen notice. Feature-detect WebGL with document.createElement('canvas').getContext('webgl'); if that returns null, use the 2D path immediately.
+9. Render proof: after init, draw one frame synchronously so a screenshot taken right after load shows the game.
 SELF-CHECK before outputting: every id used in JS exists in the HTML; no syntax errors; restart works; touch controls exist; no undefined functions.`;
 
 const GENERATE_BLOCK_FORMAT_SPEC = `
@@ -4032,7 +4056,8 @@ async function callGeminiWithBlocks(
   systemInstruction: string,
   userPrompt: string,
   overrideModel?: string,
-  onProgress?: (phase: "waiting" | "thinking" | "writing", charsOrSec: number) => void
+  onProgress?: (phase: "waiting" | "thinking" | "writing", charsOrSec: number) => void,
+  onReasoning?: (textChunk: string) => void
 ): Promise<string> {
   const ai = getGeminiClient();
   const route = activeRoute();
@@ -4056,6 +4081,9 @@ async function callGeminiWithBlocks(
           config: {
             systemInstruction,
             temperature: providerConfig.temperature,
+            // Surface the model's own thinking so the UI can stream a
+            // DeepSeek/ChatGPT-style reasoning trace.
+            ...(onReasoning ? { thinkingConfig: { includeThoughts: true } } : {}),
           },
         });
         const iterator = responseStream[Symbol.asyncIterator]();
@@ -4088,7 +4116,26 @@ async function callGeminiWithBlocks(
               if (timeoutId) clearTimeout(timeoutId);
             }
             if (next.done) break;
-            const chunk = next.value as { text?: string };
+            const chunk = next.value as {
+              text?: string;
+              candidates?: Array<{
+                content?: {
+                  parts?: Array<{ text?: string; thought?: boolean }>;
+                };
+              }>;
+            };
+            if (onReasoning) {
+              const parts = chunk?.candidates?.[0]?.content?.parts || [];
+              for (const part of parts) {
+                if (part?.thought && typeof part.text === "string" && part.text) {
+                  try {
+                    onReasoning(part.text);
+                  } catch {
+                    // Reasoning consumers must never break generation.
+                  }
+                }
+              }
+            }
             const text = chunk?.text || "";
             if (text) {
               fullText += text;
@@ -4601,6 +4648,33 @@ async function startServer() {
     });
   });
 
+  const SERVER_STARTED_AT = new Date().toISOString();
+
+  const buildInfo = () => {
+    const commit =
+      process.env.RENDER_GIT_COMMIT ||
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.GIT_COMMIT ||
+      "";
+    return {
+      commit: commit ? commit.slice(0, 40) : "unknown",
+      commitShort: commit ? commit.slice(0, 7) : "unknown",
+      branch:
+        process.env.RENDER_GIT_BRANCH ||
+        process.env.VERCEL_GIT_COMMIT_REF ||
+        "unknown",
+      service: process.env.RENDER_SERVICE_NAME || process.env.VERCEL || "local",
+      node: process.version,
+      startedAt: SERVER_STARTED_AT,
+      builtAt: process.env.BUILD_TIME || null,
+    };
+  };
+
+  app.get("/api/version", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, ...buildInfo() });
+  });
+
   app.get("/api/health", async (_req: Request, res: Response) => {
     const hasGemini = hasValidGeminiKey();
     const hasCoarenaKey = Boolean((process.env.COARENA_API_KEY || "").trim());
@@ -4619,6 +4693,7 @@ async function startServer() {
       connected: anyProviderConnected,
       hasKey: anyProviderConnected,
       discoveredCount: discoveryCache.size,
+      version: buildInfo(),
     });
   });
 
@@ -5264,8 +5339,54 @@ async function startServer() {
     return job;
   }
 
+  /**
+   * Coalesces streamed model reasoning into a single rolling snapshot per step
+   * so the client can render a live "thinking" trace without flooding the job.
+   */
+  function makeReasoningSink(
+    writeEvent: (payload: Record<string, unknown>) => void
+  ) {
+    const state = { stepId: "plan", text: "", lastFlush: 0 };
+    const flush = () => {
+      state.lastFlush = Date.now();
+      writeEvent({ type: "reasoning", stepId: state.stepId, text: state.text });
+    };
+    return {
+      setStep(stepId: string) {
+        if (state.stepId === stepId) return;
+        if (state.text) flush();
+        state.stepId = stepId;
+        state.text = "";
+        state.lastFlush = 0;
+      },
+      push(chunk: string) {
+        if (!chunk) return;
+        state.text += chunk;
+        if (state.text.length > 20000) {
+          state.text = state.text.slice(-20000);
+        }
+        if (Date.now() - state.lastFlush < 200) return;
+        flush();
+      },
+      flush() {
+        if (state.text) flush();
+      },
+    };
+  }
+
   function pushJobEvent(job: AgentJob, event: Record<string, unknown>) {
     const now = Date.now();
+    if (event.type === "reasoning") {
+      // Rolling snapshot: replace the previous reasoning event of this step.
+      for (let i = job.events.length - 1; i >= 0 && i >= job.events.length - 60; i--) {
+        const prev = job.events[i];
+        if (prev.type === "reasoning" && prev.stepId === event.stepId) {
+          job.events[i] = event;
+          job.updatedAt = now;
+          return;
+        }
+      }
+    }
     if (event.type === "progress" && job.events.length > 0) {
       const last = job.events[job.events.length - 1];
       if (
@@ -6628,11 +6749,27 @@ RULES:
             message: `Generating image: ${tool.filename}`,
           },
         });
+        const mediaStartedAt = Date.now();
+        const mediaTicker = setInterval(() => {
+          const secs = Math.round((Date.now() - mediaStartedAt) / 1000);
+          writeEvent({
+            type: "tool",
+            stepId,
+            tool,
+            status: "running",
+            detail: {
+              assetPath,
+              elapsedSec: secs,
+              message: `Generating image: ${tool.filename} (${secs}s)`,
+            },
+          });
+        }, 1500);
         try {
           const res = await executeImageGenerationTool(
             tool.prompt,
             tool.filename
           );
+          clearInterval(mediaTicker);
           filesMap.set(assetPath, {
             path: assetPath,
             language: "asset",
@@ -6659,6 +6796,7 @@ RULES:
               assetPath,
               mimeType: res.mimeType,
               byteLength: res.byteLength,
+              elapsedSec: Math.round((Date.now() - mediaStartedAt) / 100) / 10,
               artifact: {
                 id: artId,
                 type: "image",
@@ -6678,6 +6816,7 @@ RULES:
             err instanceof Error
               ? err.message
               : String(err || "Image generation failed");
+          clearInterval(mediaTicker);
           failedAssetPaths.push(assetPath);
           console.log(`[Tool] ${stepId} image failed: ${errMsg}`);
           writeEvent({
@@ -6703,8 +6842,24 @@ RULES:
             message: `Generating audio: ${tool.filename}`,
           },
         });
+        const audioStartedAt = Date.now();
+        const audioTicker = setInterval(() => {
+          const secs = Math.round((Date.now() - audioStartedAt) / 1000);
+          writeEvent({
+            type: "tool",
+            stepId,
+            tool,
+            status: "running",
+            detail: {
+              assetPath,
+              elapsedSec: secs,
+              message: `Generating audio: ${tool.filename} (${secs}s)`,
+            },
+          });
+        }, 1500);
         try {
           const res = await executeAudioTtsTool(tool.text, tool.filename);
+          clearInterval(audioTicker);
           filesMap.set(assetPath, {
             path: assetPath,
             language: "asset",
@@ -6731,6 +6886,7 @@ RULES:
               assetPath,
               mimeType: res.mimeType,
               byteLength: res.byteLength,
+              elapsedSec: Math.round((Date.now() - audioStartedAt) / 100) / 10,
               artifact: {
                 id: artId,
                 type: "audio",
@@ -6750,6 +6906,7 @@ RULES:
             err instanceof Error
               ? err.message
               : String(err || "Audio generation failed");
+          clearInterval(audioTicker);
           failedAssetPaths.push(assetPath);
           console.log(`[Tool] ${stepId} audio failed: ${errMsg}`);
           writeEvent({
@@ -7635,6 +7792,7 @@ complete repaired code
     const writeEvent = (payload: Record<string, unknown>) => {
       pushJobEvent(job, payload);
     };
+    const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
       const resolved = await ensureRouteResolved(modelId);
@@ -7731,6 +7889,7 @@ complete repaired code
             let rawPlan = "";
             if (useKimi && !(attempt > 0 && canFallbackToGemini)) {
               try {
+                reasoning.setStep("plan");
                 const resPlan = await callKimiK3(
                   PLAN_GENERATE_SYSTEM_PROMPT,
                   planUserPrompt,
@@ -7745,9 +7904,11 @@ complete repaired code
                   },
                   4000,
                   false,
-                  "plan"
+                  "plan",
+                  (chunk) => reasoning.push(chunk)
                 );
                 rawPlan = resPlan.text;
+                reasoning.flush();
               } catch (kimiPlanErr) {
                 if (canFallbackToGemini) {
                   writeEvent({
@@ -7933,6 +8094,7 @@ complete repaired code
                 let incompleteFile: string | undefined;
                 if (useKimi && !(attempt > 0 && canFallbackToGemini)) {
                   try {
+                    reasoning.setStep(fileStepId);
                     const resFile = await callKimiK3(
                       writeSystemPrompt,
                       writeUserPrompt,
@@ -7947,9 +8109,11 @@ complete repaired code
                       },
                       undefined,
                       true,
-                      fileStepId
+                      fileStepId,
+                      (chunk) => reasoning.push(chunk)
                     );
                     rawFileOut = resFile.text;
+                    reasoning.flush();
                     incompleteFile = resFile.incompleteFile;
                   } catch (kimiWriteErr) {
                     if (canFallbackToGemini) {
@@ -8138,6 +8302,121 @@ complete repaired code
         });
 
         // ----------------------------------------------------------------------
+        // STEP 3.5: RENDER VERIFY — prove the app actually paints something
+        // ----------------------------------------------------------------------
+        writeEvent({
+          type: "status",
+          stepId: "verify",
+          message: "Rendering the app in a headless browser…",
+        });
+        try {
+          let renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(files, { timeoutMs: 18000 });
+          let renderRepairs = 0;
+          while (!renderResult.ok && !renderResult.unavailable && renderRepairs < 2) {
+            const entry = files.find((f) => /(^|\/)index\.html?$/i.test(f.path));
+            if (!entry) break;
+            renderRepairs += 1;
+            writeEvent({
+              type: "status",
+              stepId: "verify",
+              message: `Render failed — repairing (attempt ${renderRepairs}/2)…`,
+              detail: { reason: renderResult.reason },
+            });
+            const repaired = await repairSingleFailingFile(
+              entry.path,
+              [
+                "A headless Chromium browser loaded the app and the result was not acceptable: " +
+                  (renderResult.reason || "the page rendered nothing visible"),
+                renderResult.consoleErrors.length
+                  ? "Console errors: " + renderResult.consoleErrors.slice(0, 3).join(" | ")
+                  : "",
+                "Fix the code so the app paints visible content on the very first frame.",
+                "No black canvas, no silent script failures, and no WebGL-only path without a 2D fallback.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+              files,
+              writeEvent,
+              isReact
+            );
+            if (!repaired) break;
+            filesMap.set(normalizeRelPath(repaired.path), repaired);
+            files = Array.from(filesMap.values());
+            writeEvent({
+              type: "file",
+              stepId: "verify",
+              path: repaired.path,
+              language: repaired.language,
+              content: repaired.content,
+            });
+            renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(files, { timeoutMs: 18000 });
+          }
+          const renderOutput = renderResult.ok
+            ? `✓ Headless Chromium rendered the app in ${(renderResult.durationMs / 1000).toFixed(1)}s (${renderResult.uniqueColors} colours, luminance variance ${renderResult.luminanceVariance}).`
+            : renderResult.unavailable
+            ? `Render verification skipped: ${renderResult.reason || "no browser available"}.`
+            : [
+                `✗ Render verification failed: ${renderResult.reason || "blank frame"}`,
+                ...renderResult.consoleErrors.slice(0, 5).map((e) => `[console] ${e}`),
+                ...renderResult.pageErrors.slice(0, 5).map((e) => `[runtime] ${e}`),
+              ].join("\n");
+          writeEvent({
+            type: "tool",
+            stepId: "test:render",
+            tool: {
+              type: "test",
+              action: "verify_render",
+              test: "Render verification (headless Chromium)",
+              passed: renderResult.ok,
+              result: renderResult.ok
+                ? `Rendered in ${(renderResult.durationMs / 1000).toFixed(1)}s with ${renderResult.uniqueColors} distinct colours.`
+                : renderResult.reason || "Render verification failed",
+            },
+            status: renderResult.ok || renderResult.unavailable ? "done" : "error",
+            detail: {
+              passed: renderResult.ok,
+              skipped: Boolean(renderResult.unavailable),
+              uniqueColors: renderResult.uniqueColors,
+              luminanceMean: renderResult.luminanceMean,
+              luminanceVariance: renderResult.luminanceVariance,
+              darkRatio: renderResult.darkRatio,
+              canvasCount: renderResult.canvasCount,
+              webglAvailable: renderResult.webglAvailable,
+              consoleErrors: renderResult.consoleErrors,
+              pageErrors: renderResult.pageErrors,
+              durationMs: renderResult.durationMs,
+              screenshot: renderResult.screenshot,
+              mimeType: renderResult.screenshotMime,
+              attempts: renderRepairs,
+              output: renderOutput,
+            },
+          });
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: renderResult.ok
+              ? "Render verified ✓"
+              : renderResult.unavailable
+              ? "Render check skipped — no headless browser in this environment"
+              : `Render failed: ${renderResult.reason || "blank frame"}`,
+          });
+        } catch (renderErr: unknown) {
+          console.log(
+            "[Render] verification crashed:",
+            renderErr instanceof Error ? renderErr.message : renderErr
+          );
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: "Render check skipped (verification error)",
+          });
+        }
+
+        // ----------------------------------------------------------------------
         // STEP 4: DONE
         // ----------------------------------------------------------------------
         const day = getUtcDayKey();
@@ -8260,6 +8539,7 @@ complete repaired code
     const writeEvent = (payload: Record<string, unknown>) => {
       pushJobEvent(job, payload);
     };
+    const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
       const resolved = await ensureRouteResolved(modelId);
@@ -8388,6 +8668,7 @@ complete repaired code
             let rawPlan = "";
             if (useKimi && !(attempt > 0 && canFallbackToGemini)) {
               try {
+                reasoning.setStep("plan");
                 const resPlan = await callKimiK3(
                   PLAN_ITERATE_SYSTEM_PROMPT,
                   planUserPrompt,
@@ -8402,9 +8683,11 @@ complete repaired code
                   },
                   4000,
                   false,
-                  "iterate:plan"
+                  "iterate:plan",
+                  (chunk) => reasoning.push(chunk)
                 );
                 rawPlan = resPlan.text;
+                reasoning.flush();
               } catch (kimiIterPlanErr) {
                 if (canFallbackToGemini) {
                   writeEvent({
@@ -8675,6 +8958,7 @@ IMPORTANT INTERACTIVE RULES:
                 let incompleteFile: string | undefined;
                 if (useKimi && !(attempt > 0 && canFallbackToGemini)) {
                   try {
+                    reasoning.setStep(fileStepId);
                     const resFile = await callKimiK3(
                       writeSystemPrompt,
                       writeUserPrompt,
@@ -8689,9 +8973,11 @@ IMPORTANT INTERACTIVE RULES:
                       },
                       undefined,
                       true,
-                      `iterate:${fileStepId}`
+                      `iterate:${fileStepId}`,
+                      (chunk) => reasoning.push(chunk)
                     );
                     rawFileOut = resFile.text;
+                    reasoning.flush();
                     incompleteFile = resFile.incompleteFile;
                   } catch (kimiIterWriteErr) {
                     if (canFallbackToGemini) {
@@ -9024,6 +9310,121 @@ Output ONLY a single block:
                 : valErrors.map((e) => `[ERROR] ${e.failedFile}: ${e.error}`).join("\n"),
           },
         });
+
+        // ----------------------------------------------------------------------
+        // STEP 3.5: RENDER VERIFY — prove the app actually paints something
+        // ----------------------------------------------------------------------
+        writeEvent({
+          type: "status",
+          stepId: "verify",
+          message: "Rendering the app in a headless browser…",
+        });
+        try {
+          let renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
+          let renderRepairs = 0;
+          while (!renderResult.ok && !renderResult.unavailable && renderRepairs < 2) {
+            const entry = mergedFiles.find((f) => /(^|\/)index\.html?$/i.test(f.path));
+            if (!entry) break;
+            renderRepairs += 1;
+            writeEvent({
+              type: "status",
+              stepId: "verify",
+              message: `Render failed — repairing (attempt ${renderRepairs}/2)…`,
+              detail: { reason: renderResult.reason },
+            });
+            const repaired = await repairSingleFailingFile(
+              entry.path,
+              [
+                "A headless Chromium browser loaded the app and the result was not acceptable: " +
+                  (renderResult.reason || "the page rendered nothing visible"),
+                renderResult.consoleErrors.length
+                  ? "Console errors: " + renderResult.consoleErrors.slice(0, 3).join(" | ")
+                  : "",
+                "Fix the code so the app paints visible content on the very first frame.",
+                "No black canvas, no silent script failures, and no WebGL-only path without a 2D fallback.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+              files,
+              writeEvent,
+              isReact
+            );
+            if (!repaired) break;
+            filesMap.set(normalizeRelPath(repaired.path), repaired);
+            mergedFiles = Array.from(filesMap.values());
+            writeEvent({
+              type: "file",
+              stepId: "verify",
+              path: repaired.path,
+              language: repaired.language,
+              content: repaired.content,
+            });
+            renderResult = isReact
+            ? skippedRenderResult("React project — render check is handled by the bundler.")
+            : await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
+          }
+          const renderOutput = renderResult.ok
+            ? `✓ Headless Chromium rendered the app in ${(renderResult.durationMs / 1000).toFixed(1)}s (${renderResult.uniqueColors} colours, luminance variance ${renderResult.luminanceVariance}).`
+            : renderResult.unavailable
+            ? `Render verification skipped: ${renderResult.reason || "no browser available"}.`
+            : [
+                `✗ Render verification failed: ${renderResult.reason || "blank frame"}`,
+                ...renderResult.consoleErrors.slice(0, 5).map((e) => `[console] ${e}`),
+                ...renderResult.pageErrors.slice(0, 5).map((e) => `[runtime] ${e}`),
+              ].join("\n");
+          writeEvent({
+            type: "tool",
+            stepId: "test:render",
+            tool: {
+              type: "test",
+              action: "verify_render",
+              test: "Render verification (headless Chromium)",
+              passed: renderResult.ok,
+              result: renderResult.ok
+                ? `Rendered in ${(renderResult.durationMs / 1000).toFixed(1)}s with ${renderResult.uniqueColors} distinct colours.`
+                : renderResult.reason || "Render verification failed",
+            },
+            status: renderResult.ok || renderResult.unavailable ? "done" : "error",
+            detail: {
+              passed: renderResult.ok,
+              skipped: Boolean(renderResult.unavailable),
+              uniqueColors: renderResult.uniqueColors,
+              luminanceMean: renderResult.luminanceMean,
+              luminanceVariance: renderResult.luminanceVariance,
+              darkRatio: renderResult.darkRatio,
+              canvasCount: renderResult.canvasCount,
+              webglAvailable: renderResult.webglAvailable,
+              consoleErrors: renderResult.consoleErrors,
+              pageErrors: renderResult.pageErrors,
+              durationMs: renderResult.durationMs,
+              screenshot: renderResult.screenshot,
+              mimeType: renderResult.screenshotMime,
+              attempts: renderRepairs,
+              output: renderOutput,
+            },
+          });
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: renderResult.ok
+              ? "Render verified ✓"
+              : renderResult.unavailable
+              ? "Render check skipped — no headless browser in this environment"
+              : `Render failed: ${renderResult.reason || "blank frame"}`,
+          });
+        } catch (renderErr: unknown) {
+          console.log(
+            "[Render] verification crashed:",
+            renderErr instanceof Error ? renderErr.message : renderErr
+          );
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: "Render check skipped (verification error)",
+          });
+        }
 
         // ----------------------------------------------------------------------
         // STEP 4: DONE
@@ -9580,7 +9981,7 @@ Output ONLY a single block:
           "Keep simple answers concise; explain more when the question needs it.",
           "Do not claim that you searched, edited, generated, tested, or completed anything unless that action actually happened.",
         ].join("\n");
-        const chatProjectContext = hasFiles
+        let chatProjectContext = hasFiles
           ? "\n\nProject files (use only when relevant):\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\n" + f.content.slice(0, 5000)).join("\n\n")
           : "";
         // Stream real provider progress to the chat UI while the answer is generated.
@@ -9596,21 +9997,83 @@ Output ONLY a single block:
           res.write(`data: ${JSON.stringify(event)}\n\n`);
         };
 
+        // Factual / time-sensitive questions get a real web search step so the
+        // user can watch what Lurk looked up before it answers.
+        const chatNeedsSearch =
+          /\b(latest|newest|current|today|tonight|news|weather|forecast|price|stock|score|who is|release date|released|version|changelog|docs|documentation|api reference|search|look up|find out|compare|2025|2026)\b/i.test(
+            lower
+          );
+        const chatSources: Array<{ uri: string; title: string }> = [];
+        if (chatNeedsSearch) {
+          const searchQuery = trimmed
+            .replace(/^(please\s+)?(can you\s+)?(search(\s+the\s+web)?(\s+for)?|look up|find out(\s+about)?)\s*/i, "")
+            .trim() || trimmed;
+          sendChatEvent({
+            type: "step",
+            stepId: "web_search",
+            status: "running",
+            toolType: "web_search",
+            message: `Searching the web: ${searchQuery}`,
+          });
+          const searchStartedAt = Date.now();
+          try {
+            const found = await executeWebSearchTool(searchQuery);
+            chatSources.push(...found.sources);
+            chatProjectContext += `\n\nWeb research for "${searchQuery}":\n${found.summary}`;
+            sendChatEvent({
+              type: "step",
+              stepId: "web_search",
+              status: "done",
+              message: `Found ${found.sources.length} source${found.sources.length === 1 ? "" : "s"} for "${searchQuery}"`,
+              sources: found.sources.slice(0, 6),
+              summary: found.summary.slice(0, 600),
+              elapsedSec: Math.round((Date.now() - searchStartedAt) / 100) / 10,
+            });
+          } catch (searchErr: unknown) {
+            const searchMsg =
+              searchErr instanceof Error ? searchErr.message : "Web search failed";
+            sendChatEvent({
+              type: "step",
+              stepId: "web_search",
+              status: "error",
+              message: searchMsg,
+            });
+          }
+        }
+
+        let chatReasoning = "";
+        let lastReasoningFlush = 0;
+        const onChatReasoning = (chunk: string) => {
+          chatReasoning = (chatReasoning + chunk).slice(-16000);
+          const now = Date.now();
+          if (now - lastReasoningFlush < 220) return;
+          lastReasoningFlush = now;
+          sendChatEvent({ type: "reasoning", text: chatReasoning });
+        };
         const chatResult = await callKimiK3(
           chatSystemPrompt,
           trimmed + chatProjectContext,
           (phase, charsOrSec) => sendChatEvent({ type: "progress", phase, charsOrSec }),
           384,
           false,
-          "chat"
+          "chat",
+          onChatReasoning
         );
+        if (chatReasoning) {
+          sendChatEvent({ type: "reasoning", text: chatReasoning });
+        }
         const safeReply = typeof chatResult?.text === "string" ? chatResult.text.trim() : "";
         if (!safeReply) {
           throw new AgentStageError("empty_response", 502, "The selected free model returned no reply. Auto routing will try another available model.");
         }
         sendChatEvent({
           type: "result",
-          data: { intent: "question", reply: safeReply, modelUsed: resolveHonestModelUsed() },
+          data: {
+            intent: "question",
+            reply: safeReply,
+            modelUsed: resolveHonestModelUsed(),
+            sources: chatSources,
+          },
         });
         res.end();
         return;

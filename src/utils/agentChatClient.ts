@@ -1,6 +1,16 @@
 import type { WebSearchSource } from '../types/lurk';
 import type { AgentActionPayload } from './agentActionDispatcher';
 
+export interface AgentChatStepEvent {
+  stepId: string;
+  status: 'running' | 'done' | 'error';
+  message?: string;
+  toolType?: string;
+  sources?: WebSearchSource[];
+  summary?: string;
+  elapsedSec?: number;
+}
+
 export interface AgentChatReply {
   intent?: 'question' | 'build' | 'action';
   reply?: string;
@@ -19,7 +29,11 @@ export async function requestAgentChat(
   onProgress?: (
     phase: 'waiting' | 'thinking' | 'writing',
     charsOrSec: number
-  ) => void
+  ) => void,
+  handlers?: {
+    onReasoning?: (text: string) => void;
+    onStep?: (step: AgentChatStepEvent) => void;
+  }
 ): Promise<AgentChatReply> {
   const response = await fetch('/api/agent/chat', {
     method: 'POST',
@@ -81,6 +95,33 @@ export async function requestAgentChat(
             ? 'thinking'
             : 'waiting';
         onProgress?.(phase, Number(event.charsOrSec) || 0);
+      } else if (event.type === 'reasoning') {
+        if (typeof event.text === 'string' && event.text) {
+          handlers?.onReasoning?.(event.text);
+        }
+      } else if (event.type === 'step') {
+        if (typeof event.stepId === 'string') {
+          handlers?.onStep?.({
+            stepId: event.stepId,
+            status:
+              event.status === 'done'
+                ? 'done'
+                : event.status === 'error'
+                ? 'error'
+                : 'running',
+            message:
+              typeof event.message === 'string' ? event.message : undefined,
+            toolType:
+              typeof event.toolType === 'string' ? event.toolType : undefined,
+            sources: Array.isArray(event.sources)
+              ? (event.sources as WebSearchSource[])
+              : undefined,
+            summary:
+              typeof event.summary === 'string' ? event.summary : undefined,
+            elapsedSec:
+              typeof event.elapsedSec === 'number' ? event.elapsedSec : undefined,
+          });
+        }
       } else if (event.type === 'result') {
         result = (event.data || {}) as AgentChatReply;
       } else if (event.type === 'error') {

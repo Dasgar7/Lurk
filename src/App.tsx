@@ -12,6 +12,7 @@ import {
   BuildPlanMeta,
   PlannedToolItem,
   WebSearchSource,
+  BuildStepStatus,
 } from './types/lurk';
 import { normalizeAssetPath } from './utils/previewCompiler';
 import { requestAgentChat } from './utils/agentChatClient';
@@ -242,6 +243,7 @@ interface AgentJobCallbacks {
     stepId?: string,
     message?: string
   ) => void;
+  onReasoning?: (text: string, stepId?: string) => void;
   onReconnected?: () => void;
 }
 
@@ -276,6 +278,12 @@ function createInitialBuildSteps(
       status: 'running',
     },
     { id: 'check', label: 'Checking code', status: 'pending' },
+    {
+      id: 'verify',
+      label: 'Rendering in a real browser',
+      toolType: 'browser',
+      status: 'pending',
+    },
     { id: 'done', label: 'Done', status: 'pending' },
   ];
 }
@@ -395,6 +403,12 @@ function buildStepsFromPlan(
     ...toolSteps,
     ...fileSteps,
     { id: 'check', label: 'Checking code', status: 'pending' },
+    {
+      id: 'verify',
+      label: 'Rendering in a real browser',
+      toolType: 'browser',
+      status: 'pending',
+    },
     { id: 'done', label: 'Done', status: 'pending' },
   ];
 
@@ -445,6 +459,48 @@ function buildStepsFromPlan(
       error: undefined,
     };
   });
+}
+
+/** Merge a live chat step event (web search, tools) into the message timeline. */
+function mergeChatStep(
+  steps: BuildStepItem[],
+  evt: {
+    stepId: string;
+    status: BuildStepStatus;
+    message?: string;
+    toolType?: string;
+    sources?: WebSearchSource[];
+    summary?: string;
+    elapsedSec?: number;
+  }
+): BuildStepItem[] {
+  const existing = steps.find((s) => s.id === evt.stepId);
+  const knownTools: Array<NonNullable<BuildStepItem['toolType']>> = [
+    'web_search',
+    'image',
+    'audio',
+    'video',
+    'command',
+    'test',
+    'code',
+    'browser',
+    'thinking',
+  ];
+  const toolType = knownTools.find((t) => t === evt.toolType);
+  const next: BuildStepItem = {
+    id: evt.stepId,
+    label: evt.message || existing?.label || 'Working',
+    status: evt.status,
+    toolType: toolType || existing?.toolType,
+    liveLabel: evt.status === 'running' ? evt.message : undefined,
+    sources: evt.sources ?? existing?.sources,
+    summary: evt.summary ?? existing?.summary,
+    elapsedSec: evt.elapsedSec ?? existing?.elapsedSec,
+    error: evt.status === 'error' ? evt.message : undefined,
+  };
+  return existing
+    ? steps.map((s) => (s.id === evt.stepId ? { ...existing, ...next } : s))
+    : [...steps, next];
 }
 
 async function runAgentJob<T>(
@@ -683,6 +739,14 @@ async function runAgentJob<T>(
             event.chars,
             typeof event.stepId === 'string' ? event.stepId : undefined,
             typeof event.message === 'string' ? event.message : undefined
+          );
+        } else if (
+          event.type === 'reasoning' &&
+          typeof event.text === 'string'
+        ) {
+          callbacks?.onReasoning?.(
+            event.text,
+            typeof event.stepId === 'string' ? event.stepId : undefined
           );
         } else if (event.type === 'error') {
           jobError = {
@@ -1437,6 +1501,18 @@ export default function App() {
       let lastStepLabel = `Waiting for ${selectedModelLabel}… (0s)`;
       let activeStepId = opts?.resumeFrom || 'plan';
 
+      const applyReasoning = (text: string) => {
+        if (!text) return;
+        mutateProject(projectId, (p) => ({
+          ...p,
+          messages: p.messages.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, reasoning: text, startedAt: m.startedAt ?? Date.now() }
+              : m
+          ),
+        }));
+      };
+
       const updateStepState = (
         stepId: string | undefined,
         liveLabel: string
@@ -1630,6 +1706,10 @@ export default function App() {
                       sources: toolEvt.detail?.sources,
                       assetPath: toolEvt.detail?.assetPath,
                       mimeType: toolEvt.detail?.mimeType,
+                      screenshot:
+                        typeof toolEvt.detail?.screenshot === 'string'
+                          ? toolEvt.detail.screenshot
+                          : undefined,
                     };
                     return { ...m, buildSteps: [...m.buildSteps, newStep] };
                   }
@@ -1671,6 +1751,10 @@ export default function App() {
                             typeof toolEvt.detail?.mimeType === 'string'
                               ? toolEvt.detail.mimeType
                               : s.mimeType,
+                          screenshot:
+                            typeof toolEvt.detail?.screenshot === 'string'
+                              ? toolEvt.detail.screenshot
+                              : s.screenshot,
                           elapsedSec:
                             typeof toolEvt.detail?.elapsedSec === 'number'
                               ? toolEvt.detail.elapsedSec
@@ -1844,6 +1928,7 @@ export default function App() {
                 };
               });
             },
+            onReasoning: (text) => applyReasoning(text),
             onStatus: (message, stepId) => {
               updateStepState(stepId, message);
             },
@@ -1981,18 +2066,24 @@ export default function App() {
             ? err.failedStep
             : activeStepId;
 
-        // Record fallback reason and fulfill the build using the complete blueprint
+        // Honest failure path: never substitute a bundled template for a real
+        // model build. Surface the actual error and let the user retry.
+        const friendly =
+          !errMsg || /load failed|failed to fetch|networkerror/i.test(errMsg)
+            ? 'Could not reach the Lurk server. Check your connection and retry.'
+            : errMsg;
+        console.error('[Build] AI generation failed:', errMsg);
+
         mutateProject(projectId, (p) => ({
           ...p,
-          name: matched.name,
-          summary: matched.summary,
-          builtBy: 'template',
-          runtimeError: null,
+          buildPhase: 'failed',
+          runtimeError: friendly,
+          activeEditingFile: null,
           activities: [
             ...p.activities.map((a) => ({ ...a, status: 'done' as const })),
             {
-              id: 'act-fallback-' + Date.now(),
-              message: `${selectedModelLabel} unavailable (${errMsg}) — falling back to complete game blueprint`,
+              id: 'act-failed-' + Date.now(),
+              message: `Build failed: ${friendly}`,
               type: 'error',
               timestamp: Date.now(),
               status: 'done',
@@ -2002,29 +2093,34 @@ export default function App() {
             if (m.id !== assistantMsgId) return m;
             return {
               ...m,
-              content: `AI generation experienced an issue (${errMsg}). Completed build using ${matched.name} blueprint.`,
-              previewCard: {
-                appName: matched.name,
-                kind: (matched.files.some((f) => /\.tsx?$/.test(f.path))
-                  ? 'react'
-                  : 'static') as ProjectKind,
-                fileCount: matched.files.length,
-                modelLabel: 'blueprint fallback',
-                entryFile:
-                  matched.files.find(
-                    (f) => f.path.toLowerCase() === 'index.html'
-                  )?.path || matched.files[0]?.path,
-                readyAt: Date.now(),
+              content: `Build failed: ${friendly}`,
+              previewCard: undefined,
+              canRetryFix: false,
+              buildRun: {
+                kind: 'generate' as const,
+                prompt,
+                failedStep,
+                errorMessage: friendly,
+                plan: latestPlan,
               },
-              buildSteps: (m.buildSteps || createInitialBuildSteps()).map((s) => ({
-                ...s,
-                status: 'done' as const,
-                liveLabel: undefined,
-                error: undefined,
-              })),
+              buildSteps: (m.buildSteps || createInitialBuildSteps()).map(
+                (s) =>
+                  s.status === 'running' || !s.status
+                    ? {
+                        ...s,
+                        status: 'error' as const,
+                        error: friendly,
+                        liveLabel: undefined,
+                      }
+                    : s.status === 'pending'
+                    ? { ...s, status: 'pending' as const, liveLabel: undefined }
+                    : s
+              ),
             };
           }),
         }));
+        setIsAgentBusy(false);
+        return;
       }
 
       const blueprintFiles: ProjectFile[] = matched.files.map((f) => ({
@@ -2117,7 +2213,14 @@ export default function App() {
                   status: phase === 'writing' ? 'running' : 'pending',
                 },
               ];
-              return { ...msg, content: phase === 'writing' ? 'Writing…' : msg.content, buildSteps: steps };
+              return {
+                ...msg,
+                content: phase === 'writing' ? 'Writing…' : msg.content,
+                buildSteps: [
+                  ...(msg.buildSteps || []).filter((s) => !s.id.startsWith('chat-')),
+                  ...steps,
+                ],
+              };
             }),
           };
         }));
@@ -2131,7 +2234,44 @@ export default function App() {
           projectSummary: chatProject.summary,
           files: [],
         },
-        (phase, charsOrSec) => updateChatSteps(phase, charsOrSec)
+        (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+        {
+          onReasoning: (text) => {
+            setProjects((prev) =>
+              prev.map((project) =>
+                project.id === projectId
+                  ? {
+                      ...project,
+                      messages: project.messages.map((msg) =>
+                        msg.id === assistantMsgId
+                          ? { ...msg, reasoning: text }
+                          : msg
+                      ),
+                    }
+                  : project
+              )
+            );
+          },
+          onStep: (step) => {
+            setProjects((prev) =>
+              prev.map((project) =>
+                project.id === projectId
+                  ? {
+                      ...project,
+                      messages: project.messages.map((msg) =>
+                        msg.id === assistantMsgId
+                          ? {
+                              ...msg,
+                              buildSteps: mergeChatStep(msg.buildSteps || [], step),
+                            }
+                          : msg
+                      ),
+                    }
+                  : project
+              )
+            );
+          },
+        }
       );
 
       const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
@@ -2289,6 +2429,18 @@ export default function App() {
       let latestPlan: BuildPlanMeta | undefined = opts?.resumePlan;
       let lastStepLabel = `Waiting for ${selectedModelLabel}… (0s)`;
       let activeStepId = opts?.resumeFrom || 'plan';
+
+      const applyReasoning = (text: string) => {
+        if (!text) return;
+        mutateProject(projectId, (p) => ({
+          ...p,
+          messages: p.messages.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, reasoning: text, startedAt: m.startedAt ?? Date.now() }
+              : m
+          ),
+        }));
+      };
 
       const updateStepState = (
         stepId: string | undefined,
@@ -2509,6 +2661,10 @@ export default function App() {
                               typeof toolEvt.detail?.mimeType === 'string'
                                 ? toolEvt.detail.mimeType
                                 : s.mimeType,
+                            screenshot:
+                              typeof toolEvt.detail?.screenshot === 'string'
+                                ? toolEvt.detail.screenshot
+                                : s.screenshot,
                             elapsedSec:
                               typeof toolEvt.detail?.elapsedSec === 'number'
                                 ? toolEvt.detail.elapsedSec
@@ -2674,6 +2830,7 @@ export default function App() {
                   };
                 });
               },
+              onReasoning: (text) => applyReasoning(text),
               onStatus: (message, stepId) => {
                 updateStepState(stepId, message);
               },
@@ -3058,7 +3215,15 @@ export default function App() {
           ...p,
           updatedAt: Date.now(),
           messages: p.messages.map((m) =>
-            m.id === qaMsgId ? { ...m, buildSteps: steps } : m
+            m.id === qaMsgId
+              ? {
+                  ...m,
+                  buildSteps: [
+                    ...(m.buildSteps || []).filter((s) => !s.id.startsWith('chat-')),
+                    ...steps,
+                  ],
+                }
+              : m
           ),
         }));
       };
@@ -3075,7 +3240,30 @@ export default function App() {
               isBinaryAssetFile(f) ? { ...f, content: '' } : f
             ),
           },
-          (phase, charsOrSec) => updateChatSteps(phase, charsOrSec)
+          (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+          {
+            onReasoning: (text) => {
+              mutateProject(projectId, (p: Project) => ({
+                ...p,
+                messages: p.messages.map((m) =>
+                  m.id === qaMsgId ? { ...m, reasoning: text } : m
+                ),
+              }));
+            },
+            onStep: (step) => {
+              mutateProject(projectId, (p: Project) => ({
+                ...p,
+                messages: p.messages.map((m) =>
+                  m.id === qaMsgId
+                    ? {
+                        ...m,
+                        buildSteps: mergeChatStep(m.buildSteps || [], step),
+                      }
+                    : m
+                ),
+              }));
+            },
+          }
         );
         {
 

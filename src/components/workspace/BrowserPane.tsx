@@ -443,7 +443,9 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({
             <iframe
               src={activeTab.url}
               title={activeTab.title}
-              sandbox="allow-scripts allow-forms allow-popups allow-modals"
+              sandbox="allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
+              allow="fullscreen; gamepad; pointer-lock"
+              allowFullScreen
               className="w-full h-full border-none"
             />
           )}

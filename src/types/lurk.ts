@@ -94,6 +94,8 @@ export interface BuildStepItem {
   assetPath?: string;
   mimeType?: string;
   elapsedSec?: number;
+  /** Headless-browser screenshot proving the build actually renders. */
+  screenshot?: string;
   // Terminal execution details
   command?: string;
   cwd?: string;
@@ -191,6 +193,10 @@ export interface ChatMessage {
   sources?: WebSearchSource[];
   /** Set when a build finishes so the chat can show an openable live preview panel. */
   previewCard?: ChatPreviewCard;
+  /** Live model thinking text, streamed while the answer builds. */
+  reasoning?: string;
+  /** Unix ms when this message started streaming, used for live elapsed timers. */
+  startedAt?: number;
   buildSteps?: BuildStepItem[];
   plan?: BuildPlanMeta;
   todos?: string[];
@@ -226,7 +232,8 @@ export type BuildPhase =
   | 'building'
   | 'testing'
   | 'repairing'
-  | 'completed';
+  | 'completed'
+  | 'failed';
 
 export interface Project {
   id: string;

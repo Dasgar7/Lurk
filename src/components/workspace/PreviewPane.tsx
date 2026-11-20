@@ -319,6 +319,8 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
         title={`Live Preview - ${project.name}`}
         srcDoc={srcDoc}
         sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock allow-downloads"
+        allow="fullscreen; gamepad; pointer-lock"
+        allowFullScreen
         className="w-full h-full border-0 flex-1 min-h-0 block"
       />
     </div>

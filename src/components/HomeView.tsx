@@ -271,7 +271,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           title={user ? 'Account' : 'Sign in'}
           className={user
             ? "absolute right-4 sm:right-6 z-20 h-10 w-10 overflow-hidden rounded-full border border-white/15 bg-[#242424] shadow-lg inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
-            : "absolute right-4 sm:right-6 z-20 min-h-10 rounded-xl border border-white bg-white px-4 text-sm font-medium text-black shadow-lg inline-flex items-center justify-center transition-all duration-150 ease-out hover:bg-zinc-100 active:scale-[0.96] active:bg-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"}
+            : "absolute right-4 sm:right-6 z-20 min-h-10 rounded-xl border border-white bg-white px-4 text-sm font-medium text-black shadow-lg inline-flex items-center justify-center transition-[transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-zinc-100 active:scale-[0.985] active:bg-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"}
           style={{ top: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}
         >
           {user ? (

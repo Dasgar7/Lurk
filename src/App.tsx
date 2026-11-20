@@ -278,6 +278,12 @@ function createInitialBuildSteps(
       status: 'running',
     },
     { id: 'check', label: 'Checking code', status: 'pending' },
+    {
+      id: 'verify',
+      label: 'Rendering in a real browser',
+      toolType: 'browser',
+      status: 'pending',
+    },
     { id: 'done', label: 'Done', status: 'pending' },
   ];
 }
@@ -397,6 +403,12 @@ function buildStepsFromPlan(
     ...toolSteps,
     ...fileSteps,
     { id: 'check', label: 'Checking code', status: 'pending' },
+    {
+      id: 'verify',
+      label: 'Rendering in a real browser',
+      toolType: 'browser',
+      status: 'pending',
+    },
     { id: 'done', label: 'Done', status: 'pending' },
   ];
 
@@ -1694,6 +1706,10 @@ export default function App() {
                       sources: toolEvt.detail?.sources,
                       assetPath: toolEvt.detail?.assetPath,
                       mimeType: toolEvt.detail?.mimeType,
+                      screenshot:
+                        typeof toolEvt.detail?.screenshot === 'string'
+                          ? toolEvt.detail.screenshot
+                          : undefined,
                     };
                     return { ...m, buildSteps: [...m.buildSteps, newStep] };
                   }
@@ -1735,6 +1751,10 @@ export default function App() {
                             typeof toolEvt.detail?.mimeType === 'string'
                               ? toolEvt.detail.mimeType
                               : s.mimeType,
+                          screenshot:
+                            typeof toolEvt.detail?.screenshot === 'string'
+                              ? toolEvt.detail.screenshot
+                              : s.screenshot,
                           elapsedSec:
                             typeof toolEvt.detail?.elapsedSec === 'number'
                               ? toolEvt.detail.elapsedSec
@@ -2634,6 +2654,10 @@ export default function App() {
                               typeof toolEvt.detail?.mimeType === 'string'
                                 ? toolEvt.detail.mimeType
                                 : s.mimeType,
+                            screenshot:
+                              typeof toolEvt.detail?.screenshot === 'string'
+                                ? toolEvt.detail.screenshot
+                                : s.screenshot,
                             elapsedSec:
                               typeof toolEvt.detail?.elapsedSec === 'number'
                                 ? toolEvt.detail.elapsedSec

@@ -94,6 +94,8 @@ export interface BuildStepItem {
   assetPath?: string;
   mimeType?: string;
   elapsedSec?: number;
+  /** Headless-browser screenshot proving the build actually renders. */
+  screenshot?: string;
   // Terminal execution details
   command?: string;
   cwd?: string;

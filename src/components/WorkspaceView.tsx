@@ -1384,6 +1384,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               {/* Expandable Rich Activity Details (Terminal, Tests, Code, Thinking, Media) */}
                               {project.summary !== "Chat conversation" && isExpanded && (
                                 <div className="mt-2.5 ml-5 space-y-2 font-sans text-xs">
+                                  {/* 0. Render verification screenshot */}
+                                  {step.screenshot && (
+                                    <div className="p-2 rounded-lg bg-[#0b0b10] border border-zinc-800/80">
+                                      <div className="flex items-center justify-between text-[10px] text-zinc-500 uppercase tracking-wide pb-1.5 mb-1.5 border-b border-zinc-800/60">
+                                        <span>Rendered frame</span>
+                                        <span className={step.status === 'error' ? 'text-red-400' : 'text-emerald-400'}>
+                                          {step.status === 'error' ? 'not painting' : 'verified'}
+                                        </span>
+                                      </div>
+                                      <img
+                                        src={step.screenshot}
+                                        alt="Headless browser screenshot of the built app"
+                                        className="w-full rounded border border-zinc-800/80"
+                                      />
+                                    </div>
+                                  )}
+
                                   {/* 1. Terminal Command Execution Details */}
                                   {(step.command || step.toolType === 'command') && (
                                     <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 font-mono text-[11px]">

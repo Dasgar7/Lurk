@@ -36,6 +36,7 @@ import {
 } from "./server/usage";
 import { validateUrlForSsrf } from "./server/ssrf";
 import { browserService } from "./server/browserService";
+import { verifyRenderedProject } from "./server/renderVerify";
 import { searchWebWithDuckDuckGo } from "./server/webSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
@@ -8295,6 +8296,117 @@ complete repaired code
         });
 
         // ----------------------------------------------------------------------
+        // STEP 3.5: RENDER VERIFY — prove the app actually paints something
+        // ----------------------------------------------------------------------
+        writeEvent({
+          type: "status",
+          stepId: "verify",
+          message: "Rendering the app in a headless browser…",
+        });
+        try {
+          let renderResult = await verifyRenderedProject(files, { timeoutMs: 18000 });
+          let renderRepairs = 0;
+          while (!renderResult.ok && !renderResult.unavailable && renderRepairs < 2) {
+            const entry = files.find((f) => /(^|\/)index\.html?$/i.test(f.path));
+            if (!entry) break;
+            renderRepairs += 1;
+            writeEvent({
+              type: "status",
+              stepId: "verify",
+              message: `Render failed — repairing (attempt ${renderRepairs}/2)…`,
+              detail: { reason: renderResult.reason },
+            });
+            const repaired = await repairSingleFailingFile(
+              entry.path,
+              [
+                "A headless Chromium browser loaded the app and the result was not acceptable: " +
+                  (renderResult.reason || "the page rendered nothing visible"),
+                renderResult.consoleErrors.length
+                  ? "Console errors: " + renderResult.consoleErrors.slice(0, 3).join(" | ")
+                  : "",
+                "Fix the code so the app paints visible content on the very first frame.",
+                "No black canvas, no silent script failures, and no WebGL-only path without a 2D fallback.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+              files,
+              writeEvent,
+              isReact
+            );
+            if (!repaired) break;
+            filesMap.set(normalizeRelPath(repaired.path), repaired);
+            files = Array.from(filesMap.values());
+            writeEvent({
+              type: "file",
+              stepId: "verify",
+              path: repaired.path,
+              language: repaired.language,
+              content: repaired.content,
+            });
+            renderResult = await verifyRenderedProject(files, { timeoutMs: 18000 });
+          }
+          const renderOutput = renderResult.ok
+            ? `✓ Headless Chromium rendered the app in ${(renderResult.durationMs / 1000).toFixed(1)}s (${renderResult.uniqueColors} colours, luminance variance ${renderResult.luminanceVariance}).`
+            : renderResult.unavailable
+            ? `Render verification skipped: ${renderResult.reason || "no browser available"}.`
+            : [
+                `✗ Render verification failed: ${renderResult.reason || "blank frame"}`,
+                ...renderResult.consoleErrors.slice(0, 5).map((e) => `[console] ${e}`),
+                ...renderResult.pageErrors.slice(0, 5).map((e) => `[runtime] ${e}`),
+              ].join("\n");
+          writeEvent({
+            type: "tool",
+            stepId: "test:render",
+            tool: {
+              type: "test",
+              action: "verify_render",
+              test: "Render verification (headless Chromium)",
+              passed: renderResult.ok,
+              result: renderResult.ok
+                ? `Rendered in ${(renderResult.durationMs / 1000).toFixed(1)}s with ${renderResult.uniqueColors} distinct colours.`
+                : renderResult.reason || "Render verification failed",
+            },
+            status: renderResult.ok || renderResult.unavailable ? "done" : "error",
+            detail: {
+              passed: renderResult.ok,
+              skipped: Boolean(renderResult.unavailable),
+              uniqueColors: renderResult.uniqueColors,
+              luminanceMean: renderResult.luminanceMean,
+              luminanceVariance: renderResult.luminanceVariance,
+              darkRatio: renderResult.darkRatio,
+              canvasCount: renderResult.canvasCount,
+              webglAvailable: renderResult.webglAvailable,
+              consoleErrors: renderResult.consoleErrors,
+              pageErrors: renderResult.pageErrors,
+              durationMs: renderResult.durationMs,
+              screenshot: renderResult.screenshot,
+              mimeType: renderResult.screenshotMime,
+              attempts: renderRepairs,
+              output: renderOutput,
+            },
+          });
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: renderResult.ok
+              ? "Render verified ✓"
+              : renderResult.unavailable
+              ? "Render check skipped — no headless browser in this environment"
+              : `Render failed: ${renderResult.reason || "blank frame"}`,
+          });
+        } catch (renderErr: unknown) {
+          console.log(
+            "[Render] verification crashed:",
+            renderErr instanceof Error ? renderErr.message : renderErr
+          );
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: "Render check skipped (verification error)",
+          });
+        }
+
+        // ----------------------------------------------------------------------
         // STEP 4: DONE
         // ----------------------------------------------------------------------
         const day = getUtcDayKey();
@@ -9188,6 +9300,117 @@ Output ONLY a single block:
                 : valErrors.map((e) => `[ERROR] ${e.failedFile}: ${e.error}`).join("\n"),
           },
         });
+
+        // ----------------------------------------------------------------------
+        // STEP 3.5: RENDER VERIFY — prove the app actually paints something
+        // ----------------------------------------------------------------------
+        writeEvent({
+          type: "status",
+          stepId: "verify",
+          message: "Rendering the app in a headless browser…",
+        });
+        try {
+          let renderResult = await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
+          let renderRepairs = 0;
+          while (!renderResult.ok && !renderResult.unavailable && renderRepairs < 2) {
+            const entry = mergedFiles.find((f) => /(^|\/)index\.html?$/i.test(f.path));
+            if (!entry) break;
+            renderRepairs += 1;
+            writeEvent({
+              type: "status",
+              stepId: "verify",
+              message: `Render failed — repairing (attempt ${renderRepairs}/2)…`,
+              detail: { reason: renderResult.reason },
+            });
+            const repaired = await repairSingleFailingFile(
+              entry.path,
+              [
+                "A headless Chromium browser loaded the app and the result was not acceptable: " +
+                  (renderResult.reason || "the page rendered nothing visible"),
+                renderResult.consoleErrors.length
+                  ? "Console errors: " + renderResult.consoleErrors.slice(0, 3).join(" | ")
+                  : "",
+                "Fix the code so the app paints visible content on the very first frame.",
+                "No black canvas, no silent script failures, and no WebGL-only path without a 2D fallback.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+              files,
+              writeEvent,
+              isReact
+            );
+            if (!repaired) break;
+            filesMap.set(normalizeRelPath(repaired.path), repaired);
+            mergedFiles = Array.from(filesMap.values());
+            writeEvent({
+              type: "file",
+              stepId: "verify",
+              path: repaired.path,
+              language: repaired.language,
+              content: repaired.content,
+            });
+            renderResult = await verifyRenderedProject(mergedFiles, { timeoutMs: 18000 });
+          }
+          const renderOutput = renderResult.ok
+            ? `✓ Headless Chromium rendered the app in ${(renderResult.durationMs / 1000).toFixed(1)}s (${renderResult.uniqueColors} colours, luminance variance ${renderResult.luminanceVariance}).`
+            : renderResult.unavailable
+            ? `Render verification skipped: ${renderResult.reason || "no browser available"}.`
+            : [
+                `✗ Render verification failed: ${renderResult.reason || "blank frame"}`,
+                ...renderResult.consoleErrors.slice(0, 5).map((e) => `[console] ${e}`),
+                ...renderResult.pageErrors.slice(0, 5).map((e) => `[runtime] ${e}`),
+              ].join("\n");
+          writeEvent({
+            type: "tool",
+            stepId: "test:render",
+            tool: {
+              type: "test",
+              action: "verify_render",
+              test: "Render verification (headless Chromium)",
+              passed: renderResult.ok,
+              result: renderResult.ok
+                ? `Rendered in ${(renderResult.durationMs / 1000).toFixed(1)}s with ${renderResult.uniqueColors} distinct colours.`
+                : renderResult.reason || "Render verification failed",
+            },
+            status: renderResult.ok || renderResult.unavailable ? "done" : "error",
+            detail: {
+              passed: renderResult.ok,
+              skipped: Boolean(renderResult.unavailable),
+              uniqueColors: renderResult.uniqueColors,
+              luminanceMean: renderResult.luminanceMean,
+              luminanceVariance: renderResult.luminanceVariance,
+              darkRatio: renderResult.darkRatio,
+              canvasCount: renderResult.canvasCount,
+              webglAvailable: renderResult.webglAvailable,
+              consoleErrors: renderResult.consoleErrors,
+              pageErrors: renderResult.pageErrors,
+              durationMs: renderResult.durationMs,
+              screenshot: renderResult.screenshot,
+              mimeType: renderResult.screenshotMime,
+              attempts: renderRepairs,
+              output: renderOutput,
+            },
+          });
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: renderResult.ok
+              ? "Render verified ✓"
+              : renderResult.unavailable
+              ? "Render check skipped — no headless browser in this environment"
+              : `Render failed: ${renderResult.reason || "blank frame"}`,
+          });
+        } catch (renderErr: unknown) {
+          console.log(
+            "[Render] verification crashed:",
+            renderErr instanceof Error ? renderErr.message : renderErr
+          );
+          writeEvent({
+            type: "status",
+            stepId: "verify",
+            message: "Render check skipped (verification error)",
+          });
+        }
 
         // ----------------------------------------------------------------------
         // STEP 4: DONE

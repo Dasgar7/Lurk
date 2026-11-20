@@ -16,8 +16,9 @@
     "cap:sync": "npm run build:client && cap sync",
     "cap:open:android": "cap open android",
     "cap:open:ios": "cap open ios",
-    "android:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
-    "ios:sync": "npm run build:client && cap sync ios"
+    "android:debug": "npm run build:client && (test -d android || cap add android) && cap sync android && cd android && ./gradlew assembleDebug",
+    "ios:sync": "npm run build:client && (test -d ios || cap add ios) && cap sync ios",
+    "native:init": "npm run build:client && cap add android && cap add ios && cap sync"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.10",

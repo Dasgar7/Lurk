@@ -27,8 +27,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: |
+          rm -f package-lock.json
+          npm install --include=optional --no-audit --no-fund
       - name: Build web bundle
         run: npm run build:client
       - name: Generate Android project

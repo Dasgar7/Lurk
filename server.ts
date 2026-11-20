@@ -3979,6 +3979,9 @@ QUALITY BAR:
 4. Visual design: modern cohesive palette via CSS variables, real type scale and spacing, rounded surfaces, soft shadows/gradients, hover/active/focus states, smooth transitions. No default browser look, no lorem ipsum, no 'coming soon'.
 5. Code: no TODO/placeholders, no console errors, null-guards, init once on DOMContentLoaded, every referenced DOM id exists, every function is defined.
 6. Ambition: 400-900 lines of JS total. Finish every file.
+7. FIRST FRAME RULE (critical): the very first rendered frame must show real content — a visible sky/background, ground, lighting and the player or main UI. Never leave the canvas black, never defer drawing until a user gesture, and never hide the whole game behind an async load that can fail.
+8. NO SILENT FAILURES: do not wrap setup in an 'if (window.THREE)' or other existence guard that skips rendering. If three.js fails to load or WebGL is unavailable, you MUST fall back to a playable 2D canvas implementation of the same game (same controls and rules) and show a short on-screen notice. Feature-detect WebGL with document.createElement('canvas').getContext('webgl'); if that returns null, use the 2D path immediately.
+9. Render proof: after init, draw one frame synchronously so a screenshot taken right after load shows the game.
 SELF-CHECK before outputting: every id used in JS exists in the HTML; no syntax errors; restart works; touch controls exist; no undefined functions.`;
 
 const GENERATE_BLOCK_FORMAT_SPEC = `

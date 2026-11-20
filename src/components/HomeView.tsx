@@ -4,6 +4,7 @@ import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
 import { useAuth } from '../contexts/AuthContext';
+import { AccountMenu } from './AccountMenu';
 
 interface HomeViewProps {
   onStartBuild: (prompt: string, options?: { effort: number; flash: boolean }) => void;
@@ -27,6 +28,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectModelId,
 }) => {
   const { user, openAuthModal } = useAuth();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [openPopover, setOpenPopover] = useState<'add' | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -264,9 +266,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         <button
           type="button"
-          onClick={!user ? openAuthModal : undefined}
-          aria-label={user ? 'Profile avatar' : 'Sign in'}
-          title={user ? 'Profile' : 'Sign in'}
+          onClick={() => user ? setAccountMenuOpen(true) : openAuthModal()}
+          aria-label={user ? 'Open account menu' : 'Sign in'}
+          title={user ? 'Account' : 'Sign in'}
           className="absolute right-4 sm:right-6 z-20 h-10 w-10 overflow-hidden rounded-full border border-white/15 bg-[#242424] shadow-lg inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
           style={{ top: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}
         >

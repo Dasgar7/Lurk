@@ -191,6 +191,10 @@ export interface ChatMessage {
   sources?: WebSearchSource[];
   /** Set when a build finishes so the chat can show an openable live preview panel. */
   previewCard?: ChatPreviewCard;
+  /** Live model thinking text, streamed while the answer builds. */
+  reasoning?: string;
+  /** Unix ms when this message started streaming, used for live elapsed timers. */
+  startedAt?: number;
   buildSteps?: BuildStepItem[];
   plan?: BuildPlanMeta;
   todos?: string[];

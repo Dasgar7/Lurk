@@ -54,6 +54,7 @@ import {
 import { toSandpackFiles } from '../utils/sandpackAdapter';
 import { PreviewPane } from './workspace/PreviewPane';
 import { BrowserPane } from './workspace/BrowserPane';
+import ThinkingTrace from './workspace/ThinkingTrace';
 import { CodePane } from './workspace/CodePane';
 import { FilesPane } from './workspace/FilesPane';
 import { ConsolePane } from './workspace/ConsolePane';
@@ -1245,6 +1246,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         )}
                       </div>
                     )}
+
+                    <ThinkingTrace
+                      text={msg.reasoning}
+                      running={!!msg.buildSteps?.some((step) => step.status === 'running')}
+                      startedAt={msg.startedAt ?? msg.timestamp}
+                    />
 
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (

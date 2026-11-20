@@ -12,6 +12,7 @@ import {
   BuildPlanMeta,
   PlannedToolItem,
   WebSearchSource,
+  BuildStepStatus,
 } from './types/lurk';
 import { normalizeAssetPath } from './utils/previewCompiler';
 import { requestAgentChat } from './utils/agentChatClient';
@@ -242,6 +243,7 @@ interface AgentJobCallbacks {
     stepId?: string,
     message?: string
   ) => void;
+  onReasoning?: (text: string, stepId?: string) => void;
   onReconnected?: () => void;
 }
 
@@ -445,6 +447,48 @@ function buildStepsFromPlan(
       error: undefined,
     };
   });
+}
+
+/** Merge a live chat step event (web search, tools) into the message timeline. */
+function mergeChatStep(
+  steps: BuildStepItem[],
+  evt: {
+    stepId: string;
+    status: BuildStepStatus;
+    message?: string;
+    toolType?: string;
+    sources?: WebSearchSource[];
+    summary?: string;
+    elapsedSec?: number;
+  }
+): BuildStepItem[] {
+  const existing = steps.find((s) => s.id === evt.stepId);
+  const knownTools: Array<NonNullable<BuildStepItem['toolType']>> = [
+    'web_search',
+    'image',
+    'audio',
+    'video',
+    'command',
+    'test',
+    'code',
+    'browser',
+    'thinking',
+  ];
+  const toolType = knownTools.find((t) => t === evt.toolType);
+  const next: BuildStepItem = {
+    id: evt.stepId,
+    label: evt.message || existing?.label || 'Working',
+    status: evt.status,
+    toolType: toolType || existing?.toolType,
+    liveLabel: evt.status === 'running' ? evt.message : undefined,
+    sources: evt.sources ?? existing?.sources,
+    summary: evt.summary ?? existing?.summary,
+    elapsedSec: evt.elapsedSec ?? existing?.elapsedSec,
+    error: evt.status === 'error' ? evt.message : undefined,
+  };
+  return existing
+    ? steps.map((s) => (s.id === evt.stepId ? { ...existing, ...next } : s))
+    : [...steps, next];
 }
 
 async function runAgentJob<T>(
@@ -683,6 +727,14 @@ async function runAgentJob<T>(
             event.chars,
             typeof event.stepId === 'string' ? event.stepId : undefined,
             typeof event.message === 'string' ? event.message : undefined
+          );
+        } else if (
+          event.type === 'reasoning' &&
+          typeof event.text === 'string'
+        ) {
+          callbacks?.onReasoning?.(
+            event.text,
+            typeof event.stepId === 'string' ? event.stepId : undefined
           );
         } else if (event.type === 'error') {
           jobError = {
@@ -1437,6 +1489,18 @@ export default function App() {
       let lastStepLabel = `Waiting for ${selectedModelLabel}… (0s)`;
       let activeStepId = opts?.resumeFrom || 'plan';
 
+      const applyReasoning = (text: string) => {
+        if (!text) return;
+        mutateProject(projectId, (p) => ({
+          ...p,
+          messages: p.messages.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, reasoning: text, startedAt: m.startedAt ?? Date.now() }
+              : m
+          ),
+        }));
+      };
+
       const updateStepState = (
         stepId: string | undefined,
         liveLabel: string
@@ -1844,6 +1908,7 @@ export default function App() {
                 };
               });
             },
+            onReasoning: (text) => applyReasoning(text),
             onStatus: (message, stepId) => {
               updateStepState(stepId, message);
             },
@@ -2131,7 +2196,44 @@ export default function App() {
           projectSummary: chatProject.summary,
           files: [],
         },
-        (phase, charsOrSec) => updateChatSteps(phase, charsOrSec)
+        (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+        {
+          onReasoning: (text) => {
+            setProjects((prev) =>
+              prev.map((project) =>
+                project.id === projectId
+                  ? {
+                      ...project,
+                      messages: project.messages.map((msg) =>
+                        msg.id === assistantMsgId
+                          ? { ...msg, reasoning: text }
+                          : msg
+                      ),
+                    }
+                  : project
+              )
+            );
+          },
+          onStep: (step) => {
+            setProjects((prev) =>
+              prev.map((project) =>
+                project.id === projectId
+                  ? {
+                      ...project,
+                      messages: project.messages.map((msg) =>
+                        msg.id === assistantMsgId
+                          ? {
+                              ...msg,
+                              buildSteps: mergeChatStep(msg.buildSteps || [], step),
+                            }
+                          : msg
+                      ),
+                    }
+                  : project
+              )
+            );
+          },
+        }
       );
 
       const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
@@ -2289,6 +2391,18 @@ export default function App() {
       let latestPlan: BuildPlanMeta | undefined = opts?.resumePlan;
       let lastStepLabel = `Waiting for ${selectedModelLabel}… (0s)`;
       let activeStepId = opts?.resumeFrom || 'plan';
+
+      const applyReasoning = (text: string) => {
+        if (!text) return;
+        mutateProject(projectId, (p) => ({
+          ...p,
+          messages: p.messages.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, reasoning: text, startedAt: m.startedAt ?? Date.now() }
+              : m
+          ),
+        }));
+      };
 
       const updateStepState = (
         stepId: string | undefined,
@@ -2674,6 +2788,7 @@ export default function App() {
                   };
                 });
               },
+              onReasoning: (text) => applyReasoning(text),
               onStatus: (message, stepId) => {
                 updateStepState(stepId, message);
               },
@@ -3075,7 +3190,30 @@ export default function App() {
               isBinaryAssetFile(f) ? { ...f, content: '' } : f
             ),
           },
-          (phase, charsOrSec) => updateChatSteps(phase, charsOrSec)
+          (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+          {
+            onReasoning: (text) => {
+              mutateProject(projectId, (p: Project) => ({
+                ...p,
+                messages: p.messages.map((m) =>
+                  m.id === qaMsgId ? { ...m, reasoning: text } : m
+                ),
+              }));
+            },
+            onStep: (step) => {
+              mutateProject(projectId, (p: Project) => ({
+                ...p,
+                messages: p.messages.map((m) =>
+                  m.id === qaMsgId
+                    ? {
+                        ...m,
+                        buildSteps: mergeChatStep(m.buildSteps || [], step),
+                      }
+                    : m
+                ),
+              }));
+            },
+          }
         );
         {
 

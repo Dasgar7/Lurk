@@ -169,6 +169,18 @@ export interface FilePatch {
   hunks: PatchHunk[];
 }
 
+export interface ChatPreviewCard {
+  /** Display name of the finished app or game. */
+  appName: string;
+  kind: ProjectKind;
+  fileCount: number;
+  /** Human readable model label that produced the build. */
+  modelLabel?: string;
+  /** Entry document used by the preview (usually index.html). */
+  entryFile?: string;
+  readyAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -177,6 +189,8 @@ export interface ChatMessage {
   changes?: string[];
   queued?: boolean;
   sources?: WebSearchSource[];
+  /** Set when a build finishes so the chat can show an openable live preview panel. */
+  previewCard?: ChatPreviewCard;
   buildSteps?: BuildStepItem[];
   plan?: BuildPlanMeta;
   todos?: string[];

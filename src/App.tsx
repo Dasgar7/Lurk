@@ -7,12 +7,14 @@ import {
   WorkspaceSettings,
   TemplateBlueprint,
   ProjectCategory,
+  ProjectKind,
   BuildStepItem,
   BuildPlanMeta,
   PlannedToolItem,
   WebSearchSource,
 } from './types/lurk';
 import { normalizeAssetPath } from './utils/previewCompiler';
+import { requestAgentChat } from './utils/agentChatClient';
 import {
   ALL_BLUEPRINTS,
   matchBlueprintForPrompt,
@@ -21,7 +23,6 @@ import {
 import {
   executeAgentAction,
   AgentActionResult,
-  AgentActionPayload,
 } from './utils/agentActionDispatcher';
 import { HomeView } from './components/HomeView';
 import { WorkspaceView } from './components/WorkspaceView';
@@ -1941,6 +1942,18 @@ export default function App() {
                 ? {
                     ...m,
                     content: `${finalName} is ready in the Live Preview.`,
+                    previewCard: {
+                      appName: finalName,
+                      kind: (finalKind || p.kind || 'static') as ProjectKind,
+                      fileCount: kimiFiles.length,
+                      modelLabel: builtWithModelLabel,
+                      entryFile: kimiFiles.find(
+                        (f) =>
+                          normalizeAssetPath(f.path).toLowerCase() ===
+                          'index.html'
+                      )?.path,
+                      readyAt: Date.now(),
+                    },
                     buildSteps: (m.buildSteps || []).map((s) =>
                       s.id.startsWith('tool:') && s.status === 'error'
                         ? s
@@ -1990,6 +2003,19 @@ export default function App() {
             return {
               ...m,
               content: `AI generation experienced an issue (${errMsg}). Completed build using ${matched.name} blueprint.`,
+              previewCard: {
+                appName: matched.name,
+                kind: (matched.files.some((f) => /\.tsx?$/.test(f.path))
+                  ? 'react'
+                  : 'static') as ProjectKind,
+                fileCount: matched.files.length,
+                modelLabel: 'blueprint fallback',
+                entryFile:
+                  matched.files.find(
+                    (f) => f.path.toLowerCase() === 'index.html'
+                  )?.path || matched.files[0]?.path,
+                readyAt: Date.now(),
+              },
               buildSteps: (m.buildSteps || createInitialBuildSteps()).map((s) => ({
                 ...s,
                 status: 'done' as const,
@@ -2061,16 +2087,6 @@ export default function App() {
     setActiveTab('workspace');
     setIsAgentBusy(true);
     try {
-      const response = await fetch('/api/agent/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: trimmed, modelId: selectedModelId, projectName: chatProject.name, projectSummary: chatProject.summary, files: [] }),
-      });
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData?.error || errorData?.message || 'Unable to get a response.');
-      }
-
       const updateChatSteps = (phase: 'waiting' | 'thinking' | 'writing', charsOrSec = 0) => {
         setProjects((prev) => prev.map((project) => {
           if (project.id !== projectId) return project;
@@ -2101,49 +2117,22 @@ export default function App() {
                   status: phase === 'writing' ? 'running' : 'pending',
                 },
               ];
-              return { ...msg, buildSteps: steps };
+              return { ...msg, content: phase === 'writing' ? 'Writing…' : msg.content, buildSteps: steps };
             }),
           };
         }));
       };
 
-      let data: any;
-      if (response.headers.get('content-type')?.includes('text/event-stream')) {
-        if (!response.body) throw new Error('The live response stream was unavailable.');
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let resultData: any = null;
-        let streamError: string | null = null;
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let boundary: number;
-          while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-            const packet = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            const dataLine = packet.split('\n').find((line) => line.startsWith('data:'));
-            if (!dataLine) continue;
-            let event: any;
-            try { event = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
-            if (event.type === 'progress') {
-              const phase = event.phase === 'writing' ? 'writing' : event.phase === 'thinking' ? 'thinking' : 'waiting';
-              updateChatSteps(phase, Number(event.charsOrSec) || 0);
-            } else if (event.type === 'result') {
-              resultData = event.data;
-              updateChatSteps('writing');
-            } else if (event.type === 'error') {
-              streamError = event.message || 'The model could not complete the response.';
-            }
-          }
-        }
-        if (streamError) throw new Error(streamError);
-        if (!resultData) throw new Error('The response stream ended before Lurk received an answer.');
-        data = resultData;
-      } else {
-        data = await response.json();
-      }
+      const data = await requestAgentChat(
+        {
+          message: trimmed,
+          modelId: selectedModelId,
+          projectName: chatProject.name,
+          projectSummary: chatProject.summary,
+          files: [],
+        },
+        (phase, charsOrSec) => updateChatSteps(phase, charsOrSec)
+      );
 
       const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
       if (!reply) throw new Error('Lurk received an empty answer. Please try again.');
@@ -2799,6 +2788,18 @@ export default function App() {
                         content:
                           data.reply ||
                           `Updated project for "${instruction}".`,
+                        previewCard: {
+                          appName: p.name,
+                          kind: (p.kind || 'static') as ProjectKind,
+                          fileCount: mergedFiles.length,
+                          modelLabel: updatedBuiltWithModelLabel,
+                          entryFile: mergedFiles.find(
+                            (f) =>
+                              normalizeAssetPath(f.path).toLowerCase() ===
+                              'index.html'
+                          )?.path,
+                          readyAt: Date.now(),
+                        },
                         buildSteps: (m.buildSteps || []).map((s) =>
                           s.id.startsWith('tool:') && s.status === 'error'
                             ? s
@@ -2922,6 +2923,16 @@ export default function App() {
               ? {
                   ...m,
                   content: result.reply,
+                  previewCard: {
+                    appName: p.name,
+                    kind: (p.kind || 'static') as ProjectKind,
+                    fileCount: result.updatedFiles.length,
+                    entryFile: result.updatedFiles.find(
+                      (f) =>
+                        normalizeAssetPath(f.path).toLowerCase() === 'index.html'
+                    )?.path,
+                    readyAt: Date.now(),
+                  },
                   buildSteps: [
                     { id: 'plan', label: 'Thinking & planning', status: 'done' },
                     { id: 'file:app.js', label: 'Writing app.js', status: 'done' },
@@ -3004,11 +3015,58 @@ export default function App() {
         ],
       }));
 
+      const updateChatSteps = (
+        phase: 'waiting' | 'thinking' | 'writing',
+        charsOrSec = 0
+      ) => {
+        const seconds = Math.max(0, Math.floor(charsOrSec));
+        const steps: BuildStepItem[] = [
+          {
+            id: 'chat-connecting',
+            label: 'Connecting to model',
+            liveLabel:
+              phase === 'waiting'
+                ? seconds > 0
+                  ? `Connecting… ${seconds}s`
+                  : 'Connecting…'
+                : undefined,
+            status: phase === 'waiting' ? 'running' : 'done',
+          },
+          {
+            id: 'chat-thinking',
+            label: 'Thinking',
+            liveLabel: phase === 'thinking' ? 'Thinking…' : undefined,
+            toolType: 'thinking',
+            status:
+              phase === 'thinking'
+                ? 'running'
+                : phase === 'waiting'
+                ? 'pending'
+                : 'done',
+          },
+          {
+            id: 'chat-writing',
+            label: 'Writing response',
+            liveLabel:
+              phase === 'writing'
+                ? `Writing…${seconds > 0 ? ` (${seconds} chars)` : ''}`
+                : undefined,
+            status: phase === 'writing' ? 'running' : 'pending',
+          },
+        ];
+        mutateProject(projectId, (p) => ({
+          ...p,
+          updatedAt: Date.now(),
+          messages: p.messages.map((m) =>
+            m.id === qaMsgId ? { ...m, buildSteps: steps } : m
+          ),
+        }));
+      };
+
       try {
-        const chatRes = await fetch('/api/agent/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        updateChatSteps('waiting', 0);
+        const chatData = await requestAgentChat(
+          {
             message: trimmed,
             modelId: selectedModelId,
             projectName: currentProject.name,
@@ -3016,15 +3074,10 @@ export default function App() {
             files: currentProject.files.map((f) =>
               isBinaryAssetFile(f) ? { ...f, content: '' } : f
             ),
-          }),
-        });
-        if (chatRes.ok) {
-          const chatData = (await chatRes.json()) as {
-            intent?: 'question' | 'build' | 'action';
-            actions?: AgentActionPayload[];
-            reply?: string;
-            sources?: WebSearchSource[];
-          };
+          },
+          (phase, charsOrSec) => updateChatSteps(phase, charsOrSec)
+        );
+        {
 
           if (
             chatData.intent === 'action' &&
@@ -3159,6 +3212,32 @@ export default function App() {
                   ? {
                       ...m,
                       content: chatData.reply!,
+                      // Streaming steps are transient: clear them once the answer lands.
+                      buildSteps: undefined,
+                      sources:
+                        Array.isArray(chatData.sources) &&
+                        chatData.sources.length > 0
+                          ? chatData.sources
+                          : undefined,
+                    }
+                  : m
+              ),
+            }));
+            setIsAgentBusy(false);
+            return;
+          }
+
+          // Model answered something that is not a build request (e.g. a build
+          // plan explanation). Keep the answer instead of silently rebuilding.
+          if (chatData.reply && chatData.intent !== 'build') {
+            mutateProject(projectId, (p) => ({
+              ...p,
+              messages: p.messages.map((m) =>
+                m.id === qaMsgId
+                  ? {
+                      ...m,
+                      content: chatData.reply!,
+                      buildSteps: undefined,
                       sources:
                         Array.isArray(chatData.sources) &&
                         chatData.sources.length > 0
@@ -3172,8 +3251,28 @@ export default function App() {
             return;
           }
         }
-      } catch {
-        // Proceed with build pipeline if intent check fails
+      } catch (chatErr) {
+        // The chat model failed: surface the real reason instead of silently
+        // falling through to a build that would also fail.
+        const message =
+          chatErr instanceof Error && chatErr.message
+            ? chatErr.message
+            : 'Lurk could not answer that message. Please try again.';
+        mutateProject(projectId, (p) => ({
+          ...p,
+          updatedAt: Date.now(),
+          messages: p.messages.map((m) =>
+            m.id === qaMsgId
+              ? {
+                  ...m,
+                  content: `⚠️ ${message}`,
+                  buildSteps: undefined,
+                }
+              : m
+          ),
+        }));
+        setIsAgentBusy(false);
+        return;
       }
 
       // Intent is "build": upgrade the assistant message to a step-by-step build message

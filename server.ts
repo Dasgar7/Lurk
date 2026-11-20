@@ -36,6 +36,7 @@ import {
 } from "./server/usage";
 import { validateUrlForSsrf } from "./server/ssrf";
 import { browserService } from "./server/browserService";
+import { searchWebWithDuckDuckGo } from "./server/webSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
 import { paymentManager } from "./server/paymentAdapter";
@@ -4096,7 +4097,9 @@ async function callGeminiWithBlocks(
           }
         } catch (streamErr) {
           // Stop consuming a stalled stream so the caller can receive the timeout/error.
-          void iterator.return?.().catch(() => {});
+          try {
+            await iterator.return?.(undefined as never);
+          } catch {}
           throw streamErr;
         }
         if (!fullText.trim()) {
@@ -6245,15 +6248,30 @@ RULES:
     summary: string;
     sources: Array<{ uri: string; title: string }>;
   }> {
+    // Search must keep working when only a non-Gemini provider is configured,
+    // so fall back to a keyless search instead of failing the tool step.
+    if (!hasValidGeminiKey()) {
+      return searchWebWithDuckDuckGo(query);
+    }
     ensureGeminiKeyConfigured();
     const ai = getGeminiClient();
-    const response = await ai.models.generateContent({
-      model: providerConfig.geminiModel,
-      contents: `Search the web and provide a short factual summary (key facts, numbers, rules, or API details) relevant to building a web app or game for this query:\n\nQuery: ${query}`,
-      config: {
-        tools: [{ googleSearch: {} }],
-      },
-    });
+    let response: any;
+    try {
+      response = await ai.models.generateContent({
+        model: providerConfig.geminiModel,
+        contents: `Search the web and provide a short factual summary (key facts, numbers, rules, or API details) relevant to building a web app or game for this query:\n\nQuery: ${query}`,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
+    } catch (groundedErr) {
+      console.log(
+        `[Search] Gemini grounding failed (${
+          groundedErr instanceof Error ? groundedErr.message : String(groundedErr)
+        }); using keyless web search.`
+      );
+      return searchWebWithDuckDuckGo(query);
+    }
     const summary = (response.text || "").trim();
     const chunks =
       response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
@@ -7075,9 +7093,12 @@ RULES:
         message: `${modelLabel} is thinking…`,
       });
     } else {
-      const label = targetLabel
-        ? `${modelLabel} is writing ${targetLabel}… (${charsOrSec} chars)`
-        : `${modelLabel} is writing… (${charsOrSec} chars)`;
+      const label =
+        targetLabel === "plan"
+          ? `Planning the build with ${modelLabel}… (${charsOrSec} chars)`
+          : targetLabel
+          ? `${modelLabel} is writing ${targetLabel}… (${charsOrSec} chars)`
+          : `${modelLabel} is writing… (${charsOrSec} chars)`;
       writeEvent({
         type: "progress",
         stepId,
@@ -7564,7 +7585,7 @@ complete repaired code
     }
 
     const user = getUser(req);
-    const trimmedMessage = (message || "").trim();
+    const trimmedMessage = (prompt || "").trim();
     if (!trimmedMessage) {
       res.status(400).json({ error: "Message is required" });
       return;
@@ -8193,14 +8214,14 @@ complete repaired code
     }
 
     const user = getUser(req);
-    const trimmedMessage = (message || "").trim();
+    const trimmedMessage = (instruction || "").trim();
     if (!trimmedMessage) {
       res.status(400).json({ error: "Message is required" });
       return;
     }
 
     // Simple greetings should never wait for model routing or consume chat credits.
-    if (/^(hi|hey|hello|hiya|howdy|good morning|good afternoon|good evening)[!?.\\s]*$/i.test(trimmedMessage)) {
+    if (/^(hi|hey|hello|hiya|howdy|good morning|good afternoon|good evening)[!?.\s]*$/i.test(trimmedMessage)) {
       res.json({ intent: "question", reply: "Hey! What can I help you with?", modelUsed: "Lurk" });
       return;
     }
@@ -9394,7 +9415,6 @@ Output ONLY a single block:
           return;
         }
 
-        const route = activeRoute();
         const hasFiles = Array.isArray(files) && files.length > 0;
         const lower = trimmed.toLowerCase();
 
@@ -9550,12 +9570,6 @@ Output ONLY a single block:
           return;
         }
 
-        const looksLikeQuestionHeuristic =
-          trimmed.endsWith("?") ||
-          /^(what|why|how|when|where|who|which|explain|can you explain|tell me|is there|are there|does|do|did|could you explain|search|write|give me)\b/i.test(
-            lower
-          );
-
         // Route every chat through the task-aware free-model router.
         // Auto selects a configured provider and retries other providers when one fails.
         const chatSystemPrompt = [
@@ -9565,9 +9579,9 @@ Output ONLY a single block:
           "For factual questions, be clear about uncertainty instead of inventing details.",
           "Keep simple answers concise; explain more when the question needs it.",
           "Do not claim that you searched, edited, generated, tested, or completed anything unless that action actually happened.",
-        ].join("\\n");
+        ].join("\n");
         const chatProjectContext = hasFiles
-          ? "\\n\\nProject files (use only when relevant):\\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\\n" + f.content.slice(0, 5000)).join("\\n\\n")
+          ? "\n\nProject files (use only when relevant):\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\n" + f.content.slice(0, 5000)).join("\n\n")
           : "";
         // Stream real provider progress to the chat UI while the answer is generated.
         res.status(200);
@@ -9600,241 +9614,6 @@ Output ONLY a single block:
         });
         res.end();
         return;
-
-
-
-        if (!hasValidKimiKey() && !(route.via === "nvidia" && hasGemini) && !(route.via === "gemini" && hasGemini)) {
-          if (looksLikeQuestionHeuristic) {
-            res.status(401).json({ error: getMissingKeyMessage("ui", route) });
-            return;
-          }
-          res.json({ intent: "build" });
-          return;
-        }
-
-        if (!hasGemini) {
-          res.json({ intent: "build" });
-          return;
-        }
-
-        const ai = getGeminiClient();
-        let needsSearch =
-          /\b(latest|current|today|news|weather|price|stock|score|who is|what is|when did|release|version|api|docs|documentation|search|fact|2025|2026)\b/i.test(
-            lower
-          );
-
-        const actionFirstSystemPrompt = `You are Lurk, an AI agent operating inside the Lurk application.
-
-Your primary responsibility is to perform the user’s requested actions using your available tools.
-
-When the user requests an action and a suitable tool exists, execute the tool instead of explaining how the user can perform the action manually.
-
-When the user asks to open, view, show, switch to, or inspect a file in their code editor (e.g. "Open index.html in my code", "Show me App.tsx", "Switch to the CSS file"), ALWAYS execute the open_file tool with the exact filePath. Do NOT summarize or explain the file contents instead of opening it. If the requested file does not exist in the project, do not call open_file; concisely inform the user that the file does not exist and list the existing project files.
-
-Do not tell users to click buttons in your own interface when you can activate those buttons through an application handler or supported interaction tool.
-
-Do not tell users to run terminal commands when you have an authorized terminal tool capable of running them.
-
-Do not claim an action succeeded until its execution result confirms success.
-
-If an action fails, inspect the error, try a reasonable alternative, and verify the result.
-
-Use concise, natural language. Avoid unnecessary tutorials, repetitive disclaimers, robotic status messages, and excessive Markdown.
-
-If a task is simple, perform it directly and respond briefly.
-
-If a task requires several steps, plan internally, execute the appropriate steps, and expose useful progress through the activity timeline.
-
-Never invent tools or pretend that a tool was executed.
-
-When the user asks questions, brainstorms ideas, requests creative writing, or asks for information without requesting an action or code change, answer directly and helpfully with clean, readable formatting. When asked for ideas or lists, provide a properly formatted numbered list.`;
-
-        const agentTools = [
-          {
-            functionDeclarations: [
-              {
-                name: "open_preview",
-                description: "Open the live preview panel and focus the running application.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {},
-                },
-              },
-              {
-                name: "run_project",
-                description: "Start or restart the project development runner and open the live preview.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {},
-                },
-              },
-              {
-                name: "test_project",
-                description: "Run automated DOM tests and verify console/runtime errors in the live preview.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {},
-                },
-              },
-              {
-                name: "scroll_down",
-                description: "Scroll the running application preview window down.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {
-                    amount: {
-                      type: Type.NUMBER,
-                      description: "Scroll amount in pixels (default 300)",
-                    },
-                  },
-                },
-              },
-              {
-                name: "click_button",
-                description: "Click a button or element in the running application preview.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {
-                    target: {
-                      type: Type.STRING,
-                      description: "Button text or selector to click",
-                    },
-                  },
-                },
-              },
-              {
-                name: "fix_errors",
-                description: "Inspect errors and fix the application code.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {},
-                },
-              },
-              {
-                name: "open_file",
-                description: "Open a specific file in the code editor tab.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {
-                    filePath: {
-                      type: Type.STRING,
-                      description: "Path of file to open in editor",
-                    },
-                  },
-                  required: ["filePath"],
-                },
-              },
-            ],
-          },
-        ];
-
-        const textFiles = (files || []).filter(
-          (f) => f.encoding !== "base64" && f.language !== "asset"
-        );
-        const assetFiles = (files || []).filter(
-          (f) => f.encoding === "base64" || f.language === "asset"
-        );
-
-        const projectContext =
-          textFiles.length > 0
-            ? `\n\nCurrent Project ("${projectName || "Project"}" — ${
-                projectSummary || ""
-              }):\n${textFiles
-                .map((f) => `--- ${f.path} ---\n${f.content.slice(0, 8000)}`)
-                .join("\n\n")}${
-                assetFiles.length > 0
-                  ? `\n\nProject Media Assets: ${assetFiles
-                      .map((a) => a.path)
-                      .join(", ")}`
-                  : ""
-              }`
-            : "";
-
-        const toolsToUse = needsSearch ? [{ googleSearch: {} }] : agentTools;
-
-        // Honor the exact Gemini model selected by the user.
-        const candidateModels = route.via === "gemini"
-          ? [route.model]
-          : [providerConfig.geminiModel];
-
-        let qaResponse: any = null;
-        let lastCallError: any = null;
-
-        for (const candidateModel of candidateModels) {
-          try {
-            qaResponse = await ai.models.generateContent({
-              model: candidateModel,
-              contents: `User request: "${trimmed}"${projectContext}`,
-              config: {
-                systemInstruction: actionFirstSystemPrompt,
-                tools: toolsToUse as any,
-                maxOutputTokens: 1024,
-              },
-            });
-            als.getStore()?.actualModels.add(candidateModel);
-            break;
-          } catch (modelErr: any) {
-            lastCallError = modelErr;
-            continue;
-          }
-        }
-
-        if (!qaResponse) {
-          throw lastCallError || new Error("Failed to generate response from model");
-        }
-
-        // Check if model called any tools
-        const functionCalls = qaResponse.functionCalls;
-        if (functionCalls && functionCalls.length > 0) {
-          const actions = functionCalls.map((fc) => ({
-            type: fc.name,
-            ...(fc.args || {}),
-          }));
-          res.json({
-            intent: "action",
-            actions,
-            reply: (qaResponse.text || "").trim() || undefined,
-            modelUsed: resolveHonestModelUsed(),
-          });
-          return;
-        }
-
-        const reply = (qaResponse.text || "").trim();
-
-        // Check if user is actually asking to build/create/modify code
-        const isBuildIntent =
-          /^(build|create|add|implement|make|change|update|fix|redesign|refactor|delete|remove)\b/i.test(trimmed) &&
-          !looksLikeQuestionHeuristic;
-
-        if (isBuildIntent && !reply) {
-          res.json({ intent: "build" });
-          return;
-        }
-
-        const rawChunks =
-          qaResponse.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-        const sources: Array<{ uri: string; title: string }> = [];
-        const seen = new Set<string>();
-        for (const ch of rawChunks) {
-          const uri = ch?.web?.uri;
-          if (typeof uri === "string" && uri.trim() && !seen.has(uri.trim())) {
-            seen.add(uri.trim());
-            sources.push({
-              uri: uri.trim(),
-              title:
-                typeof ch?.web?.title === "string" && ch.web.title.trim()
-                  ? ch.web.title.trim()
-                  : uri.trim(),
-            });
-          }
-        }
-
-        res.json({
-          intent: "question",
-          reply: reply || "Here is what I found based on your request.",
-          sources,
-          modelUsed: resolveHonestModelUsed(),
-        });
       } catch (err: unknown) {
         const msg =
           err instanceof Error ? err.message : "Failed to process chat message";

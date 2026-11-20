@@ -38,7 +38,13 @@ import {
   Bug,
 } from 'lucide-react';
 import { SandpackProvider } from '@codesandbox/sandpack-react';
-import { Project, WorkspaceSettings, LogEntry, ArtifactItem } from '../types/lurk';
+import {
+  Project,
+  WorkspaceSettings,
+  LogEntry,
+  ArtifactItem,
+  ChatPreviewCard as ChatPreviewCardData,
+} from '../types/lurk';
 import {
   buildPreviewSrcDoc,
   downloadProjectBundle,
@@ -100,6 +106,132 @@ const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string
   { id: 'max', label: 'Max', desc: 'Maximum verification' },
 ];
 const STEP_POSITIONS = [14, 38, 62, 86];
+
+interface ChatPreviewCardProps {
+  card: ChatPreviewCardData;
+  project: Project;
+  onOpenPreview: () => void;
+  onOpenCode: () => void;
+}
+
+/**
+ * In-chat "your app is live" panel. It appears under the assistant message as
+ * soon as a build finishes and can render the running app right inside the chat.
+ */
+const ChatPreviewCard: React.FC<ChatPreviewCardProps> = ({
+  card,
+  project,
+  onOpenPreview,
+  onOpenCode,
+}) => {
+  const [showInline, setShowInline] = useState(false);
+
+  const srcDoc = useMemo(() => {
+    if (project.kind === 'react') return '';
+    const hasIndex = project.files.some(
+      (f) => normalizeAssetPath(f.path).toLowerCase() === 'index.html'
+    );
+    if (!hasIndex) return '';
+    return buildPreviewSrcDoc(project.files, project.id);
+  }, [project.kind, project.files, project.id]);
+
+  const kindLabel =
+    card.kind === 'react'
+      ? 'React app'
+      : card.kind === 'static'
+      ? 'Web app / game'
+      : 'Project';
+
+  return (
+    <div className="mt-2.5 rounded-2xl border border-white/10 bg-[#0d0d12] overflow-hidden">
+      <div className="flex items-start justify-between gap-3 px-3.5 pt-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+            </span>
+            <span className="text-[13px] font-medium text-white truncate">
+              {card.appName}
+            </span>
+            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
+              Live
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-zinc-500 truncate">
+            {kindLabel} · {card.fileCount} file{card.fileCount === 1 ? '' : 's'}
+            {card.modelLabel ? ` · built with ${card.modelLabel}` : ''}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenPreview}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium transition-colors"
+        >
+          <Play className="w-3 h-3" />
+          <span>Open preview</span>
+        </button>
+      </div>
+
+      {showInline && srcDoc ? (
+        <div className="mt-2.5 mx-3.5 rounded-xl overflow-hidden border border-white/10 bg-white">
+          <iframe
+            key={`chat-preview-${project.id}-${card.readyAt}`}
+            title={`${card.appName} live preview`}
+            srcDoc={srcDoc}
+            sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+            className="w-full h-64 border-0 bg-white"
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            if (srcDoc) {
+              setShowInline(true);
+            } else {
+              onOpenPreview();
+            }
+          }}
+          className="mt-2.5 mx-3.5 w-[calc(100%-1.75rem)] h-24 rounded-xl border border-white/10 bg-gradient-to-br from-violet-500/10 via-white/[0.03] to-emerald-500/10 flex flex-col items-center justify-center gap-1 hover:border-white/20 transition-colors"
+        >
+          <Eye className="w-4 h-4 text-zinc-300" />
+          <span className="text-[11px] text-zinc-300">
+            {srcDoc ? 'Show the running app in chat' : 'Open the running app'}
+          </span>
+        </button>
+      )}
+
+      <div className="flex items-center gap-2 px-3.5 py-2.5">
+        <button
+          type="button"
+          onClick={onOpenPreview}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] transition-colors"
+        >
+          <Globe className="w-3 h-3" />
+          <span>Preview panel</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenCode}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] transition-colors"
+        >
+          <Code2 className="w-3 h-3" />
+          <span>Open code</span>
+        </button>
+        {showInline && (
+          <button
+            type="button"
+            onClick={() => setShowInline(false)}
+            className="ml-auto text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors"
+          >
+            Hide preview
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
@@ -314,6 +446,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     setPreviewKey((k) => k + 1);
   }, [filesSignature]);
+
+  // When a build finishes, surface the live preview next to the chat (desktop).
+  const prevBuildPhaseRef = useRef(project.buildPhase);
+  useEffect(() => {
+    const previousPhase = prevBuildPhaseRef.current;
+    prevBuildPhaseRef.current = project.buildPhase;
+    if (
+      isDesktop &&
+      project.buildPhase === 'completed' &&
+      previousPhase !== 'completed' &&
+      project.files.length > 0
+    ) {
+      setActiveSubTab('preview');
+    }
+  }, [project.buildPhase, project.files.length, isDesktop]);
 
   // Smooth scroll to bottom when new messages arrive
   useEffect(() => {
@@ -1450,6 +1597,25 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           );
                         })}
                       </div>
+                    )}
+
+                    {/* Live preview panel for finished builds */}
+                    {msg.previewCard && (
+                      <ChatPreviewCard
+                        card={msg.previewCard}
+                        project={project}
+                        onOpenPreview={() => {
+                          setActiveSubTab('preview');
+                          setPreviewKey((k) => k + 1);
+                          if (!isDesktop) setActivePanel('preview');
+                        }}
+                        onOpenCode={() => {
+                          const target =
+                            msg.previewCard?.entryFile ||
+                            project.files[0]?.path;
+                          if (target) handleOpenFileInCodeTab(target);
+                        }}
+                      />
                     )}
 
                     {/* Grouped file operations */}

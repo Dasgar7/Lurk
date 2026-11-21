@@ -38,13 +38,7 @@ import {
   Bug,
 } from 'lucide-react';
 import { SandpackProvider } from '@codesandbox/sandpack-react';
-import {
-  Project,
-  WorkspaceSettings,
-  LogEntry,
-  ArtifactItem,
-  ChatPreviewCard as ChatPreviewCardData,
-} from '../types/lurk';
+import { Project, WorkspaceSettings, LogEntry, ArtifactItem } from '../types/lurk';
 import {
   buildPreviewSrcDoc,
   downloadProjectBundle,
@@ -54,7 +48,6 @@ import {
 import { toSandpackFiles } from '../utils/sandpackAdapter';
 import { PreviewPane } from './workspace/PreviewPane';
 import { BrowserPane } from './workspace/BrowserPane';
-import ThinkingTrace from './workspace/ThinkingTrace';
 import { CodePane } from './workspace/CodePane';
 import { FilesPane } from './workspace/FilesPane';
 import { ConsolePane } from './workspace/ConsolePane';
@@ -108,148 +101,6 @@ const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string
 ];
 const STEP_POSITIONS = [14, 38, 62, 86];
 
-interface ChatPreviewCardProps {
-  card: ChatPreviewCardData;
-  project: Project;
-  onOpenPreview: () => void;
-  onOpenCode: () => void;
-}
-
-/**
- * In-chat "your app is live" panel. It appears under the assistant message as
- * soon as a build finishes and can render the running app right inside the chat.
- */
-const ChatPreviewCard: React.FC<ChatPreviewCardProps> = ({
-  card,
-  project,
-  onOpenPreview,
-  onOpenCode,
-}) => {
-  const [showInline, setShowInline] = useState(false);
-
-  const srcDoc = useMemo(() => {
-    if (project.kind === 'react') return '';
-    const hasIndex = project.files.some(
-      (f) => normalizeAssetPath(f.path).toLowerCase() === 'index.html'
-    );
-    if (!hasIndex) return '';
-    return buildPreviewSrcDoc(project.files, project.id);
-  }, [project.kind, project.files, project.id]);
-
-  const kindLabel =
-    card.kind === 'react'
-      ? 'React app'
-      : card.kind === 'static'
-      ? 'Web app / game'
-      : 'Project';
-
-  const isTemplate = /blueprint|template/i.test(card.modelLabel || '');
-
-  return (
-    <div className="mt-3 rounded-2xl border border-white/10 bg-[#0c0c10] overflow-hidden max-w-md">
-      {/* Header: name + publish state, like an artifact card */}
-      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-        <div className="min-w-0 flex items-center gap-2">
-          <span className="text-[13px] font-medium text-white truncate">
-            {card.appName}
-          </span>
-          {isTemplate ? (
-            <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-medium text-amber-300">
-              Template — no AI
-            </span>
-          ) : (
-            <span className="shrink-0 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[10px] font-medium text-zinc-400">
-              Not published
-            </span>
-          )}
-        </div>
-        <span className="shrink-0 text-[10px] text-zinc-500">
-          {kindLabel} · {card.fileCount} file{card.fileCount === 1 ? '' : 's'}
-        </span>
-      </div>
-
-      {/* Thumbnail: a scaled, non-interactive live render of the built app */}
-      <div className="relative mx-3.5 rounded-xl overflow-hidden border border-white/10 bg-black">
-        {srcDoc ? (
-          <div className="relative w-full h-44 overflow-hidden bg-white">
-            <iframe
-              key={`chat-thumb-${project.id}-${card.readyAt}`}
-              title={`${card.appName} thumbnail`}
-              srcDoc={srcDoc}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"
-              tabIndex={-1}
-              className="absolute top-0 left-0 border-0 bg-white origin-top-left pointer-events-none"
-              style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}
-            />
-          </div>
-        ) : (
-          <div className="w-full h-44 bg-gradient-to-br from-violet-500/10 via-white/[0.03] to-emerald-500/10 flex flex-col items-center justify-center gap-1.5">
-            <Eye className="w-4 h-4 text-zinc-400" />
-            <span className="text-[11px] text-zinc-400">Live preview ready</span>
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={onOpenPreview}
-          aria-label={`Play ${card.appName}`}
-          className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/25 transition-colors group cursor-pointer"
-        >
-          <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-black shadow-lg opacity-90 group-hover:opacity-100 transition-opacity">
-            <Play className="w-4 h-4 ml-0.5" />
-          </span>
-        </button>
-      </div>
-
-      {showInline && srcDoc && (
-        <div className="mt-2.5 mx-3.5 rounded-xl overflow-hidden border border-white/10 bg-white">
-          <iframe
-            key={`chat-preview-${project.id}-${card.readyAt}`}
-            title={`${card.appName} live preview`}
-            srcDoc={srcDoc}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"
-            allow="fullscreen; gamepad; pointer-lock"
-            className="w-full h-64 border-0 bg-white"
-          />
-        </div>
-      )}
-
-      <div className="flex items-center gap-2 px-3.5 py-2.5">
-        <button
-          type="button"
-          onClick={onOpenPreview}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-medium transition-colors"
-        >
-          <Play className="w-3 h-3" />
-          <span>Play</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenCode}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] transition-colors"
-        >
-          <Code2 className="w-3 h-3" />
-          <span>Open code</span>
-        </button>
-        {srcDoc && (
-          <button
-            type="button"
-            onClick={() => setShowInline((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-[11px] transition-colors"
-          >
-            <Globe className="w-3 h-3" />
-            <span>{showInline ? 'Hide in chat' : 'In chat'}</span>
-          </button>
-        )}
-        {card.modelLabel && (
-          <span className="ml-auto text-[10px] text-zinc-500 truncate">
-            {card.modelLabel}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
   settings,
@@ -284,6 +135,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         .toLowerCase() === 'index.html'
   );
 
+  const [showTaskIntro, setShowTaskIntro] = useState<boolean>(false);
+  const taskIntroProjectRef = useRef<string | null>(null);
 
   const [activePanel, setActivePanel] = useState<WorkspacePanelTab>('chat');
   const [activeSubTab, setActiveSubTab] = useState<WorkspaceSubTab>('preview');
@@ -402,6 +255,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const prevProjectIdRef = useRef<string>(project.id);
 
   useEffect(() => {
+    if (!isAgentBusy || taskIntroProjectRef.current === project.id) return;
+    taskIntroProjectRef.current = project.id;
+    setShowTaskIntro(true);
+    const timer = window.setTimeout(() => setShowTaskIntro(false), 1000);
+    return () => window.clearTimeout(timer);
+  }, [isAgentBusy, project.id]);
+
+  useEffect(() => {
     setRenameProjectValue(project.name);
   }, [project.name]);
 
@@ -453,21 +314,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     setPreviewKey((k) => k + 1);
   }, [filesSignature]);
-
-  // When a build finishes, surface the live preview next to the chat (desktop).
-  const prevBuildPhaseRef = useRef(project.buildPhase);
-  useEffect(() => {
-    const previousPhase = prevBuildPhaseRef.current;
-    prevBuildPhaseRef.current = project.buildPhase;
-    if (
-      isDesktop &&
-      project.buildPhase === 'completed' &&
-      previousPhase !== 'completed' &&
-      project.files.length > 0
-    ) {
-      setActiveSubTab('preview');
-    }
-  }, [project.buildPhase, project.files.length, isDesktop]);
 
   // Smooth scroll to bottom when new messages arrive
   useEffect(() => {
@@ -839,7 +685,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // Render the workspace content tabs
   const renderTabPanes = () => {
     return (
-      <div className="flex-1 flex flex-col min-h-0 w-full h-full relative overflow-hidden bg-[#1A1A1A]">
+      <div className="flex-1 flex flex-col min-h-0 w-full h-full relative overflow-hidden bg-[#09090B]">
         {/* 1. Real Browser Pane (replaces basic preview with full browser experience) */}
         <div
           className={
@@ -1112,23 +958,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#1A1A1A]">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#09090B]">
       {/* 1. COMPACT MINIMAL PROJECT HEADER (Bolt-inspired) */}
-      <header className="h-12 shrink-0 px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#1A1A1A] flex items-center justify-between gap-3">
+      <header className="h-12 shrink-0 px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#09090B] flex items-center justify-between gap-3">
         {/* Left: Lurk Logo + Project Name */}
         <div className="flex items-center gap-2.5 min-w-0">
-          {!isDesktop && activePanel === 'preview' ? (
-            <button
-              type="button"
-              onClick={() => setActivePanel('chat')}
-              className="h-8 px-2.5 rounded-lg bg-[#181820] hover:bg-zinc-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Chat</span>
-            </button>
-          ) : (
-            <img src="/lurk-icon.svg?v=3" alt="Lurk" width="24" height="24" className="w-6 h-6 object-contain shrink-0" />
-          )}
+          <img src="/lurk-icon.svg?v=3" alt="Lurk" width="24" height="24" className="w-6 h-6 object-contain shrink-0" />
 
           {isRenamingProject ? (
             <input
@@ -1158,7 +993,39 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           )}
         </div>
 
-        {/* Keep the conversation header intentionally minimal. */}
+        {/* Mobile Chat / Preview switcher */}
+        {!isDesktop && (
+          <div className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-[#111114] p-1 shrink-0" role="tablist" aria-label="Workspace panels">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePanel === 'chat'}
+              onClick={() => setActivePanel('chat')}
+              className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                activePanel === 'chat'
+                  ? 'bg-[#292933] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <PanelLeftOpen className="w-3.5 h-3.5" />
+              Chat
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePanel === 'preview'}
+              onClick={() => setActivePanel('preview')}
+              className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                activePanel === 'preview'
+                  ? 'bg-violet-600 text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Preview
+            </button>
+          </div>
+        )}
       </header>
 
       {storageError && (
@@ -1177,14 +1044,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       )}
 
       {/* 2. WORKSPACE BODY: Mobile clean switch / Desktop split layout */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#1A1A1A]">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#09090B]">
         {/* CHAT / CONVERSATION COLUMN */}
         {(isDesktop ? !isChatCollapsed : activePanel === 'chat') && (
           <div
             className={
               isDesktop
-                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#1A1A1A]'
-                : 'flex-1 flex flex-col overflow-hidden bg-[#1A1A1A]'
+                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#09090B]'
+                : 'flex-1 flex flex-col overflow-hidden bg-[#09090B]'
             }
           >
             {/* Desktop chat collapse toggle */}
@@ -1218,12 +1085,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 // AI Message: Clean typography without heavy cards
                 return (
                   <div key={msg.id} className="space-y-3 pt-1">
-                    <ThinkingTrace
-                      text={msg.reasoning}
-                      running={!!msg.buildSteps?.some((step) => step.status === 'running')}
-                      startedAt={msg.startedAt ?? msg.timestamp}
-                    />
-
                     {msg.content === 'Thinking…' ? null : msg.content && (
                       <MarkdownRenderer content={msg.content} />
                     )}
@@ -1262,7 +1123,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
-                        {msg.buildSteps.filter((step) => step.status !== 'pending').map((step) => {
+                        {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
                           const displayLabel =
@@ -1285,14 +1146,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           return (
                             <div
                               key={step.id}
-                              className="group py-0.5 transition-colors"
+                              className={project.summary === "Chat conversation" ? "py-0.5" : "group py-0.5 transition-colors"}
                             >
                               <div
-                                onClick={() => toggleStepExpanded(step.id)}
-                                className="flex items-start gap-2 cursor-pointer select-none"
+                                onClick={() => { if (project.summary !== "Chat conversation") toggleStepExpanded(step.id); }}
+                                className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
+                                  project.summary === "Chat conversation" ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse shrink-0 mt-1.5" /> : <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (
@@ -1316,16 +1177,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                     {displayLabel}
                                     {isWriting && <span className="ml-1 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
                                   </span>
-                                  <ChevronRight
+                                  {project.summary !== "Chat conversation" && <ChevronRight
                                     className={`w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-transform ${
                                       isExpanded ? 'rotate-90' : ''
                                     }`}
-                                  />
+                                  />}
                                 </div>
                               </div>
 
                               {/* Collapsed quick previews */}
-                              {!isExpanded && (
+                              {project.summary !== "Chat conversation" && !isExpanded && (
                                 <div className="ml-5">
                                   {/* Web search source badges */}
                                   {step.toolType === 'web_search' &&
@@ -1372,25 +1233,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               )}
 
                               {/* Expandable Rich Activity Details (Terminal, Tests, Code, Thinking, Media) */}
-                              {isExpanded && (
+                              {project.summary !== "Chat conversation" && isExpanded && (
                                 <div className="mt-2.5 ml-5 space-y-2 font-sans text-xs">
-                                  {/* 0. Render verification screenshot */}
-                                  {step.screenshot && (
-                                    <div className="p-2 rounded-lg bg-[#0b0b10] border border-zinc-800/80">
-                                      <div className="flex items-center justify-between text-[10px] text-zinc-500 uppercase tracking-wide pb-1.5 mb-1.5 border-b border-zinc-800/60">
-                                        <span>Rendered frame</span>
-                                        <span className={step.status === 'error' ? 'text-red-400' : 'text-emerald-400'}>
-                                          {step.status === 'error' ? 'not painting' : 'verified'}
-                                        </span>
-                                      </div>
-                                      <img
-                                        src={step.screenshot}
-                                        alt="Headless browser screenshot of the built app"
-                                        className="w-full rounded border border-zinc-800/80"
-                                      />
-                                    </div>
-                                  )}
-
                                   {/* 1. Terminal Command Execution Details */}
                                   {(step.command || step.toolType === 'command') && (
                                     <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 font-mono text-[11px]">
@@ -1629,25 +1473,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </div>
                     )}
 
-                    {/* Live preview panel for finished builds */}
-                    {msg.previewCard && (
-                      <ChatPreviewCard
-                        card={msg.previewCard}
-                        project={project}
-                        onOpenPreview={() => {
-                          setActiveSubTab('preview');
-                          setPreviewKey((k) => k + 1);
-                          if (!isDesktop) setActivePanel('preview');
-                        }}
-                        onOpenCode={() => {
-                          const target =
-                            msg.previewCard?.entryFile ||
-                            project.files[0]?.path;
-                          if (target) handleOpenFileInCodeTab(target);
-                        }}
-                      />
-                    )}
-
                     {/* Grouped file operations */}
                     {msg.changes && msg.changes.length > 0 && !msg.buildSteps && (
                       <div className="text-xs font-mono text-zinc-400 flex flex-wrap gap-x-3 gap-y-1 pt-1">
@@ -1689,11 +1514,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </div>
 
             {/* 3. MINIMAL AI COMPOSER */}
-            <div className="px-3 sm:px-4 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-2 bg-[#1A1A1A] shrink-0">
+            <div className="px-3 sm:px-4 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-2 bg-[#09090B] shrink-0">
               <div className="max-w-2xl w-full mx-auto">
                 <form
                   onSubmit={handleSendChat}
-                  className="relative bg-[#1A1A1A] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
+                  className="relative bg-[#292929] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
                 >
                   {/* Clean text input / textarea */}
                   <textarea
@@ -1821,13 +1646,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <div
             className={
               isDesktop
-                ? 'flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden bg-[#1A1A1A]'
-                : 'flex-1 flex flex-col overflow-hidden bg-[#1A1A1A]'
+                ? 'flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden bg-[#09090B]'
+                : 'flex-1 flex flex-col overflow-hidden bg-[#09090B]'
             }
           >
             {/* Desktop Toolbar Tab Header */}
             {isDesktop && (
-              <div className="h-10 px-4 border-b border-zinc-800/80 bg-[#1A1A1A] flex items-center justify-between gap-2 shrink-0">
+              <div className="h-10 px-4 border-b border-zinc-800/80 bg-[#09090B] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-3 h-full">
                   {isChatCollapsed && (
                     <button
@@ -1964,7 +1789,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </button>
             </div>
           </div>
-          <div className="flex-1 bg-[#1A1A1A] border-x border-b border-zinc-800 rounded-b-xl overflow-hidden flex flex-col min-h-0">
+          <div className="flex-1 bg-[#09090B] border-x border-b border-zinc-800 rounded-b-xl overflow-hidden flex flex-col min-h-0">
             {isReact && sandpackSetup ? (
               <SandpackProvider
                 key={`sandpack-modal-${project.id}-${previewKey}`}
@@ -2066,149 +1891,4 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   {derivedArtifacts
                     .filter((a) => artifactFilter === 'all' || a.type === artifactFilter)
                     .map((art) => {
-                      const dataUrl = art.base64Data
-                        ? `data:${art.mimeType};base64,${art.base64Data}`
-                        : art.url || '';
-                      return (
-                        <div
-                          key={art.id}
-                          className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 flex flex-col gap-2 hover:border-zinc-700/80 transition-colors"
-                        >
-                          <div className="flex items-center justify-between text-xs text-zinc-400">
-                            <span className="font-mono truncate max-w-[170px] text-zinc-200">
-                              {art.title}
-                            </span>
-                            <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
-                              {art.type}
-                            </span>
-                          </div>
-
-                          {art.type === 'image' && dataUrl && (
-                            <img
-                              src={dataUrl}
-                              alt={art.title}
-                              onClick={() => setSelectedArtifact(art)}
-                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 bg-zinc-950 cursor-pointer hover:border-violet-500 transition-colors"
-                            />
-                          )}
-
-                          {art.type === 'audio' && dataUrl && (
-                            <div className="py-2">
-                              <audio controls src={dataUrl} className="w-full h-8" />
-                            </div>
-                          )}
-
-                          {art.type === 'video' && dataUrl && (
-                            <video
-                              controls
-                              playsInline
-                              src={dataUrl}
-                              className="w-full max-h-36 rounded-lg bg-black"
-                            />
-                          )}
-
-                          {art.prompt && (
-                            <p className="text-[11px] text-zinc-400 line-clamp-2 italic">
-                              "{art.prompt}"
-                            </p>
-                          )}
-
-                          <div className="flex items-center justify-between pt-1 border-t border-zinc-800/60 text-xs">
-                            <span className="text-[11px] font-mono text-zinc-500">
-                              {art.assetPath || `assets/${art.title}`}
-                            </span>
-                            {dataUrl && (
-                              <a
-                                href={dataUrl}
-                                download={art.title}
-                                className="inline-flex items-center gap-1 text-violet-400 hover:text-violet-300 text-xs"
-                              >
-                                <Download className="w-3 h-3" />
-                                <span>Save</span>
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 5. SINGLE ARTIFACT FULLSCREEN VIEWER MODAL */}
-      {selectedArtifact && (
-        <div
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={() => setSelectedArtifact(null)}
-        >
-          <div
-            className="bg-[#0c0c12] border border-zinc-800 rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="h-12 px-4 border-b border-zinc-800 flex items-center justify-between text-xs text-zinc-300">
-              <span className="font-mono text-white truncate">{selectedArtifact.title}</span>
-              <div className="flex items-center gap-2">
-                {selectedArtifact.base64Data && (
-                  <a
-                    href={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
-                    download={selectedArtifact.title}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs transition-colors"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedArtifact(null)}
-                  className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-zinc-950">
-              {selectedArtifact.type === 'image' && (
-                <img
-                  src={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
-                  alt={selectedArtifact.title}
-                  className="max-h-[60vh] max-w-full object-contain rounded-lg shadow-lg border border-zinc-800"
-                />
-              )}
-              {selectedArtifact.type === 'video' && (
-                <video
-                  controls
-                  autoPlay
-                  playsInline
-                  src={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
-                  className="max-h-[60vh] max-w-full rounded-lg shadow-lg"
-                />
-              )}
-              {selectedArtifact.type === 'audio' && (
-                <div className="w-full max-w-md p-6 bg-zinc-900 rounded-xl border border-zinc-800 text-center space-y-4">
-                  <Music className="w-10 h-10 text-violet-400 mx-auto" />
-                  <audio
-                    controls
-                    autoPlay
-                    src={`data:${selectedArtifact.mimeType};base64,${selectedArtifact.base64Data}`}
-                    className="w-full"
-                  />
-                </div>
-              )}
-            </div>
-
-            {selectedArtifact.prompt && (
-              <div className="p-3 border-t border-zinc-800 text-xs text-zinc-400 bg-zinc-900/40">
-                <span className="text-zinc-500 font-mono">Prompt:</span> {selectedArtifact.prompt}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
+[showing lines 1-1893; pass offset to read more]

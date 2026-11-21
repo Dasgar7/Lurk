@@ -15,7 +15,6 @@ import {
   BuildStepStatus,
 } from './types/lurk';
 import { normalizeAssetPath } from './utils/previewCompiler';
-import { createMessageConversation, appendUserMessage } from './utils/messageOnly';
 import type { AgentChatReply } from './utils/agentChatClient';
 import {
   matchBlueprintForPrompt,
@@ -1824,20 +1823,6 @@ export default function App() {
     [executeAgentBuildSequence, mutateProject, selectedModelId, settings.engineMode]
   );
 
-  // Message-only mode: keep the user's words, but do not start an agent.
-  const startMessageConversation = (text: string) => {
-    if (!text.trim()) return;
-    const conversation = createMessageConversation(text);
-    setProjects((prev) => [conversation, ...prev]);
-    setCurrentProjectId(conversation.id);
-    setActiveTab('workspace');
-  };
-
-  const saveWorkspaceMessage = (text: string) => {
-    if (!currentProject || !text.trim()) return;
-    mutateProject(currentProject.id, (project) => appendUserMessage(project, text));
-  };
-
   // Start a lightweight chat from the homepage without creating a build.
   const handleHomeChat = async (message: string) => {
     const trimmed = message.trim();
@@ -1916,7 +1901,7 @@ export default function App() {
               ];
               return {
                 ...msg,
-                content: phase === 'writing' ? 'Writing…' : msg.content,
+                content: msg.content,
                 buildSteps: [
                   ...(msg.buildSteps || []).filter((s) => !s.id.startsWith('chat-')),
                   ...steps,
@@ -2024,10 +2009,7 @@ export default function App() {
                   ...msg,
                   content: reply,
                   sources: data.sources || [],
-                  buildSteps: [
-                    ...(msg.buildSteps || []).map((step) => ({ ...step, status: 'done' as const, liveLabel: undefined })),
-                    { id: 'chat-reply', label: 'Replying', status: 'done' as const },
-                  ],
+                  buildSteps: (msg.buildSteps || []).filter((step) => !step.id.startsWith('chat-')),
                 }
               : msg),
           }
@@ -2899,6 +2881,10 @@ export default function App() {
             modelId: selectedModelId,
             projectName: currentProject.name,
             projectSummary: currentProject.summary,
+            history: currentProject.messages
+              .filter((m) => m.content && m.content !== 'Thinking…' && m.content !== 'Writing…' && !m.queued)
+              .slice(-20)
+              .map(({ role, content }) => ({ role, content })),
             files: currentProject.files.map((f) =>
               isBinaryAssetFile(f) ? { ...f, content: '' } : f
             ),
@@ -3724,8 +3710,8 @@ export default function App() {
 
         {activeTab === 'home' && (
           <HomeView
-            onStartBuild={startMessageConversation}
-            onChatMessage={startMessageConversation}
+            onStartBuild={handleStartBuild}
+            onChatMessage={handleHomeChat}
             recentProjects={projects}
             isAgentBusy={isAgentBusy}
             currentActivityText={latestActivityText}
@@ -3847,7 +3833,7 @@ export default function App() {
                 updatedAt: Date.now(),
               }));
             }}
-            onIterateProject={saveWorkspaceMessage}
+            onIterateProject={handleIterateProject}
             onRetryBuild={handleRetryBuild}
             onRetryAutoFix={() => {
               if (!currentProject) return;
@@ -3926,7 +3912,7 @@ export default function App() {
         {activeTab === 'templates' && (
           <TemplatesView
             onSelectTemplate={(tpl) => {
-              startMessageConversation(tpl.prompt);
+              handleStartBuild(tpl.prompt);
             }}
           />
         )}

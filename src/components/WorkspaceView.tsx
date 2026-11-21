@@ -1228,6 +1228,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 // AI Message: Clean typography without heavy cards
                 return (
                   <div key={msg.id} className="space-y-3 pt-1">
+                    <ThinkingTrace
+                      text={msg.reasoning}
+                      running={!!msg.buildSteps?.some((step) => step.status === 'running')}
+                      startedAt={msg.startedAt ?? msg.timestamp}
+                    />
+
                     {msg.content === 'Thinking…' ? null : msg.content && (
                       <MarkdownRenderer content={msg.content} />
                     )}
@@ -1262,12 +1268,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         )}
                       </div>
                     )}
-
-                    <ThinkingTrace
-                      text={msg.reasoning}
-                      running={!!msg.buildSteps?.some((step) => step.status === 'running')}
-                      startedAt={msg.startedAt ?? msg.timestamp}
-                    />
 
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (

@@ -9783,13 +9783,14 @@ Output ONLY a single block:
   // 4. POST /api/agent/chat (Chat Intent Detection + Question Answering w/ Search Grounding)
   // ============================================================================
   app.post("/api/agent/chat", agentLimiter, async (req: Request, res: Response) => {
-    const { message, modelId, projectName, projectSummary, files } =
+    const { message, modelId, projectName, projectSummary, files, history } =
       req.body as {
         message?: string;
         modelId?: string;
         projectName?: string;
         projectSummary?: string;
         files?: StoredProjectFile[];
+        history?: Array<{ role: string; content: string }>;
       };
 
     const user = getUser(req);
@@ -10000,6 +10001,10 @@ Output ONLY a single block:
           "Keep simple answers concise; explain more when the question needs it.",
           "Do not claim that you searched, edited, generated, tested, or completed anything unless that action actually happened.",
         ].join("\n");
+        const priorMessages = Array.isArray(history)
+          ? history.filter((item) => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string")
+              .slice(-20).map((item) => ({ role: item.role, content: item.content.slice(0, 4000) }))
+          : [];
         let chatProjectContext = hasFiles
           ? "\n\nProject files (use only when relevant):\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\n" + f.content.slice(0, 5000)).join("\n\n")
           : "";
@@ -10093,7 +10098,7 @@ Output ONLY a single block:
             chatReasoningSink.setStep("chat");
             const chatResult = await callKimiK3(
               chatSystemPrompt,
-              trimmed + chatProjectContext,
+              (priorMessages.length ? `Previous conversation (context only):\n${JSON.stringify(priorMessages)}\n\nCurrent user message:\n` : "") + trimmed + chatProjectContext,
               (phase, charsOrSec) =>
                 writeChatEvent({
                   type: "progress",

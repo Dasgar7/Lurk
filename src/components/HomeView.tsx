@@ -133,8 +133,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isAgentBusy) return;
-    const trimmed = prompt.trim() || 'Build me a playable Minecraft-style survival game.';
-    if (!prompt.trim()) setPrompt(trimmed);
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
     submitBuild(trimmed);
   };
 

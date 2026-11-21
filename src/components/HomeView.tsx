@@ -140,8 +140,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handlePlan = () => {
     if (isAgentBusy) return;
-    const idea = prompt.trim() || 'Build me a playable Minecraft-style survival game.';
-    if (!prompt.trim()) setPrompt(idea);
+    const idea = prompt.trim();
+    if (!idea) return;
     setPlanText(buildPlanDraft(idea));
     setPlanOpen(true);
   };

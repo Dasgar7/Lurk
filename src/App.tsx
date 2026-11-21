@@ -26,7 +26,6 @@ import {
 import { HomeView } from './components/HomeView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { ProjectsView } from './components/ProjectsView';
-import { TemplatesView } from './components/TemplatesView';
 import { SettingsView } from './components/SettingsView';
 import { AuthModal } from './components/AuthModal';
 import { LegalPage } from './components/LegalPage';
@@ -40,7 +39,7 @@ import {
 const STORAGE_KEY_PROJECTS = 'lurk_projects_v1';
 const STORAGE_KEY_SETTINGS = 'lurk_settings_v1';
 const STORAGE_KEY_ACTIVE_JOB = 'lurk_active_job';
-type NavTab = 'home' | 'workspace' | 'projects' | 'templates' | 'settings';
+type NavTab = 'home' | 'workspace' | 'projects' | 'settings';
 
 const SETTINGS_VERSION = 2;
 
@@ -3905,14 +3904,6 @@ export default function App() {
                 }
                 return next;
               });
-            }}
-          />
-        )}
-
-        {activeTab === 'templates' && (
-          <TemplatesView
-            onSelectTemplate={(tpl) => {
-              handleStartBuild(tpl.prompt);
             }}
           />
         )}

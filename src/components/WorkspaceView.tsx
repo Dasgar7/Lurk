@@ -284,8 +284,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         .toLowerCase() === 'index.html'
   );
 
-  const [showTaskIntro, setShowTaskIntro] = useState<boolean>(false);
-  const taskIntroProjectRef = useRef<string | null>(null);
 
   const [activePanel, setActivePanel] = useState<WorkspacePanelTab>('chat');
   const [activeSubTab, setActiveSubTab] = useState<WorkspaceSubTab>('preview');
@@ -402,14 +400,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const plusMenuRef = useRef<HTMLDivElement>(null);
 
   const prevProjectIdRef = useRef<string>(project.id);
-
-  useEffect(() => {
-    if (!isAgentBusy || taskIntroProjectRef.current === project.id) return;
-    taskIntroProjectRef.current = project.id;
-    setShowTaskIntro(true);
-    const timer = window.setTimeout(() => setShowTaskIntro(false), 1000);
-    return () => window.clearTimeout(timer);
-  }, [isAgentBusy, project.id]);
 
   useEffect(() => {
     setRenameProjectValue(project.name);
@@ -2216,18 +2206,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <span className="text-zinc-500 font-mono">Prompt:</span> {selectedArtifact.prompt}
               </div>
             )}
-          </div>
-        </div>
-      )}
-      {showTaskIntro && (
-        <div className="fixed inset-0 z-[90] flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#0f0f11]" role="status" aria-live="polite" aria-label="Starting your task">
-          <div className="flex flex-col items-center gap-7">
-            <div className="relative h-16 w-16" aria-hidden="true">
-              <img src="/lurk-icon.svg?v=3" alt="" className="h-full w-full object-contain drop-shadow-[0_0_22px_rgba(168,85,247,0.35)]" style={{ animation: 'lurk-loader-spin 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite' }} />
-            </div>
-            <span className="lurk-loader-text text-[14px] font-medium uppercase tracking-[0.08em] text-zinc-400" style={{ animation: 'lurk-loader-fade 1.8s ease-in-out infinite' }}>
-              Starting your task
-            </span>
           </div>
         </div>
       )}

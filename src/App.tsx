@@ -15,6 +15,7 @@ import {
   BuildStepStatus,
 } from './types/lurk';
 import { normalizeAssetPath } from './utils/previewCompiler';
+import { createMessageConversation, appendUserMessage } from './utils/messageOnly';
 import type { AgentChatReply } from './utils/agentChatClient';
 import {
   matchBlueprintForPrompt,
@@ -1822,6 +1823,20 @@ export default function App() {
     },
     [executeAgentBuildSequence, mutateProject, selectedModelId, settings.engineMode]
   );
+
+  // Message-only mode: keep the user's words, but do not start an agent.
+  const startMessageConversation = (text: string) => {
+    if (!text.trim()) return;
+    const conversation = createMessageConversation(text);
+    setProjects((prev) => [conversation, ...prev]);
+    setCurrentProjectId(conversation.id);
+    setActiveTab('workspace');
+  };
+
+  const saveWorkspaceMessage = (text: string) => {
+    if (!currentProject || !text.trim()) return;
+    mutateProject(currentProject.id, (project) => appendUserMessage(project, text));
+  };
 
   // Start a lightweight chat from the homepage without creating a build.
   const handleHomeChat = async (message: string) => {
@@ -3709,8 +3724,8 @@ export default function App() {
 
         {activeTab === 'home' && (
           <HomeView
-            onStartBuild={handleStartBuild}
-            onChatMessage={handleHomeChat}
+            onStartBuild={startMessageConversation}
+            onChatMessage={startMessageConversation}
             recentProjects={projects}
             isAgentBusy={isAgentBusy}
             currentActivityText={latestActivityText}
@@ -3832,7 +3847,7 @@ export default function App() {
                 updatedAt: Date.now(),
               }));
             }}
-            onIterateProject={handleIterateProject}
+            onIterateProject={saveWorkspaceMessage}
             onRetryBuild={handleRetryBuild}
             onRetryAutoFix={() => {
               if (!currentProject) return;
@@ -3911,7 +3926,7 @@ export default function App() {
         {activeTab === 'templates' && (
           <TemplatesView
             onSelectTemplate={(tpl) => {
-              handleStartBuild(tpl.prompt);
+              startMessageConversation(tpl.prompt);
             }}
           />
         )}

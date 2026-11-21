@@ -136,7 +136,7 @@ const providerConfig: AIProviderConfig = {
       ? Number(process.env.KIMI_TEMPERATURE)
       : 1,
   reasoningEffort: resolveReasoningEffort(process.env.KIMI_REASONING_EFFORT),
-  geminiModel: "gemini-4-hydrogen",
+  geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
   geminiImageModel:
     process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-lite-image",
   geminiTtsModel: process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts",
@@ -669,6 +669,31 @@ interface JobModelStore {
 
 const als = new AsyncLocalStorage<JobModelStore>();
 
+/**
+ * Rough capability score from the model id. Bigger, newer free models are
+ * preferred so auto routing reaches for the most intelligent model first
+ * instead of whichever entry happens to be discovered first.
+ */
+function modelCapabilityScore(id: string): number {
+  const n = id.toLowerCase();
+  let score = 0;
+  const rules: Array<[RegExp, number]> = [
+    [/550b|405b|235b|120b|gpt-6|deepseek-v4|deepseek-r2|kimi-k2|qwen3-235b/, 60],
+    [/70b|72b|32b|27b|glm-5|nemotron|mistral-large|llama-3\.3-70b|gemini-4/, 40],
+    [/reasoning|thinking|ultra|pro\b/, 12],
+    [/mini|flash|small|nano|lite|8b|7b|4b|3b|1b/, -25],
+  ];
+  for (const [re, weight] of rules) {
+    if (re.test(n)) score += weight;
+  }
+  return score;
+}
+
+/** Latency preference between providers when capability is comparable. */
+function providerLatencyRank(via: string): number {
+  return via === "gemini" ? 0 : via === "groq" ? 1 : via === "nvidia" ? 2 : 3;
+}
+
 function pickAutoRoute(
   task: "plan" | "write" | "check" | "repair" | "chat",
   excluded: Set<string> = new Set()
@@ -678,7 +703,7 @@ function pickAutoRoute(
       ? [
           "co:deepseek-v4-1-flash-1017",
           "nv:deepseek-ai/deepseek-v4.1-flash",
-          "gemini-4-hydrogen",
+          "gemini-2.5-flash",
           "co:gpt-6-luna",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
@@ -688,7 +713,7 @@ function pickAutoRoute(
         ]
       : task === "write"
       ? [
-          "gemini-4-hydrogen",
+          "gemini-2.5-flash",
           "co:deepseek-v4-1-flash-1017",
           "co:gpt-6-luna",
           "glm-5.3-flash",
@@ -703,18 +728,17 @@ function pickAutoRoute(
           "groq:qwen/qwen3.8-27b",
           "groq:openai/gpt-oss-120b",
           "co:deepseek-v4-1-flash-1017",
-          "gemini-4-hydrogen",
+          "gemini-2.5-flash",
           "or:cohere/north-mini-code:free",
           "or:recursive/flint-v1.0:free",
         ]
       : [
-          "gemini-4-hydrogen",
-          "co:deepseek-v4-1-flash-1017",
-          "co:gpt-6-luna",
-          "glm-5.3-flash",
-          "groq:qwen/qwen3.8-27b",
-          "groq:openai/gpt-oss-120b",
-          "or:baidu/ernie-5.5-flash-preview:free",
+          // Known free-tier routes; discovery contributes additional models below.
+          "groq-gpt-oss-120b",
+          "gemini-2.5-flash",
+          "gpt-oss-20b",
+          "openrouter-deepseek",
+          "groq-llama-3.3-70b",
         ];
 
   // Discovery only contributes providers whose API credentials are configured.
@@ -723,9 +747,12 @@ function pickAutoRoute(
   const discovered = Array.from(discoveryCache.values())
     .filter((model) => !excluded.has(model.id) && !isRouteDown(model.id))
     .sort((a, b) => {
-      const priority = (via: string) =>
-        via === "nvidia" ? 0 : via === "coarena" ? 1 : via === "openrouter" ? 2 : 3;
-      if (a.via !== b.via) return priority(a.via) - priority(b.via);
+      const capabilityDiff =
+        modelCapabilityScore(b.id) - modelCapabilityScore(a.id);
+      if (capabilityDiff !== 0) return capabilityDiff;
+      if (a.via !== b.via) {
+        return providerLatencyRank(a.via) - providerLatencyRank(b.via);
+      }
       return (b.contextLength ?? 0) - (a.contextLength ?? 0);
     })
     .map((model) => model.id);
@@ -741,7 +768,9 @@ function pickAutoRoute(
       Object.prototype.hasOwnProperty.call(MODEL_ROUTES, id) ||
       discoveryCache.has(id);
     if (!isKnownRoute) return false;
-    return hasValidKeyForRoute(getRouteById(id));
+    const route = getRouteById(id);
+    if (route.via === "openrouter" && !route.model.endsWith(":free")) return false;
+    return hasValidKeyForRoute(route);
   });
 
   // Deterministic task-aware selection: unavailable models are skipped by the
@@ -979,7 +1008,7 @@ function activeRoute(): ActiveModelRoute {
     return chosen;
   }
   if (store.routeId && isRouteDown(store.routeId) && hasValidGeminiKey()) {
-    const fallback = getRouteById("gemini-4-hydrogen");
+    const fallback = getRouteById("gemini-2.5-flash");
     store.routeId = fallback.id;
     return fallback;
   }
@@ -1852,7 +1881,7 @@ async function streamSingleKimiCall(
 
     const headersWaitMs =
       callLabel === "chat"
-        ? 12000
+        ? Math.min(providerConfig.firstByteTimeoutMs, 6000)
         : Math.min(providerConfig.firstByteTimeoutMs, attempt === 0 ? 75000 : 90000);
     armAttemptTimer(headersWaitMs, "waiting for response headers");
 
@@ -1909,7 +1938,9 @@ async function streamSingleKimiCall(
       msToHeaders = Date.now() - callStart;
       onActivity?.();
       armAttemptTimer(
-        callLabel === "chat" ? 20000 : Math.min(providerConfig.firstByteTimeoutMs, 90000),
+        callLabel === "chat"
+          ? 8000
+          : Math.min(providerConfig.firstByteTimeoutMs, 90000),
         "waiting for first stream chunk"
       );
     } catch (netErr: unknown) {
@@ -2361,7 +2392,8 @@ async function executeKimiCallSingleRoute(
         route.model,
         (phase, charsOrSec) =>
           onProgress?.(phase as KimiProgressPhase, charsOrSec),
-        onReasoning
+        onReasoning,
+        callLabel === "chat" ? 12000 : undefined
       );
       return {
         text: fullText,
@@ -2573,7 +2605,7 @@ async function callKimiK3(
   if (!isAuto) {
     const route = activeRoute();
     if (isRouteDown(route.id) && hasValidGeminiKey() && route.via !== "gemini") {
-      const geminiRoute = getRouteById("gemini-4-hydrogen");
+      const geminiRoute = getRouteById("gemini-2.5-flash");
       if (store) {
         store.routeId = geminiRoute.id;
       }
@@ -2613,7 +2645,7 @@ async function callKimiK3(
         console.log(
           `[Model Fallback] Selected route "${route.id}" (${route.label}) unavailable; falling back to Gemini...`
         );
-        const geminiRoute = getRouteById("gemini-4-hydrogen");
+        const geminiRoute = getRouteById("gemini-2.5-flash");
         if (store) {
           store.routeId = geminiRoute.id;
         }
@@ -2641,7 +2673,8 @@ async function callKimiK3(
   const attemptedLabels: string[] = [];
   const attemptErrors: string[] = [];
 
-  for (let autoAttempt = 0; autoAttempt <= 3; autoAttempt++) {
+  const maxAutoAttempts = task === "chat" ? 7 : 3;
+  for (let autoAttempt = 0; autoAttempt <= maxAutoAttempts; autoAttempt++) {
     let currentRoute: ActiveModelRoute | null = null;
     if (
       task === "write" &&
@@ -2672,6 +2705,9 @@ async function callKimiK3(
         callLabel,
         onReasoning
       );
+      if (!res.text.trim()) {
+        throw new AgentStageError("empty_response", 502, `${currentRoute.label} returned an empty response`);
+      }
       markRouteSuccess(currentRoute.id);
       if (task === "write") {
         store!.pinnedWriteRoute = currentRoute.id;
@@ -2693,7 +2729,7 @@ async function callKimiK3(
         );
 
         const nextRoute = pickAutoRoute(task, excluded);
-        if (nextRoute && autoAttempt < 3) {
+        if (nextRoute && autoAttempt < maxAutoAttempts) {
           const statusLine = `${currentRoute.label} is unavailable, trying ${nextRoute.label}…`;
           console.log(`[AutoRouter] ${statusLine}`);
           store?.onStatus?.(statusLine);
@@ -2708,9 +2744,9 @@ async function callKimiK3(
   throw new AgentStageError(
     "auto_router_exhausted",
     503,
-    `Auto router tried ${attemptedLabels.join(
-      ", "
-    )} but all failed: ${attemptErrors.join("; ")}`
+    attemptedLabels.length
+      ? `Auto router tried ${attemptedLabels.join(", ")} but all failed: ${attemptErrors.join("; ")}`
+      : "No available AI provider. Configure a valid OpenRouter, Groq, Google AI Studio, or NVIDIA API key, or retry when the providers recover."
   );
 }
 
@@ -4057,7 +4093,8 @@ async function callGeminiWithBlocks(
   userPrompt: string,
   overrideModel?: string,
   onProgress?: (phase: "waiting" | "thinking" | "writing", charsOrSec: number) => void,
-  onReasoning?: (textChunk: string) => void
+  onReasoning?: (textChunk: string) => void,
+  chatTimeoutMs?: number
 ): Promise<string> {
   const ai = getGeminiClient();
   const route = activeRoute();
@@ -4081,6 +4118,7 @@ async function callGeminiWithBlocks(
           config: {
             systemInstruction,
             temperature: providerConfig.temperature,
+            ...(chatTimeoutMs ? { abortSignal: AbortSignal.timeout(chatTimeoutMs) } : {}),
             // Surface the model's own thinking so the UI can stream a
             // DeepSeek/ChatGPT-style reasoning trace.
             ...(onReasoning ? { thinkingConfig: { includeThoughts: true } } : {}),
@@ -4089,7 +4127,7 @@ async function callGeminiWithBlocks(
         const iterator = responseStream[Symbol.asyncIterator]();
         const timeoutMs = Math.max(
           10000,
-          Number(process.env.GEMINI_STREAM_TIMEOUT_MS) || 90000
+          chatTimeoutMs || Number(process.env.GEMINI_STREAM_TIMEOUT_MS) || 90000
         );
         const deadline = Date.now() + timeoutMs;
         let fullText = "";
@@ -4145,7 +4183,7 @@ async function callGeminiWithBlocks(
         } catch (streamErr) {
           // Stop consuming a stalled stream so the caller can receive the timeout/error.
           try {
-            await iterator.return?.(undefined as never);
+            void iterator.return?.(undefined as never).catch(() => {});
           } catch {}
           throw streamErr;
         }
@@ -5284,7 +5322,7 @@ async function startServer() {
   // ============================================================================
   interface AgentJob {
     id: string;
-    kind: "generate" | "iterate";
+    kind: "generate" | "iterate" | "chat";
     userId?: string;
     events: Record<string, unknown>[];
     done: boolean;
@@ -5323,7 +5361,10 @@ async function startServer() {
     return { totalActive, userActive };
   }
 
-  function createAgentJob(kind: "generate" | "iterate", userId?: string): AgentJob {
+  function createAgentJob(
+    kind: "generate" | "iterate" | "chat",
+    userId?: string
+  ): AgentJob {
     cleanupAgentJobs();
     const now = Date.now();
     const job: AgentJob = {
@@ -5376,29 +5417,7 @@ async function startServer() {
 
   function pushJobEvent(job: AgentJob, event: Record<string, unknown>) {
     const now = Date.now();
-    if (event.type === "reasoning") {
-      // Rolling snapshot: replace the previous reasoning event of this step.
-      for (let i = job.events.length - 1; i >= 0 && i >= job.events.length - 60; i--) {
-        const prev = job.events[i];
-        if (prev.type === "reasoning" && prev.stepId === event.stepId) {
-          job.events[i] = event;
-          job.updatedAt = now;
-          return;
-        }
-      }
-    }
-    if (event.type === "progress" && job.events.length > 0) {
-      const last = job.events[job.events.length - 1];
-      if (
-        last.type === "progress" &&
-        last.phase === event.phase &&
-        last.stepId === event.stepId
-      ) {
-        job.events[job.events.length - 1] = event;
-        job.updatedAt = now;
-        return;
-      }
-    }
+    // Append snapshots: replacing an event behind a polling cursor loses updates.
     job.events.push(event);
     job.updatedAt = now;
   }
@@ -9984,98 +10003,144 @@ Output ONLY a single block:
         let chatProjectContext = hasFiles
           ? "\n\nProject files (use only when relevant):\n" + files!.filter((f: any) => f && typeof f.path === "string" && typeof f.content === "string").map((f: any) => "--- " + f.path + " ---\n" + f.content.slice(0, 5000)).join("\n\n")
           : "";
-        // Stream real provider progress to the chat UI while the answer is generated.
-        res.status(200);
-        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-        res.setHeader("Cache-Control", "no-cache, no-transform");
-        res.setHeader("Connection", "keep-alive");
-        res.setHeader("X-Accel-Buffering", "no");
-        res.flushHeaders?.();
+        // Long model calls run as a background job so a dropped connection
+        // (mobile Safari "Load failed", proxy timeouts, tab switches) never
+        // loses the answer: the client polls /api/agent/jobs/:id and resumes.
+        const chatJob = createAgentJob("chat", user.id);
+        res.json({ jobId: chatJob.id });
 
-        const sendChatEvent = (event: Record<string, unknown>) => {
-          if (res.writableEnded || res.destroyed) return;
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        const writeChatEvent = (payload: Record<string, unknown>) => {
+          pushJobEvent(chatJob, payload);
         };
-
-        // Factual / time-sensitive questions get a real web search step so the
-        // user can watch what Lurk looked up before it answers.
-        const chatNeedsSearch =
-          /\b(latest|newest|current|today|tonight|news|weather|forecast|price|stock|score|who is|release date|released|version|changelog|docs|documentation|api reference|search|look up|find out|compare|2025|2026)\b/i.test(
-            lower
-          );
+        const chatReasoningSink = makeReasoningSink(writeChatEvent);
         const chatSources: Array<{ uri: string; title: string }> = [];
-        if (chatNeedsSearch) {
-          const searchQuery = trimmed
-            .replace(/^(please\s+)?(can you\s+)?(search(\s+the\s+web)?(\s+for)?|look up|find out(\s+about)?)\s*/i, "")
-            .trim() || trimmed;
-          sendChatEvent({
-            type: "step",
-            stepId: "web_search",
-            status: "running",
-            toolType: "web_search",
-            message: `Searching the web: ${searchQuery}`,
-          });
-          const searchStartedAt = Date.now();
-          try {
-            const found = await executeWebSearchTool(searchQuery);
-            chatSources.push(...found.sources);
-            chatProjectContext += `\n\nWeb research for "${searchQuery}":\n${found.summary}`;
-            sendChatEvent({
-              type: "step",
-              stepId: "web_search",
-              status: "done",
-              message: `Found ${found.sources.length} source${found.sources.length === 1 ? "" : "s"} for "${searchQuery}"`,
-              sources: found.sources.slice(0, 6),
-              summary: found.summary.slice(0, 600),
-              elapsedSec: Math.round((Date.now() - searchStartedAt) / 100) / 10,
-            });
-          } catch (searchErr: unknown) {
-            const searchMsg =
-              searchErr instanceof Error ? searchErr.message : "Web search failed";
-            sendChatEvent({
-              type: "step",
-              stepId: "web_search",
-              status: "error",
-              message: searchMsg,
-            });
-          }
-        }
 
-        let chatReasoning = "";
-        let lastReasoningFlush = 0;
-        const onChatReasoning = (chunk: string) => {
-          chatReasoning = (chatReasoning + chunk).slice(-16000);
-          const now = Date.now();
-          if (now - lastReasoningFlush < 220) return;
-          lastReasoningFlush = now;
-          sendChatEvent({ type: "reasoning", text: chatReasoning });
-        };
-        const chatResult = await callKimiK3(
-          chatSystemPrompt,
-          trimmed + chatProjectContext,
-          (phase, charsOrSec) => sendChatEvent({ type: "progress", phase, charsOrSec }),
-          384,
-          false,
-          "chat",
-          onChatReasoning
-        );
-        if (chatReasoning) {
-          sendChatEvent({ type: "reasoning", text: chatReasoning });
-        }
-        const safeReply = typeof chatResult?.text === "string" ? chatResult.text.trim() : "";
-        if (!safeReply) {
-          throw new AgentStageError("empty_response", 502, "The selected free model returned no reply. Auto routing will try another available model.");
-        }
-        sendChatEvent({
-          type: "result",
-          data: {
-            intent: "question",
-            reply: safeReply,
-            modelUsed: resolveHonestModelUsed(),
-            sources: chatSources,
-          },
-        });
-        res.end();
+        void (async () => {
+          try {
+            writeChatEvent({
+              type: "progress",
+              stepId: "chat",
+              phase: "waiting",
+              chars: 0,
+              message: "Waiting for the model…",
+            });
+
+            // Factual / time-sensitive questions get a real web search step.
+            const chatNeedsSearch =
+              /\b(latest|newest|current|today|tonight|news|weather|forecast|price|stock|score|who is|release date|released|version|changelog|docs|documentation|api reference|search|look up|find out|compare|2025|2026)\b/i.test(
+                lower
+              );
+            if (chatNeedsSearch) {
+              const searchQuery =
+                trimmed
+                  .replace(
+                    /^(please\s+)?(can you\s+)?(search(\s+the\s+web)?(\s+for)?|look up|find out(\s+about)?)\s*/i,
+                    ""
+                  )
+                  .trim() || trimmed;
+              const searchStartedAt = Date.now();
+              writeChatEvent({
+                type: "tool",
+                stepId: "web_search",
+                tool: { type: "web_search", query: searchQuery },
+                status: "running",
+                detail: { message: `Searching the web: ${searchQuery}` },
+              });
+              try {
+                const found = await executeWebSearchTool(searchQuery);
+                chatSources.push(...found.sources);
+                chatProjectContext += `\n\nWeb research for "${searchQuery}":\n${found.summary}`;
+                writeChatEvent({
+                  type: "tool",
+                  stepId: "web_search",
+                  tool: { type: "web_search", query: searchQuery },
+                  status: "done",
+                  detail: {
+                    message: `Found ${found.sources.length} source${
+                      found.sources.length === 1 ? "" : "s"
+                    } for "${searchQuery}"`,
+                    sources: found.sources.slice(0, 6),
+                    summary: found.summary.slice(0, 600),
+                    elapsedSec:
+                      Math.round((Date.now() - searchStartedAt) / 100) / 10,
+                  },
+                });
+              } catch (searchErr: unknown) {
+                writeChatEvent({
+                  type: "tool",
+                  stepId: "web_search",
+                  tool: { type: "web_search", query: searchQuery },
+                  status: "error",
+                  detail: {
+                    message: `Web search failed: ${
+                      searchErr instanceof Error ? searchErr.message : "unknown"
+                    }`,
+                    error:
+                      searchErr instanceof Error
+                        ? searchErr.message
+                        : "Web search failed",
+                  },
+                });
+              }
+            }
+
+            const chatStore = als.getStore();
+            if (chatStore) {
+              chatStore.onStatus = (line: string) =>
+                writeChatEvent({ type: "status", stepId: "chat", message: line });
+            }
+
+            chatReasoningSink.setStep("chat");
+            const chatResult = await callKimiK3(
+              chatSystemPrompt,
+              trimmed + chatProjectContext,
+              (phase, charsOrSec) =>
+                writeChatEvent({
+                  type: "progress",
+                  stepId: "chat",
+                  phase,
+                  chars: charsOrSec,
+                }),
+              384,
+              false,
+              "chat",
+              (chunk) => chatReasoningSink.push(chunk)
+            );
+            chatReasoningSink.flush();
+
+            const safeReply =
+              typeof chatResult?.text === "string" ? chatResult.text.trim() : "";
+            if (!safeReply) {
+              throw new AgentStageError(
+                "empty_response",
+                502,
+                "The selected free model returned no reply. Auto routing tried every available model."
+              );
+            }
+            writeChatEvent({
+              type: "result",
+              data: {
+                intent: "question",
+                reply: safeReply,
+                modelUsed: resolveHonestModelUsed(),
+                sources: chatSources,
+              },
+            });
+          } catch (err: unknown) {
+            const msg =
+              err instanceof Error ? err.message : "Failed to process chat message";
+            console.log(`[Chat] job ${chatJob.id} failed: ${msg}`);
+            writeChatEvent({
+              type: "error",
+              message: msg,
+              stage:
+                err instanceof AgentStageError ? err.stage || "chat" : "chat",
+            });
+          } finally {
+            chatJob.done = true;
+            chatJob.updatedAt = Date.now();
+          }
+        })();
         return;
       } catch (err: unknown) {
         const msg =

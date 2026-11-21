@@ -15,11 +15,9 @@ import {
   BuildStepStatus,
 } from './types/lurk';
 import { normalizeAssetPath } from './utils/previewCompiler';
-import { requestAgentChat } from './utils/agentChatClient';
+import type { AgentChatReply } from './utils/agentChatClient';
 import {
-  ALL_BLUEPRINTS,
   matchBlueprintForPrompt,
-  applySurgicalIteration,
 } from './data/projectBlueprints';
 import {
   executeAgentAction,
@@ -249,7 +247,7 @@ interface AgentJobCallbacks {
 
 interface RunAgentJobOptions {
   projectId?: string;
-  kind?: 'generate' | 'iterate';
+  kind?: 'generate' | 'iterate' | 'chat';
   resumeJobId?: string;
   assistantMsgId?: string;
 }
@@ -517,7 +515,7 @@ async function runAgentJob<T>(
 
     for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
       if (attempt > 0) {
-        callbacks?.onStatus?.('Reconnecting to Lurk server…');
+        callbacks?.onStatus?.('Connecting to Lurk server (it may be waking up)…');
         await new Promise((r) => window.setTimeout(r, retryDelays[attempt - 1]));
       }
       try {
@@ -525,6 +523,7 @@ async function runAgentJob<T>(
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(25000),
         });
         if (!startRes.ok) {
           const errJson = await startRes.json().catch(() => null);
@@ -536,14 +535,18 @@ async function runAgentJob<T>(
           throw { isHttpError: true, message: String(errText) };
         }
         const startData = await startRes.json();
-        if (!startData || typeof startData.jobId !== 'string') {
-          throw {
-            isHttpError: true,
-            message: 'Server did not return a valid jobId',
-          };
+        if (startData && typeof startData.jobId === 'string') {
+          jobId = startData.jobId;
+          break;
         }
-        jobId = startData.jobId;
-        break;
+        // Some agent endpoints answer immediately (command fast paths).
+        if (startData && (startData.intent || startData.reply)) {
+          return startData as T;
+        }
+        throw {
+          isHttpError: true,
+          message: 'Server did not return a valid jobId',
+        };
       } catch (err: any) {
         if (err && err.isHttpError) {
           throw new Error(err.message);
@@ -660,7 +663,7 @@ async function runAgentJob<T>(
 
       if (isNotFound) {
         throw new Error(
-          'Build session expired (server restarted). Please send the prompt again.'
+          'The task was lost or expired, possibly because the server restarted. Please send the prompt again.'
         );
       }
 
@@ -782,313 +785,10 @@ async function runAgentJob<T>(
     document.removeEventListener('visibilitychange', handleWake);
     window.removeEventListener('online', handleWake);
     window.removeEventListener('focus', handleWake);
-    try {
-      localStorage.removeItem(STORAGE_KEY_ACTIVE_JOB);
-    } catch {}
+    if (opts?.projectId) {
+      try { localStorage.removeItem(STORAGE_KEY_ACTIVE_JOB); } catch {}
+    }
   }
-}
-
-function createCompletedProjectFromBlueprint(bp: TemplateBlueprint): Project {
-  const now = Date.now();
-  return {
-    id: 'proj-' + bp.id + '-' + Math.random().toString(36).slice(2, 7),
-    name: bp.name,
-    prompt: bp.prompt,
-    type: bp.type,
-    summary: bp.summary,
-    createdAt: now - 3600000,
-    updatedAt: now - 600000,
-    todos: bp.todos.map((label, idx) => ({
-      id: `todo-${idx}`,
-      label,
-      status: 'completed',
-    })),
-    files: bp.files.map((f) => ({
-      ...f,
-      updatedAt: now,
-    })),
-    activities: [
-      {
-        id: 'act-1',
-        message: 'Planning project…',
-        type: 'plan',
-        timestamp: now - 50000,
-        status: 'done',
-      },
-      {
-        id: 'act-2',
-        message: '+ Created index.html',
-        type: 'file',
-        targetFile: 'index.html',
-        timestamp: now - 40000,
-        status: 'done',
-      },
-      {
-        id: 'act-3',
-        message: '+ Created styles.css',
-        type: 'file',
-        targetFile: 'styles.css',
-        timestamp: now - 30000,
-        status: 'done',
-      },
-      {
-        id: 'act-4',
-        message: '+ Created app.js',
-        type: 'file',
-        targetFile: 'app.js',
-        timestamp: now - 20000,
-        status: 'done',
-      },
-      {
-        id: 'act-5',
-        message: '✓ Test passed',
-        type: 'test',
-        timestamp: now - 15000,
-        status: 'done',
-      },
-      {
-        id: 'act-6',
-        message: 'Preview updated ✓',
-        type: 'success',
-        timestamp: now - 12000,
-        status: 'done',
-      },
-      {
-        id: 'act-7',
-        message: 'Project ready ✓',
-        type: 'success',
-        timestamp: now - 10000,
-        status: 'done',
-      },
-    ],
-    messages: [
-      {
-        id: 'msg-1',
-        role: 'user',
-        content: bp.prompt,
-        timestamp: now - 55000,
-      },
-      {
-        id: 'msg-2',
-        role: 'assistant',
-        content: `I've planned and built ${bp.name}. You can interact with it directly in the Live Preview on the right, inspect or edit any source file, or ask me to modify features below.`,
-        timestamp: now - 10000,
-        changes: bp.files.map((f) => `+ Created ${f.path}`),
-      },
-    ],
-    suggestions: bp.suggestions,
-    buildPhase: 'completed',
-    activeEditingFile: null,
-    builtBy: 'template',
-  };
-}
-
-function createReactDemoProject(): Project {
-  const now = Date.now();
-  const demoId = `react-counter-${now}`;
-  return {
-    id: demoId,
-    name: 'React Counter Demo',
-    prompt: 'A modern interactive React counter app with Tailwind CSS and Lucide icons',
-    type: 'App',
-    kind: 'react',
-    summary: 'React demo project with interactive counter and console error test button for Sandpack preview engine.',
-    createdAt: now,
-    updatedAt: now,
-    buildPhase: 'completed',
-    builtBy: 'template',
-    builtWithModel: 'React 19',
-    lastChangedPaths: ['src/App.tsx', 'src/main.tsx', 'package.json'],
-    todos: [
-      { id: '1', label: 'Setup React 19 template', status: 'completed' },
-      { id: '2', label: 'Build interactive counter UI', status: 'completed' },
-      { id: '3', label: 'Add console error trigger button', status: 'completed' },
-    ],
-    messages: [
-      {
-        id: `msg-${now}`,
-        role: 'assistant',
-        content: 'Loaded React demo project! This sandbox runs on the client-side Sandpack React-TS bundler. Check out the Preview, Code, Files, and Console tabs.',
-        timestamp: now,
-      },
-    ],
-    activities: [
-      {
-        id: 'act-1',
-        message: 'Loaded React template project',
-        type: 'success',
-        timestamp: now,
-        status: 'done',
-      },
-    ],
-    suggestions: ['Add auto-reset timer', 'Add sound effects', 'Add max limit 100'],
-    files: [
-      {
-        path: 'package.json',
-        language: 'json',
-        updatedAt: now,
-        content: JSON.stringify(
-          {
-            name: 'react-counter-demo',
-            version: '1.0.0',
-            main: '/src/main.tsx',
-            dependencies: {
-              react: '^19.0.0',
-              'react-dom': '^19.0.0',
-              'lucide-react': '^1.16.0',
-            },
-          },
-          null,
-          2
-        ),
-      },
-      {
-        path: 'index.html',
-        language: 'html',
-        updatedAt: now,
-        content: `<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>React Counter Demo</title>
-  </head>
-  <body class="bg-zinc-950 text-white antialiased">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>`,
-      },
-      {
-        path: 'src/main.tsx',
-        language: 'typescript',
-        updatedAt: now,
-        content: `import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
-import './index.css';
-
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);`,
-      },
-      {
-        path: 'src/App.tsx',
-        language: 'typescript',
-        updatedAt: now,
-        content: `import React, { useState } from 'react';
-import { Plus, Minus, RotateCcw, AlertTriangle } from 'lucide-react';
-
-export default function App() {
-  const [count, setCount] = useState(0);
-
-  const triggerConsoleError = () => {
-    console.error('Triggered intentional test error from React demo button at ' + new Date().toLocaleTimeString());
-  };
-
-  const triggerConsoleWarn = () => {
-    console.warn('Test warning: Counter value reached ' + count);
-  };
-
-  const triggerConsoleLog = () => {
-    console.log('Current counter value:', count);
-  };
-
-  return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6 selection:bg-violet-600 selection:text-white">
-      <div className="max-w-md w-full bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-6">
-        <div className="text-center space-y-1">
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-950/80 text-violet-300 border border-violet-800/60 uppercase tracking-wider font-mono">
-            React 19 + Tailwind
-          </span>
-          <h1 className="text-2xl font-bold text-white tracking-tight pt-2">
-            Interactive Counter
-          </h1>
-          <p className="text-xs text-zinc-400">
-            Phase 1A Sandpack Bundler Verification
-          </p>
-        </div>
-
-        <div className="bg-zinc-950/60 border border-zinc-800/80 rounded-xl py-8 flex flex-col items-center justify-center">
-          <span className="text-6xl font-mono font-bold tracking-tight text-white tabular-nums">
-            {count}
-          </span>
-          <span className="text-xs text-zinc-500 font-mono mt-1">Current Value</span>
-        </div>
-
-        <div className="flex items-center justify-center gap-3">
-          <button
-            onClick={() => setCount((c) => c - 1)}
-            className="flex-1 h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-medium text-sm transition-colors cursor-pointer"
-          >
-            <Minus className="w-4 h-4" />
-            <span>Decrement</span>
-          </button>
-          <button
-            onClick={() => setCount(0)}
-            title="Reset counter"
-            className="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-zinc-800/70 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setCount((c) => c + 1)}
-            className="flex-1 h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-medium text-sm transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Increment</span>
-          </button>
-        </div>
-
-        <div className="pt-4 border-t border-zinc-800/80 space-y-2">
-          <div className="text-xs font-semibold text-zinc-400">Console Test Actions</div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={triggerConsoleLog}
-              className="px-3 py-2 rounded-lg bg-zinc-800/60 hover:bg-zinc-800 border border-zinc-700/60 text-xs font-mono text-zinc-300 hover:text-white text-center transition-colors cursor-pointer"
-            >
-              console.log()
-            </button>
-            <button
-              onClick={triggerConsoleWarn}
-              className="px-3 py-2 rounded-lg bg-amber-950/40 hover:bg-amber-950/70 border border-amber-800/50 text-xs font-mono text-amber-300 hover:text-amber-200 text-center transition-colors cursor-pointer"
-            >
-              console.warn()
-            </button>
-          </div>
-          <button
-            onClick={triggerConsoleError}
-            className="w-full px-3 py-2 rounded-lg bg-red-950/40 hover:bg-red-950/70 border border-red-800/50 text-xs font-mono text-red-300 hover:text-red-200 flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
-            <span>Trigger console.error</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-`,
-      },
-      {
-        path: 'src/index.css',
-        language: 'css',
-        updatedAt: now,
-        content: `@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-html, body, #root {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-}
-`,
-      },
-    ],
-  };
 }
 
 export default function App() {
@@ -1100,10 +800,7 @@ export default function App() {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {}
-    return [
-      createCompletedProjectFromBlueprint(ALL_BLUEPRINTS[0]),
-      createCompletedProjectFromBlueprint(ALL_BLUEPRINTS[2]),
-    ];
+    return [];
   });
 
   const [settings, setSettings] = useState<WorkspaceSettings>(() => {
@@ -1115,8 +812,7 @@ export default function App() {
           parsed.settingsVersion === SETTINGS_VERSION &&
           (parsed.engineMode === 'gemini' ||
             parsed.engineMode === 'kimi' ||
-            parsed.engineMode === 'hybrid' ||
-            parsed.engineMode === 'blueprint')
+            parsed.engineMode === 'hybrid')
             ? parsed.engineMode
             : 'gemini';
         return {
@@ -1450,7 +1146,7 @@ export default function App() {
               ...p.activities.map((a) => ({ ...a, status: 'done' as const })),
               {
                 id: 'act-pass-' + Date.now(),
-                message: '✓ Test passed',
+                message: 'Repair received; check the preview',
                 type: 'test',
                 timestamp: Date.now() - 100,
                 status: 'done',
@@ -2123,16 +1819,6 @@ export default function App() {
         return;
       }
 
-      const blueprintFiles: ProjectFile[] = matched.files.map((f) => ({
-        ...f,
-        updatedAt: Date.now(),
-      }));
-      executeAgentBuildSequence(
-        projectId,
-        blueprintFiles,
-        initialTodos,
-        matched.name
-      );
     },
     [executeAgentBuildSequence, mutateProject, selectedModelId, settings.engineMode]
   );
@@ -2226,7 +1912,8 @@ export default function App() {
         }));
       };
 
-      const data = await requestAgentChat(
+      const data = await runAgentJob<AgentChatReply>(
+        '/api/agent/chat',
         {
           message: trimmed,
           modelId: selectedModelId,
@@ -2234,25 +1921,9 @@ export default function App() {
           projectSummary: chatProject.summary,
           files: [],
         },
-        (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
         {
-          onReasoning: (text) => {
-            setProjects((prev) =>
-              prev.map((project) =>
-                project.id === projectId
-                  ? {
-                      ...project,
-                      messages: project.messages.map((msg) =>
-                        msg.id === assistantMsgId
-                          ? { ...msg, reasoning: text }
-                          : msg
-                      ),
-                    }
-                  : project
-              )
-            );
-          },
-          onStep: (step) => {
+          onProgress: (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+          onStatus: (message) => {
             setProjects((prev) =>
               prev.map((project) =>
                 project.id === projectId
@@ -2262,7 +1933,11 @@ export default function App() {
                         msg.id === assistantMsgId
                           ? {
                               ...msg,
-                              buildSteps: mergeChatStep(msg.buildSteps || [], step),
+                              buildSteps: (msg.buildSteps || []).map((step) =>
+                                step.status === 'running'
+                                  ? { ...step, liveLabel: message }
+                                  : step
+                              ),
                             }
                           : msg
                       ),
@@ -2271,7 +1946,56 @@ export default function App() {
               )
             );
           },
-        }
+          onReasoning: (text) => {
+            setProjects((prev) =>
+              prev.map((project) =>
+                project.id === projectId
+                  ? {
+                      ...project,
+                      updatedAt: Date.now(),
+                      messages: project.messages.map((msg) =>
+                        msg.id === assistantMsgId
+                          ? { ...msg, reasoning: text, startedAt: msg.startedAt ?? now }
+                          : msg
+                      ),
+                    }
+                  : project
+              )
+            );
+          },
+          onTool: (evt) => {
+            setProjects((prev) =>
+              prev.map((project) =>
+                project.id === projectId
+                  ? {
+                      ...project,
+                      updatedAt: Date.now(),
+                      messages: project.messages.map((msg) =>
+                        msg.id === assistantMsgId
+                          ? {
+                              ...msg,
+                              buildSteps: mergeChatStep(msg.buildSteps || [], {
+                                stepId: evt.stepId,
+                                status: evt.status,
+                                message:
+                                  typeof evt.detail?.message === 'string'
+                                    ? evt.detail.message
+                                    : undefined,
+                                toolType: evt.tool?.type,
+                                sources: evt.detail?.sources,
+                                summary: evt.detail?.summary,
+                                elapsedSec: evt.detail?.elapsedSec,
+                              }),
+                            }
+                          : msg
+                      ),
+                    }
+                  : project
+              )
+            );
+          },
+        },
+        { kind: 'chat' }
       );
 
       const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
@@ -2313,7 +2037,9 @@ export default function App() {
     const now = Date.now();
     const newId = 'proj-' + now;
     const assistantMsgId = 'msg-build-' + now;
-    const useLiveAgent = settings.engineMode !== 'blueprint';
+    // Builds always go through real AI models. The bundled blueprint library is
+    // never used to fake a finished project.
+    const useLiveAgent = true;
 
     const initialTodos: TodoItem[] = matched.todos.map((label, idx) => ({
       id: `todo-${now}-${idx}`,
@@ -2387,23 +2113,7 @@ export default function App() {
     setActiveTab('workspace');
     setIsAgentBusy(true);
 
-    if (useLiveAgent) {
-      await executeGenerateJob(newId, buildPrompt, matched, initialTodos, {
-        assistantMsgId,
-      });
-      return;
-    }
-
-    mutateProject(newId, (p) => ({
-      ...p,
-      builtBy: 'template',
-    }));
-
-    const blueprintFiles: ProjectFile[] = matched.files.map((f) => ({
-      ...f,
-      updatedAt: Date.now(),
-    }));
-    executeAgentBuildSequence(newId, blueprintFiles, initialTodos, matched.name);
+    await executeGenerateJob(newId, buildPrompt, matched, initialTodos, { assistantMsgId });
   };
 
   const executeIterateJob = useCallback(
@@ -2504,10 +2214,7 @@ export default function App() {
         });
       };
 
-      let result = applySurgicalIteration(instruction, baseFiles);
-      let updatedBuiltBy: Project['builtBy'] = baseBuiltBy;
-
-      if (settings.engineMode === 'kimi' || settings.engineMode === 'hybrid') {
+      {
         try {
           const data = await runAgentJob<{
             reply?: string;
@@ -2975,6 +2682,7 @@ export default function App() {
             setIsAgentBusy(false);
             return;
           }
+          throw new Error('AI returned no updated project files.');
         } catch (err: unknown) {
           const errMsg =
             err instanceof Error ? err.message : 'AI modification failed';
@@ -3042,67 +2750,6 @@ export default function App() {
         }
       }
 
-      const stepMs = getStepDelay();
-      const newTodos: TodoItem[] = result.todos.map((label, idx) => ({
-        id: `todo-iter-${now}-${idx}`,
-        label,
-        status: 'pending',
-      }));
-
-      mutateProject(projectId, (p) => ({
-        ...p,
-        builtBy: updatedBuiltBy,
-        todos: [...p.todos, ...newTodos],
-        activeEditingFile: 'app.js',
-      }));
-
-      const finalTid = window.setTimeout(() => {
-        mutateProject(projectId, (p) => ({
-          ...p,
-          files: result.updatedFiles,
-          buildPhase: 'completed',
-          activeEditingFile: null,
-          runtimeError: null,
-          updatedAt: Date.now(),
-          todos: p.todos.map((t) => ({ ...t, status: 'completed' })),
-          activities: [
-            ...p.activities.map((a) => ({ ...a, status: 'done' as const })),
-            {
-              id: `act-iter-done-${Date.now()}`,
-              message: 'Project ready ✓',
-              type: 'success',
-              timestamp: Date.now(),
-              status: 'done',
-            },
-          ],
-          messages: p.messages.map((m) =>
-            m.id === assistantMsgId
-              ? {
-                  ...m,
-                  content: result.reply,
-                  previewCard: {
-                    appName: p.name,
-                    kind: (p.kind || 'static') as ProjectKind,
-                    fileCount: result.updatedFiles.length,
-                    entryFile: result.updatedFiles.find(
-                      (f) =>
-                        normalizeAssetPath(f.path).toLowerCase() === 'index.html'
-                    )?.path,
-                    readyAt: Date.now(),
-                  },
-                  buildSteps: [
-                    { id: 'plan', label: 'Thinking & planning', status: 'done' },
-                    { id: 'file:app.js', label: 'Writing app.js', status: 'done' },
-                    { id: 'check', label: 'Checking code', status: 'done' },
-                    { id: 'done', label: 'Done', status: 'done' },
-                  ],
-                }
-              : m
-          ),
-        }));
-        setIsAgentBusy(false);
-      }, stepMs * 2);
-      timersRef.current.push(finalTid);
     },
     [getStepDelay, mutateProject, selectedModelId, settings.engineMode]
   );
@@ -3230,7 +2877,8 @@ export default function App() {
 
       try {
         updateChatSteps('waiting', 0);
-        const chatData = await requestAgentChat(
+        const chatData = await runAgentJob<AgentChatReply>(
+          '/api/agent/chat',
           {
             message: trimmed,
             modelId: selectedModelId,
@@ -3240,30 +2888,63 @@ export default function App() {
               isBinaryAssetFile(f) ? { ...f, content: '' } : f
             ),
           },
-          (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
           {
-            onReasoning: (text) => {
-              mutateProject(projectId, (p: Project) => ({
-                ...p,
-                messages: p.messages.map((m) =>
-                  m.id === qaMsgId ? { ...m, reasoning: text } : m
-                ),
-              }));
-            },
-            onStep: (step) => {
+            onProgress: (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+            onStatus: (message) => {
               mutateProject(projectId, (p: Project) => ({
                 ...p,
                 messages: p.messages.map((m) =>
                   m.id === qaMsgId
                     ? {
                         ...m,
-                        buildSteps: mergeChatStep(m.buildSteps || [], step),
+                        buildSteps: (m.buildSteps || []).map((step) =>
+                          step.status === 'running'
+                            ? { ...step, liveLabel: message }
+                            : step
+                        ),
                       }
                     : m
                 ),
               }));
             },
-          }
+            onReasoning: (text) => {
+              mutateProject(projectId, (p: Project) => ({
+                ...p,
+                updatedAt: Date.now(),
+                messages: p.messages.map((m) =>
+                  m.id === qaMsgId
+                    ? { ...m, reasoning: text, startedAt: m.startedAt ?? now }
+                    : m
+                ),
+              }));
+            },
+            onTool: (evt) => {
+              mutateProject(projectId, (p: Project) => ({
+                ...p,
+                updatedAt: Date.now(),
+                messages: p.messages.map((m) =>
+                  m.id === qaMsgId
+                    ? {
+                        ...m,
+                        buildSteps: mergeChatStep(m.buildSteps || [], {
+                          stepId: evt.stepId,
+                          status: evt.status,
+                          message:
+                            typeof evt.detail?.message === 'string'
+                              ? evt.detail.message
+                              : undefined,
+                          toolType: evt.tool?.type,
+                          sources: evt.detail?.sources,
+                          summary: evt.detail?.summary,
+                          elapsedSec: evt.detail?.elapsedSec,
+                        }),
+                      }
+                    : m
+                ),
+              }));
+            },
+          },
+          { kind: 'chat' }
         );
         {
 
@@ -3835,10 +3516,7 @@ export default function App() {
         ],
       }));
 
-      if (
-        (settings.engineMode === 'kimi' || settings.engineMode === 'hybrid') &&
-        targetProj.builtBy !== 'template'
-      ) {
+      {
         try {
           mutateProject(projectId, (p) => ({
             ...p,
@@ -3921,7 +3599,6 @@ export default function App() {
                   changes: [
                     'Found an issue in app.js',
                     `✎ Modified ${data.fixedFile || 'app.js'}`,
-                    '✓ Test passed',
                     'Preview updated ✓',
                   ],
                 },
@@ -3929,8 +3606,8 @@ export default function App() {
             }));
             setIsAgentBusy(false);
             return;
-          } else if (settings.engineMode === 'kimi') {
-            const failMsg = data?.message || 'Automatic repair failed';
+          } else {
+            const failMsg = data?.message || data?.error || 'Automatic repair failed';
             mutateProject(projectId, (p) => ({
               ...p,
               buildPhase: 'completed',
@@ -3950,7 +3627,7 @@ export default function App() {
             return;
           }
         } catch (err: unknown) {
-          if (settings.engineMode === 'kimi') {
+          {
             const failMsg =
               err instanceof Error ? err.message : 'Automatic repair failed';
             mutateProject(projectId, (p) => ({
@@ -3974,108 +3651,6 @@ export default function App() {
         }
       }
 
-      const steps: Array<{
-        msg: string;
-        type: AgentActivityItem['type'];
-        file?: string;
-      }> = [
-        {
-          msg: 'Investigating…',
-          type: 'repair',
-          file: 'app.js',
-        },
-        {
-          msg: 'Fixing app.js…',
-          type: 'repair',
-          file: 'app.js',
-        },
-        {
-          msg: 'Testing again…',
-          type: 'test',
-        },
-      ];
-
-      steps.forEach((st, idx) => {
-        const tid = window.setTimeout(() => {
-          mutateProject(projectId, (p) => ({
-            ...p,
-            activities: [
-              ...p.activities.map((a) => ({ ...a, status: 'done' as const })),
-              {
-                id: `act-repair-${Date.now()}-${idx}`,
-                message: st.msg,
-                type: st.type,
-                targetFile: st.file,
-                timestamp: Date.now(),
-                status: 'running',
-              },
-            ],
-          }));
-        }, (idx + 1) * stepMs);
-        timersRef.current.push(tid);
-      });
-
-      const doneTid = window.setTimeout(() => {
-        mutateProject(projectId, (p) => {
-          const bp = matchBlueprintForPrompt(p.prompt);
-          const cleanAppJs = bp.files.find((f) => f.path === 'app.js')?.content;
-
-          const repairedFiles = p.files.map((f) => {
-            if (
-              f.path === 'app.js' &&
-              p.builtBy === 'template' &&
-              errorDescription &&
-              cleanAppJs
-            ) {
-              return { ...f, content: cleanAppJs, updatedAt: Date.now() };
-            }
-            return f;
-          });
-
-          return {
-            ...p,
-            files: repairedFiles,
-            buildPhase: 'completed',
-            activeEditingFile: null,
-            runtimeError: null,
-            updatedAt: Date.now(),
-            activities: [
-              ...p.activities.map((a) => ({ ...a, status: 'done' as const })),
-              {
-                id: `act-repair-pass-${Date.now()}`,
-                message: '✓ Test passed',
-                type: 'test',
-                timestamp: Date.now() - 40,
-                status: 'done',
-              },
-              {
-                id: `act-repair-done-${Date.now()}`,
-                message: 'Preview updated ✓',
-                type: 'success',
-                timestamp: Date.now(),
-                status: 'done',
-              },
-            ],
-            messages: [
-              ...p.messages,
-              {
-                id: `msg-repair-${Date.now()}`,
-                role: 'assistant',
-                content: `Detected an issue in app.js (${errText}). I investigated the cause, repaired app.js, and updated the Live Preview.`,
-                timestamp: Date.now(),
-                changes: [
-                  'Found an issue in app.js',
-                  '✎ Modified app.js',
-                  '✓ Test passed',
-                  'Preview updated ✓',
-                ],
-              },
-            ],
-          };
-        });
-        setIsAgentBusy(false);
-      }, (steps.length + 1) * stepMs);
-      timersRef.current.push(doneTid);
     },
     [
       getStepDelay,
@@ -4346,20 +3921,10 @@ export default function App() {
             settings={settings}
             onUpdateSettings={setSettings}
             projects={projects}
-            onLoadReactDemoProject={() => {
-              const demo = createReactDemoProject();
-              setProjects((prev) => [demo, ...prev]);
-              setCurrentProjectId(demo.id);
-              setActiveTab('workspace');
-            }}
             onResetWorkspace={() => {
               void clearAllAssetsFromIdb();
-              const defaults = [
-                createCompletedProjectFromBlueprint(ALL_BLUEPRINTS[0]),
-                createCompletedProjectFromBlueprint(ALL_BLUEPRINTS[2]),
-              ];
-              setProjects(defaults);
-              setCurrentProjectId(defaults[0].id);
+              setProjects([]);
+              setCurrentProjectId(null);
               localStorage.removeItem(STORAGE_KEY_PROJECTS);
             }}
           />

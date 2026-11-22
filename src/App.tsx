@@ -827,6 +827,13 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('connector') === 'github') {
+      setActiveTab('connectors');
+    }
+  }, []);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(
     () => projects[0]?.id || null
   );

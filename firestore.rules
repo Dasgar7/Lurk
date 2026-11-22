@@ -98,6 +98,28 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow delete: if false;
       }
+
+      // GitHub OAuth credentials are encrypted by the backend before storage.
+      // The owner may read ciphertext for server-side API requests; plaintext tokens
+      // are never written to Firestore or returned to the browser.
+      match /connectors/{connectorId} {
+        allow get: if isValidId(userId) && isOwner(userId) && connectorId == 'github';
+        allow list: if false;
+        allow create, update: if isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && connectorId == 'github'
+          && incoming().keys().hasOnly(['encryptedToken', 'username', 'avatarUrl', 'scopes', 'updatedAt'])
+          && incoming().encryptedToken is string
+          && incoming().encryptedToken.size() <= 12000
+          && incoming().username is string
+          && incoming().username.size() <= 100
+          && incoming().avatarUrl is string
+          && incoming().avatarUrl.size() <= 512
+          && incoming().scopes is list
+          && incoming().updatedAt is string;
+        allow delete: if isValidId(userId) && isVerifiedUser() && isOwner(userId) && connectorId == 'github';
+      }
     }
   }
 }

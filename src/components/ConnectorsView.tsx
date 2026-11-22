@@ -36,7 +36,7 @@ interface ConnectorsViewProps {
 const ConnectorLogo: React.FC<{ item: Connector }> = ({ item }) => (
   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#292929] p-2.5">
     <img
-      src={`https://cdn.simpleicons.org/${item.icon}/${item.logoColor}`}
+      src={item.logoUrl}
       alt={`${item.name} logo`}
       className="h-full w-full object-contain"
       loading="lazy"

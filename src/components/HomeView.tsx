@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Check, Plus, Sparkles, X, FolderOpen, UserRound } from 'lucide-react';
+import { Check, Plus, Sparkles, X, FolderOpen, UserRound, Plug } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
@@ -8,6 +8,7 @@ import { AccountMenu } from './AccountMenu';
 
 interface HomeViewProps {
   onStartBuild: (prompt: string, options?: { effort: number; flash: boolean }) => void;
+  onOpenConnectors: () => void;
   onChatMessage: (message: string) => void;
   recentProjects: Project[];
   onOpenProject: (project: Project) => void;
@@ -19,6 +20,7 @@ interface HomeViewProps {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onStartBuild,
+  onOpenConnectors,
   onChatMessage,
   recentProjects,
   onOpenProject,
@@ -239,8 +241,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </svg>
               </button>
             </div>
-            <button type="button" onClick={() => { setSidebarOpen(false); setPrompt(''); textareaRef.current?.focus(); }} className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2">
-              <Plus className="w-4 h-4" /> New project
+            <button type="button" onClick={() => { setSidebarOpen(false); setPrompt(''); textareaRef.current?.focus(); }} className="w-full min-h-10 rounded-lg px-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.07] hover:text-white flex items-center gap-2.5">
+              <Plus className="w-4 h-4 shrink-0 text-zinc-500" /> New project
+            </button>
+            <button type="button" onClick={() => { setSidebarOpen(false); onOpenConnectors(); }} className="w-full min-h-10 rounded-lg px-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.07] hover:text-white flex items-center gap-2.5">
+              <Plug className="w-4 h-4 shrink-0 text-zinc-500" /> Connectors
             </button>
             <div className="mt-7 mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Recent projects</div>
             <div className="flex-1 min-h-0 overflow-y-auto space-y-1">

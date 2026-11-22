@@ -34,7 +34,7 @@ interface ConnectorsViewProps {
 }
 
 const ConnectorLogo: React.FC<{ item: Connector }> = ({ item }) => (
-  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white p-2.5">
+  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white p-2.5">
     <img
       src={item.logoUrl}
       alt={`${item.name} logo`}
@@ -82,7 +82,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {visible.map((item) => (
-            <div key={item.id} className="flex min-w-0 items-center gap-4 rounded-xl border border-white/[0.08] bg-[#202020] p-4">
+            <div key={item.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.08] bg-[#202020] p-3.5">
               <ConnectorLogo item={item} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-white">{item.name}</div>

@@ -4,6 +4,7 @@ import {
   FolderKanban,
   LayoutTemplate,
   Settings,
+  Plug,
   Terminal,
   User,
   ChevronRight,
@@ -51,7 +52,7 @@ export function useIsDesktop(): boolean {
   return isDesktop;
 }
 
-export type NavTab = 'home' | 'workspace' | 'projects' | 'templates' | 'settings';
+export type NavTab = 'home' | 'workspace' | 'projects' | 'templates' | 'settings' | 'connectors';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -81,6 +82,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'home',
       label: 'New Project',
       icon: <PlusSquare className="w-4 h-4" />,
+    },
+    {
+      id: 'connectors',
+      label: 'Connectors',
+      icon: <Plug className="w-4 h-4" />,
     },
     {
       id: 'projects',

@@ -21,7 +21,7 @@ const CONNECTORS: Connector[] = [
   { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', logoUrl: 'https://api.iconify.design/logos/slack.svg' },
   { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', logoUrl: 'https://api.iconify.design/logos/discord.svg' },
   { id: 'figma', name: 'Figma', description: 'Design files, projects and comments.', category: 'Design', logoUrl: 'https://api.iconify.design/logos/figma.svg' },
-  { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', logoUrl: 'https://api.iconify.design/logos/canva.svg' },
+  { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', logoUrl: 'https://www.canva.com/favicon.ico' },
   { id: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', category: 'Data', logoUrl: 'https://api.iconify.design/logos/airtable.svg' },
   { id: 'trello', name: 'Trello', description: 'Boards, lists and cards.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/trello.svg' },
   { id: 'microsoft-onedrive', name: 'OneDrive', description: 'Microsoft files and cloud storage.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/microsoft-onedrive.svg' },

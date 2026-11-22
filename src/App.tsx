@@ -24,6 +24,7 @@ import {
   AgentActionResult,
 } from './utils/agentActionDispatcher';
 import { HomeView } from './components/HomeView';
+import { ConnectorsView } from './components/ConnectorsView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { ProjectsView } from './components/ProjectsView';
 import { SettingsView } from './components/SettingsView';
@@ -39,7 +40,7 @@ import {
 const STORAGE_KEY_PROJECTS = 'lurk_projects_v1';
 const STORAGE_KEY_SETTINGS = 'lurk_settings_v1';
 const STORAGE_KEY_ACTIVE_JOB = 'lurk_active_job';
-type NavTab = 'home' | 'workspace' | 'projects' | 'settings';
+type NavTab = 'home' | 'workspace' | 'projects' | 'settings' | 'connectors';
 
 const SETTINGS_VERSION = 2;
 
@@ -3709,6 +3710,7 @@ export default function App() {
 
         {activeTab === 'home' && (
           <HomeView
+            onOpenConnectors={() => setActiveTab('connectors')}
             onStartBuild={handleStartBuild}
             onChatMessage={handleHomeChat}
             recentProjects={projects}
@@ -3721,6 +3723,10 @@ export default function App() {
               setActiveTab('workspace');
             }}
           />
+        )}
+
+        {activeTab === 'connectors' && (
+          <ConnectorsView onBack={() => setActiveTab('home')} />
         )}
 
         {activeTab === 'workspace' && currentProject && (

@@ -1,31 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Search, Plug, CheckCircle2, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Search, Plug, ExternalLink } from 'lucide-react';
 
 type Connector = {
   id: string;
   name: string;
   description: string;
   category: 'Development' | 'Productivity' | 'Design' | 'Communication' | 'Data';
-  initials: string;
-  color: string;
+  icon: string;
+  logoColor: string;
 };
 
 const CONNECTORS: Connector[] = [
-  { id: 'github', name: 'GitHub', description: 'Repositories, issues, pull requests and code.', category: 'Development', initials: 'GH', color: '#24292f' },
-  { id: 'gitlab', name: 'GitLab', description: 'Projects, merge requests and pipelines.', category: 'Development', initials: 'GL', color: '#e65328' },
-  { id: 'vercel', name: 'Vercel', description: 'Deployments, projects and logs.', category: 'Development', initials: '▲', color: '#111111' },
-  { id: 'supabase', name: 'Supabase', description: 'Projects, database and backend resources.', category: 'Development', initials: 'S', color: '#249b75' },
-  { id: 'linear', name: 'Linear', description: 'Issues, projects and team roadmaps.', category: 'Productivity', initials: 'L', color: '#5e6ad2' },
-  { id: 'notion', name: 'Notion', description: 'Pages, databases and workspace knowledge.', category: 'Productivity', initials: 'N', color: '#111111' },
-  { id: 'google-drive', name: 'Google Drive', description: 'Find and work with your Drive files.', category: 'Productivity', initials: 'D', color: '#4285f4' },
-  { id: 'dropbox', name: 'Dropbox', description: 'Access and organize your cloud files.', category: 'Productivity', initials: 'Db', color: '#0061ff' },
-  { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', initials: '#', color: '#611f69' },
-  { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', initials: 'D', color: '#5865f2' },
-  { id: 'figma', name: 'Figma', description: 'Design files, projects and comments.', category: 'Design', initials: 'F', color: '#a259ff' },
-  { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', initials: 'C', color: '#00a8cc' },
-  { id: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', category: 'Data', initials: 'A', color: '#f4a340' },
-  { id: 'trello', name: 'Trello', description: 'Boards, lists and cards.', category: 'Productivity', initials: 'T', color: '#0c66e4' },
-  { id: 'microsoft-onedrive', name: 'OneDrive', description: 'Microsoft files and cloud storage.', category: 'Productivity', initials: 'O', color: '#1673d1' },
+  { id: 'github', name: 'GitHub', description: 'Repositories, issues, pull requests and code.', category: 'Development', icon: 'github', logoColor: 'FFFFFF' },
+  { id: 'gitlab', name: 'GitLab', description: 'Projects, merge requests and pipelines.', category: 'Development', icon: 'gitlab', logoColor: 'FC6D26' },
+  { id: 'vercel', name: 'Vercel', description: 'Deployments, projects and logs.', category: 'Development', icon: 'vercel', logoColor: 'FFFFFF' },
+  { id: 'supabase', name: 'Supabase', description: 'Projects, database and backend resources.', category: 'Development', icon: 'supabase', logoColor: '3ECF8E' },
+  { id: 'linear', name: 'Linear', description: 'Issues, projects and team roadmaps.', category: 'Productivity', icon: 'linear', logoColor: '8B8DFF' },
+  { id: 'notion', name: 'Notion', description: 'Pages, databases and workspace knowledge.', category: 'Productivity', icon: 'notion', logoColor: 'FFFFFF' },
+  { id: 'google-drive', name: 'Google Drive', description: 'Find and work with your Drive files.', category: 'Productivity', icon: 'googledrive', logoColor: '34A853' },
+  { id: 'dropbox', name: 'Dropbox', description: 'Access and organize your cloud files.', category: 'Productivity', icon: 'dropbox', logoColor: '0061FF' },
+  { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', icon: 'slack', logoColor: 'E01E5A' },
+  { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', icon: 'discord', logoColor: '5865F2' },
+  { id: 'figma', name: 'Figma', description: 'Design files, projects and comments.', category: 'Design', icon: 'figma', logoColor: 'F24E1E' },
+  { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', icon: 'canva', logoColor: '00C4CC' },
+  { id: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', category: 'Data', icon: 'airtable', logoColor: 'FCB400' },
+  { id: 'trello', name: 'Trello', description: 'Boards, lists and cards.', category: 'Productivity', icon: 'trello', logoColor: '579DFF' },
+  { id: 'microsoft-onedrive', name: 'OneDrive', description: 'Microsoft files and cloud storage.', category: 'Productivity', icon: 'microsoftonedrive', logoColor: '0078D4' },
 ];
 
 const CATEGORIES = ['All', 'Development', 'Productivity', 'Design', 'Communication', 'Data'] as const;
@@ -33,6 +33,18 @@ const CATEGORIES = ['All', 'Development', 'Productivity', 'Design', 'Communicati
 interface ConnectorsViewProps {
   onBack: () => void;
 }
+
+const ConnectorLogo: React.FC<{ item: Connector }> = ({ item }) => (
+  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#292929] p-2.5">
+    <img
+      src={`https://cdn.simpleicons.org/${item.icon}/${item.logoColor}`}
+      alt={`${item.name} logo`}
+      className="h-full w-full object-contain"
+      loading="lazy"
+      onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+    />
+  </div>
+);
 
 export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
   const [query, setQuery] = useState('');
@@ -72,7 +84,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {visible.map((item) => (
             <div key={item.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.08] bg-[#202020] p-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white" style={{ backgroundColor: item.color }}>{item.initials}</div>
+              <ConnectorLogo item={item} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-white">{item.name}</div>
                 <div className="mt-0.5 line-clamp-2 text-xs leading-5 text-zinc-500">{item.description}</div>
@@ -89,7 +101,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
           <div role="dialog" aria-modal="true" aria-labelledby="connector-dialog-title" className="w-full max-w-md rounded-2xl border border-white/10 bg-[#202020] p-5 shadow-2xl">
             <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl text-sm font-semibold text-white" style={{ backgroundColor: selected.color }}>{selected.initials}</div>
+              <ConnectorLogo item={selected} />
               <div><h2 id="connector-dialog-title" className="font-semibold">{selected.name}</h2><p className="text-xs text-zinc-500">OAuth connection</p></div>
             </div>
             <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-3">

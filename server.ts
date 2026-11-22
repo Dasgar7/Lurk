@@ -4581,7 +4581,7 @@ async function startServer() {
     next();
   });
 
-  app.use("/api/connectors", createGitHubConnectorRouter((process.env.CONNECTOR_FRONTEND_URL || "https://lurk-vibe.vercel.app").replace(/\\/$/, "")));
+  app.use("/api/connectors", createGitHubConnectorRouter(process.env.CONNECTOR_FRONTEND_URL || "https://lurk-vibe.vercel.app"));
 
   app.get("/api/me/credits", (req: Request, res: Response) => {
     const user = getUser(req, res);

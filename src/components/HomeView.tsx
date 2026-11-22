@@ -222,7 +222,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           paddingTop: '1rem',
         }}
       >
-            <div className="relative flex w-full min-w-0 items-center mb-7" style={{ minHeight: '44px' }}>
+            <div className="relative flex w-full min-w-0 items-center mb-7 pl-16" style={{ minHeight: '44px' }}>
               <span className="block min-w-0 pr-14 text-lg font-semibold tracking-tight text-white">Lurk</span>
               <button
                 type="button"

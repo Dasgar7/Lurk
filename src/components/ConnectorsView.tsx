@@ -6,26 +6,25 @@ type Connector = {
   name: string;
   description: string;
   category: 'Development' | 'Productivity' | 'Design' | 'Communication' | 'Data';
-  icon: string;
-  logoColor: string;
+  logoUrl: string;
 };
 
 const CONNECTORS: Connector[] = [
-  { id: 'github', name: 'GitHub', description: 'Repositories, issues, pull requests and code.', category: 'Development', icon: 'github', logoColor: 'FFFFFF' },
-  { id: 'gitlab', name: 'GitLab', description: 'Projects, merge requests and pipelines.', category: 'Development', icon: 'gitlab', logoColor: 'FC6D26' },
-  { id: 'vercel', name: 'Vercel', description: 'Deployments, projects and logs.', category: 'Development', icon: 'vercel', logoColor: 'FFFFFF' },
-  { id: 'supabase', name: 'Supabase', description: 'Projects, database and backend resources.', category: 'Development', icon: 'supabase', logoColor: '3ECF8E' },
-  { id: 'linear', name: 'Linear', description: 'Issues, projects and team roadmaps.', category: 'Productivity', icon: 'linear', logoColor: '8B8DFF' },
-  { id: 'notion', name: 'Notion', description: 'Pages, databases and workspace knowledge.', category: 'Productivity', icon: 'notion', logoColor: 'FFFFFF' },
-  { id: 'google-drive', name: 'Google Drive', description: 'Find and work with your Drive files.', category: 'Productivity', icon: 'googledrive', logoColor: '34A853' },
-  { id: 'dropbox', name: 'Dropbox', description: 'Access and organize your cloud files.', category: 'Productivity', icon: 'dropbox', logoColor: '0061FF' },
-  { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', icon: 'slack', logoColor: 'E01E5A' },
-  { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', icon: 'discord', logoColor: '5865F2' },
-  { id: 'figma', name: 'Figma', description: 'Design files, projects and comments.', category: 'Design', icon: 'figma', logoColor: 'F24E1E' },
-  { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', icon: 'canva', logoColor: '00C4CC' },
-  { id: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', category: 'Data', icon: 'airtable', logoColor: 'FCB400' },
-  { id: 'trello', name: 'Trello', description: 'Boards, lists and cards.', category: 'Productivity', icon: 'trello', logoColor: '579DFF' },
-  { id: 'microsoft-onedrive', name: 'OneDrive', description: 'Microsoft files and cloud storage.', category: 'Productivity', icon: 'microsoftonedrive', logoColor: '0078D4' },
+  { id: 'github', name: 'GitHub', description: 'Repositories, issues, pull requests and code.', category: 'Development', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/github.svg' },
+  { id: 'gitlab', name: 'GitLab', description: 'Projects, merge requests and pipelines.', category: 'Development', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/gitlab.svg' },
+  { id: 'vercel', name: 'Vercel', description: 'Deployments, projects and logs.', category: 'Development', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/vercel.svg' },
+  { id: 'supabase', name: 'Supabase', description: 'Projects, database and backend resources.', category: 'Development', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/supabase.svg' },
+  { id: 'linear', name: 'Linear', description: 'Issues, projects and team roadmaps.', category: 'Productivity', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/linear.svg' },
+  { id: 'notion', name: 'Notion', description: 'Pages, databases and workspace knowledge.', category: 'Productivity', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/notion.svg' },
+  { id: 'google-drive', name: 'Google Drive', description: 'Find and work with your Drive files.', category: 'Productivity', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/googledrive.svg' },
+  { id: 'dropbox', name: 'Dropbox', description: 'Access and organize your cloud files.', category: 'Productivity', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/dropbox.svg' },
+  { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/slack.svg' },
+  { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/discord.svg' },
+  { id: 'figma', name: 'Figma', description: 'Design files, projects and comments.', category: 'Design', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/figma.svg' },
+  { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/canva.svg' },
+  { id: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', category: 'Data', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/airtable.svg' },
+  { id: 'trello', name: 'Trello', description: 'Boards, lists and cards.', category: 'Productivity', logoUrl: 'https://cdn.jsdelivr.net/npm/simple-icons@v15/icons/trello.svg' },
+  { id: 'microsoft-onedrive', name: 'OneDrive', description: 'Microsoft files and cloud storage.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/microsoft-onedrive.svg' },
 ];
 
 const CATEGORIES = ['All', 'Development', 'Productivity', 'Design', 'Communication', 'Data'] as const;

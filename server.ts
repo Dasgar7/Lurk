@@ -45,6 +45,7 @@ import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
 import { paymentManager } from "./server/paymentAdapter";
 import { runAutonomousLoop } from "./server/autonomousAgent";
+import { createGitHubConnectorRouter } from "./server/githubConnector";
 
 dotenv.config();
 
@@ -4579,6 +4580,8 @@ async function startServer() {
     getUser(req, res);
     next();
   });
+
+  app.use("/api/connectors", createGitHubConnectorRouter((process.env.CONNECTOR_FRONTEND_URL || "https://lurk-vibe.vercel.app").replace(/\\/$/, "")));
 
   app.get("/api/me/credits", (req: Request, res: Response) => {
     const user = getUser(req, res);

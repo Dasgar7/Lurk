@@ -10,16 +10,16 @@ type Connector = {
 };
 
 const CONNECTORS: Connector[] = [
-  { id: 'github', name: 'GitHub', description: 'Repositories, issues, pull requests and code.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/github.svg' },
-  { id: 'gitlab', name: 'GitLab', description: 'Projects, merge requests and pipelines.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/gitlab.svg' },
-  { id: 'vercel', name: 'Vercel', description: 'Deployments, projects and logs.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/vercel.svg' },
-  { id: 'supabase', name: 'Supabase', description: 'Projects, database and backend resources.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/supabase.svg' },
-  { id: 'linear', name: 'Linear', description: 'Issues, projects and team roadmaps.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/linear.svg' },
-  { id: 'notion', name: 'Notion', description: 'Pages, databases and workspace knowledge.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/notion.svg' },
+  { id: 'github', name: 'GitHub', description: 'Repositories, issues, pull requests and code.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/github-icon.svg' },
+  { id: 'gitlab', name: 'GitLab', description: 'Projects, merge requests and pipelines.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/gitlab-icon.svg' },
+  { id: 'vercel', name: 'Vercel', description: 'Deployments, projects and logs.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/vercel-icon.svg' },
+  { id: 'supabase', name: 'Supabase', description: 'Projects, database and backend resources.', category: 'Development', logoUrl: 'https://api.iconify.design/logos/supabase-icon.svg' },
+  { id: 'linear', name: 'Linear', description: 'Issues, projects and team roadmaps.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/linear-icon.svg' },
+  { id: 'notion', name: 'Notion', description: 'Pages, databases and workspace knowledge.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/notion-icon.svg' },
   { id: 'google-drive', name: 'Google Drive', description: 'Find and work with your Drive files.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/google-drive.svg' },
   { id: 'dropbox', name: 'Dropbox', description: 'Access and organize your cloud files.', category: 'Productivity', logoUrl: 'https://api.iconify.design/logos/dropbox.svg' },
-  { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', logoUrl: 'https://api.iconify.design/logos/slack.svg' },
-  { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', logoUrl: 'https://api.iconify.design/logos/discord.svg' },
+  { id: 'slack', name: 'Slack', description: 'Search messages and collaborate in channels.', category: 'Communication', logoUrl: 'https://api.iconify.design/logos/slack-icon.svg' },
+  { id: 'discord', name: 'Discord', description: 'Work with servers, channels and messages.', category: 'Communication', logoUrl: 'https://api.iconify.design/logos/discord-icon.svg' },
   { id: 'figma', name: 'Figma', description: 'Design files, projects and comments.', category: 'Design', logoUrl: 'https://api.iconify.design/logos/figma.svg' },
   { id: 'canva', name: 'Canva', description: 'Designs and creative workspace assets.', category: 'Design', logoUrl: 'https://www.canva.com/favicon.ico' },
   { id: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', category: 'Data', logoUrl: 'https://api.iconify.design/logos/airtable.svg' },
@@ -34,7 +34,7 @@ interface ConnectorsViewProps {
 }
 
 const ConnectorLogo: React.FC<{ item: Connector }> = ({ item }) => (
-  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#292929] p-2.5">
+  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white p-2.5">
     <img
       src={item.logoUrl}
       alt={`${item.name} logo`}
@@ -82,7 +82,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {visible.map((item) => (
-            <div key={item.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.08] bg-[#202020] p-3.5">
+            <div key={item.id} className="flex min-w-0 items-center gap-4 rounded-xl border border-white/[0.08] bg-[#202020] p-4">
               <ConnectorLogo item={item} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-white">{item.name}</div>

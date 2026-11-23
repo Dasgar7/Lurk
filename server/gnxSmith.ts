@@ -76,9 +76,9 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
   if (/\b(who are you|what are you|introduce yourself|your name|who is gnx smith|what is gnx smith)\b/.test(lower)) {
     const role = field(identity, "Role") || "lightweight everyday assistant";
     const positioning = field(identity, "Positioning") || "quick, clear, dependable help";
-    const rolePhrase = "a " + role.toLowerCase();
+    const rolePhrase = role.toLowerCase().replace(/^first /, "");
     return {
-      reply: `I’m GNX SMITH, part of the GNX family. I’m being built as ${rolePhrase}, focused on ${positioning.toLowerCase()}. I’m still an early prototype, so I’ll be honest when I don’t know something.`,
+      reply: `I’m GNX SMITH, part of the GNX family. I’m a ${rolePhrase}, focused on ${positioning.toLowerCase()}. I’m still an early prototype, so I’ll be honest when I don’t know something.`,
       sources: ["identity.md"],
       confidence: "grounded"
     };

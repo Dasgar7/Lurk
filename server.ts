@@ -45,6 +45,7 @@ import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
 import { paymentManager } from "./server/paymentAdapter";
 import { runAutonomousLoop } from "./server/autonomousAgent";
+import { answerWithGnxSmith } from "./server/gnxSmith";
 import { createGitHubConnectorRouter } from "./server/githubConnector";
 
 dotenv.config();
@@ -9797,6 +9798,20 @@ Output ONLY a single block:
       };
 
     const user = getUser(req);
+    if (modelId === "gnx-smith") {
+      const prompt = String(message || "").trim();
+      if (!prompt) { res.status(400).json({ error: "Message is required" }); return; }
+      const result = answerWithGnxSmith(prompt);
+      res.json({
+        intent: "question",
+        reply: result.reply,
+        model: "GNX SMITH",
+        knowledgeSources: result.sources,
+        confidence: result.confidence,
+        thinkingSummary: `Searched ${result.sources.length} local knowledge section(s) and ranked matching passages.`,
+      });
+      return;
+    }
     const day = getUtcDayKey();
     const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
     const remaining = user.owner ? DAILY_CREDITS : usage.remaining;

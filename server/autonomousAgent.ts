@@ -142,7 +142,7 @@ Begin execution. Plan your first tool call.`,
           { role: 'system' as const, content: AUTONOMOUS_SYSTEM_PROMPT },
           ...conversationHistory.map((entry) => ({
             role: entry.role === 'model' ? 'assistant' as const : 'user' as const,
-            content: entry.parts.map((part) => part?.text || '').join('\\n'),
+            content: entry.parts.map((part) => part?.text || '').join('\n'),
           })),
         ];
         const fallback = await generatePlannerText(messages);

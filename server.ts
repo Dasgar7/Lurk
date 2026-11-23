@@ -308,8 +308,10 @@ function markRouteDown(routeId: string, statusOrType: number | string, reason?: 
   } else if (statusOrType === 429 || statusOrType === "429") {
     // Respect provider RetryInfo when available (Google daily quotas can require
     // many hours); otherwise use a short cooldown for transient rate limits.
-    const retrySeconds = reason?.match(/retry(?: in| after|Delay[^0-9]*)\s*(\d+)\s*s/i)?.[1];
-    const retryMs = retrySeconds ? Number(retrySeconds) * 1000 : 0;
+    const retryMatch = reason?.match(/retry(?: in| after|Delay[^0-9]*)\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?/i);
+    const retryMs = retryMatch
+      ? (Number(retryMatch[1] || 0) * 60 * 60 + Number(retryMatch[2] || 0) * 60 + Number(retryMatch[3] || 0)) * 1000
+      : 0;
     const dailyQuota = /requests per day|per day limit exceeded|generatecontentfreetier_requests/i.test(reason || "");
     durationMs = Math.min(24 * 60 * 60 * 1000, Math.max(dailyQuota ? 6 * 60 * 60 * 1000 : 90 * 1000, retryMs));
   }
@@ -1968,13 +1970,15 @@ async function streamSingleKimiCall(
           throw new AgentStageError(
             "kimi_timeout",
             504,
-            formatOpenRouterHttpError(504, "", true)
+            formatOpenRouterHttpError(504, "", true),
+            undefined,
+            content || undefined
           );
         }
         const reason = getAbortReason
           ? getAbortReason()
           : `No data from ${formatHonestModelName(currentModel)} for ${Math.round(providerConfig.firstByteTimeoutMs / 1000)}s`;
-        throw new AgentStageError("kimi_timeout", 504, `${reason} ${diag}`);
+        throw new AgentStageError("kimi_timeout", 504, `${reason} ${diag}`, undefined, content || undefined);
       }
       if (isAbortError(netErr, attemptController.signal)) {
         if (route.via === "openrouter") {

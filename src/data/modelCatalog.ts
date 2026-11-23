@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL_ID = 'auto';
+export const DEFAULT_MODEL_ID = 'gnx-smith';
 
 export type ModelAccess = 'free' | 'paid';
 export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena' | 'gnx';
@@ -205,62 +205,13 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
 ];
 
 export function getAllProviders(): CatalogProvider[] {
-  const curatedMap = new Map<string, CatalogProvider>();
-  const curatedOrder: string[] = [];
-
-  for (const cp of MODEL_PROVIDERS) {
-    curatedMap.set(cp.id, {
-      id: cp.id,
-      label: cp.label,
-      models: [...cp.models],
-    });
-    curatedOrder.push(cp.id);
-  }
-
-  const { models: discovered } = readDiscovered();
-  const unknownProvidersMap = new Map<string, CatalogProvider>();
-
-  for (const dm of discovered) {
-    const catalogModel: CatalogModel = {
-      id: dm.id,
-      label: dm.label,
-      providerId: dm.providerId,
-      via: dm.via,
-      access: 'free',
-      note: dm.note,
-    };
-
-    if (curatedMap.has(dm.providerId)) {
-      const p = curatedMap.get(dm.providerId)!;
-      if (!p.models.some((m) => m.id === dm.id)) {
-        p.models.push(catalogModel);
-      }
-    } else {
-      let p = unknownProvidersMap.get(dm.providerId);
-      if (!p) {
-        p = {
-          id: dm.providerId,
-          label: dm.providerLabel || dm.providerId,
-          models: [],
-        };
-        unknownProvidersMap.set(dm.providerId, p);
-      }
-      if (!p.models.some((m) => m.id === dm.id)) {
-        p.models.push(catalogModel);
-      }
-    }
-  }
-
-  const curatedList = curatedOrder.map((id) => curatedMap.get(id)!);
-  const unknownList = Array.from(unknownProvidersMap.values()).sort((a, b) =>
-    a.label.localeCompare(b.label)
-  );
-
-  return [AUTO_PROVIDER, ...curatedList, ...unknownList];
+  // GNX SMITH preview mode: expose only the first-party GENEX model.
+  const provider = MODEL_PROVIDERS.find((item) => item.id === 'genex');
+  return provider ? [{ ...provider, models: [...provider.models] }] : [];
 }
 
 export function findModel(id: string): CatalogModel | undefined {
-  if (id === 'auto') return AUTO_MODEL;
+  if (id === 'auto') return undefined;
   const providers = getAllProviders();
   for (const provider of providers) {
     const found = provider.models.find((m) => m.id === id);
@@ -270,5 +221,5 @@ export function findModel(id: string): CatalogModel | undefined {
 }
 
 export function isValidModelId(id: unknown): id is string {
-  return typeof id === 'string' && (id === 'auto' || Boolean(findModel(id)));
+  return typeof id === 'string' && Boolean(findModel(id));
 }

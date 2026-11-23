@@ -130,6 +130,6 @@ describe("GNX SMITH greeting behavior", () => {
 
   it("does not swallow a greeting that contains a real question", () => {
     expect(isGnxSmithGreeting("Hey, what is an API?")).toBe(false);
-    expect(answerWithGnxSmith("Hey, what is an API?").confidence).toBe("grounded");
+    expect(answerWithGnxSmith("Hey, what is an API?")).toMatchObject({ confidence: "grounded", reply: expect.stringContaining("two pieces of software") });
   });
 });

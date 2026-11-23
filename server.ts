@@ -9804,13 +9804,26 @@ Output ONLY a single block:
         res.status(400).json({ error: "Describe the image you want GNX PAL to create." });
         return;
       }
+      if (process.env.GNX_PAL_BILLING_ENABLED !== "true") {
+        res.status(402).json({
+          error: "GNX PAL image generation is paused until paid API billing is explicitly enabled with parent/guardian approval.",
+        });
+        return;
+      }
+      const quality = String((req.body as any).quality || "high").toLowerCase();
+      const imageSize = quality === "ultra" ? "4K" : quality === "standard" ? "1K" : "2K";
+      const creditCost = imageSize === "4K" ? 250 : imageSize === "2K" ? 150 : 80;
+      const day = getUtcDayKey();
+      const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
+      if (!user.owner && usage.remaining < creditCost) {
+        res.status(429).json({ error: "Not enough daily Lurk credits for this image quality. Try again after your daily reset." });
+        return;
+      }
       try {
         ensureGeminiKeyConfigured();
-        const quality = String((req.body as any).quality || "high").toLowerCase();
         const imageModel = quality === "standard"
           ? "gemini-3.1-flash-image"
           : (process.env.GNX_PAL_IMAGE_MODEL || "gemini-3-pro-image").trim();
-        const imageSize = quality === "ultra" ? "4K" : quality === "standard" ? "1K" : "2K";
         const aspectRatio = String((req.body as any).aspectRatio || "4:5");
         const allowedRatios = new Set(["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "9:16", "16:9", "21:9"]);
         const safeAspectRatio = allowedRatios.has(aspectRatio) ? aspectRatio : "4:5";
@@ -9843,6 +9856,7 @@ Output ONLY a single block:
         if (byteLength > MAX_ASSET_BYTES) {
           throw new Error("The generated image exceeds Lurk's 8 MB asset limit.");
         }
+        await usageStore.recordUsage(user, day, creditCost);
         res.json({
           intent: "image",
           model: "GNX PAL",

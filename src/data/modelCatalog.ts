@@ -172,7 +172,7 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
         providerId: 'genex',
         via: 'gnx',
         access: 'free',
-        note: 'GENEX self-hosted diffusion engine · open-weight foundation',
+        note: 'GENEX image workflow · FLUX.1 Schnell via Cloudflare Workers AI free allowance',
       },
     ],
   },

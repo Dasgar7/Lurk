@@ -9890,26 +9890,6 @@ Output ONLY a single block:
       const prompt = String(message || "").trim();
       if (!prompt) { res.status(400).json({ error: "Message is required" }); return; }
       const result = answerWithGnxSmith(prompt);
-      if (result.confidence === "limited" && process.env.COARENA_API_KEY) {
-        const generated = await requestGnxSmithFreeInference(
-          process.env.COARENA_API_KEY,
-          prompt,
-          getGnxSmithSystemPrompt(),
-        );
-        if (generated) {
-          res.json({
-            intent: "question",
-            reply: generated.reply,
-            model: "GNX SMITH",
-            inferenceEngine: "DeepSeek V4.1 Flash 1017 · Coarena free tier",
-            knowledgeSources: [],
-            confidence: "limited",
-            toolsUsed: ["free_model_inference"],
-            thinkingSummary: "No local answer matched, so GNX SMITH used its configured free-tier language engine. The generated answer has not been independently verified.",
-          });
-          return;
-        }
-      }
       res.json({
         intent: "question",
         reply: result.reply,
@@ -9917,7 +9897,9 @@ Output ONLY a single block:
         knowledgeSources: result.sources,
         confidence: result.confidence,
         ...(result.toolsUsed ? { toolsUsed: result.toolsUsed } : {}),
-        thinkingSummary: result.toolsUsed?.includes("calculator")
+        thinkingSummary: result.toolsUsed?.includes("greeting")
+          ? "Recognized a simple greeting and replied directly without knowledge retrieval."
+          : result.toolsUsed?.includes("calculator")
           ? "Recognized the arithmetic expression and calculated it with GNX SMITH’s local calculator."
           : result.toolsUsed?.includes("unit_converter")
             ? "Recognized the requested units and converted them with GNX SMITH’s offline unit converter."

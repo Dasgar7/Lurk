@@ -4,7 +4,6 @@ import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
 import { useAuth } from '../contexts/AuthContext';
-import { ModelPicker } from './ModelPicker';
 import { AccountMenu } from './AccountMenu';
 
 interface HomeViewProps {
@@ -369,11 +368,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </button>
 
 
-                <ModelPicker
-                  selectedModelId={selectedModelId || DEFAULT_MODEL_ID}
-                  onSelect={(id) => onSelectModelId?.(id)}
-                  disabled={isAgentBusy}
-                />
+
 
                 {openPopover === 'add' && (
                   <div className="absolute bottom-full left-0 mb-2 z-30 w-[min(260px,calc(100vw-2rem))] bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5">

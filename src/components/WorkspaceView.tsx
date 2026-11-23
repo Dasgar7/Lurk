@@ -1310,6 +1310,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 </div>
                               )}
 
+                              {project.summary === "Chat conversation" && step.toolType === 'image' && step.status === 'done' && assetDataUrl && (
+                                <div className="mt-3 ml-5 overflow-hidden rounded-2xl border border-zinc-800 bg-[#0b0b10]">
+                                  <div className="px-3 py-2 text-[11px] font-medium tracking-wide text-zinc-400">GENERATED IMAGE</div>
+                                  <img
+                                    src={assetDataUrl}
+                                    alt={step.assetPath || step.label || 'Generated image'}
+                                    className="block w-full max-h-[420px] object-contain bg-zinc-950"
+                                  />
+                                </div>
+                              )}
+
                               {/* Collapsed quick previews */}
                               {project.summary !== "Chat conversation" && !isExpanded && (
                                 <div className="ml-5">

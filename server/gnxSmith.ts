@@ -73,6 +73,22 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
   const q = question.trim();
   const lower = q.toLowerCase();
 
+  if (/^(hi|hey|hello|yo|good morning|good afternoon|good evening)[!. ]*$/i.test(q)) {
+    return { reply: "Hey! I’m here and ready to help. What’s on your mind?", sources: [], confidence: "grounded" };
+  }
+  if (/\b(how are you|how's it going|how is it going|what's up)\b/.test(lower)) {
+    return { reply: "I’m here and ready to help. How’s your day going?", sources: [], confidence: "grounded" };
+  }
+  if (/\b(thanks|thank you|appreciate it)\b/.test(lower)) {
+    return { reply: "You’re welcome! Glad I could help.", sources: [], confidence: "grounded" };
+  }
+  if (/^(bye|goodbye|see you|talk later)[!. ]*$/i.test(q)) {
+    return { reply: "See you later!", sources: [], confidence: "grounded" };
+  }
+  if (/\b(what can you do|what are your capabilities|how can you help)\b/.test(lower)) {
+    return { reply: "I can help with everyday questions, explain ideas in simple terms, and work through basic problems using what I’ve learned so far. I’m still an early prototype, so I’ll be upfront when something is beyond my current knowledge.", sources: ["identity.md"], confidence: "grounded" };
+  }
+
   if (/\b(who are you|what are you|introduce yourself|your name|who is gnx smith|what is gnx smith)\b/.test(lower)) {
     const role = field(identity, "Role") || "lightweight everyday assistant";
     const positioning = field(identity, "Positioning") || "quick, clear, dependable help";

@@ -155,6 +155,41 @@ const LurkTypingIndicator: React.FC = () => (
 );
 
 
+const LurkDocumentActivity: React.FC<{ mode: 'reading' | 'writing' }> = ({ mode }) => (
+  <span className={`lurk-document-activity lurk-document-activity--${mode}`} role="img" aria-label={mode === 'reading' ? 'Reading file' : 'Writing file'}>
+    <style>{`
+      .lurk-document-activity{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;flex:0 0 42px;vertical-align:middle;color:#d4d4d8}
+      .lurk-document-activity svg{width:40px;height:40px;overflow:visible;animation:lurk-paper-float 3s ease-in-out infinite}
+      .lurk-document-activity .paper{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;opacity:.5}
+      .lurk-document-activity .ghost{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;opacity:.12}
+      .lurk-document-activity .stroke{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:90;stroke-dashoffset:90;animation:lurk-write-line 4.6s ease-in-out infinite;filter:drop-shadow(0 0 3px currentColor)}
+      .lurk-document-activity .pen{fill:#0e0e10;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 3px currentColor);animation:lurk-pen-travel 4.6s ease-in-out infinite}
+      .lurk-document-activity .halo{fill:currentColor;opacity:.06;transform-origin:center;animation:lurk-paper-breathe 3s ease-in-out infinite}
+      .lurk-document-activity .scan{display:none}
+      .lurk-document-activity--reading .stroke{animation-name:lurk-read-line;animation-duration:3.8s}
+      .lurk-document-activity--reading .pen{display:none}
+      .lurk-document-activity--reading .scan{display:block;stroke:currentColor;stroke-width:1.5;opacity:.7;filter:drop-shadow(0 0 3px currentColor);animation:lurk-read-scan 2.2s ease-in-out infinite}
+      @keyframes lurk-write-line{0%,8%{stroke-dashoffset:90;opacity:.25}65%,88%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:.25}}
+      @keyframes lurk-read-line{0%,100%{opacity:.18}45%{opacity:.9}}
+      @keyframes lurk-pen-travel{0%,5%{transform:translate(0,0) rotate(35deg);opacity:0}12%{opacity:1}28%{transform:translate(10px,0) rotate(35deg)}48%{transform:translate(-1px,7px) rotate(35deg)}68%{transform:translate(10px,14px) rotate(35deg)}82%,100%{transform:translate(10px,14px) rotate(35deg);opacity:0}}
+      @keyframes lurk-read-scan{0%{transform:translateY(0);opacity:0}15%{opacity:.85}85%{opacity:.85}100%{transform:translateY(22px);opacity:0}}
+      @keyframes lurk-paper-float{50%{transform:translateY(-1px)}}
+      @keyframes lurk-paper-breathe{50%{transform:scale(1.12);opacity:.12}}
+      @media(prefers-reduced-motion:reduce){.lurk-document-activity *{animation-duration:8s!important}}
+    `}</style>
+    <svg viewBox="0 0 120 112" aria-hidden="true">
+      <circle className="halo" cx="60" cy="56" r="48"/>
+      <rect className="paper" x="26" y="14" width="68" height="84" rx="8"/>
+      <path className="ghost" d="M38 42q4-10 8 0t8 0t8 0t8 0t8 0M38 58q4-8 8 0t8 0t8 0t8 0t8 0M38 74q4-10 8 0t8 0t8 0"/>
+      <path className="stroke" d="M38 42q4-10 8 0t8 0t8 0t8 0t8 0"/>
+      <path className="stroke" d="M38 58q4-8 8 0t8 0t8 0t8 0t8 0"/>
+      <path className="stroke" d="M38 74q4-10 8 0t8 0t8 0"/>
+      <path className="scan" d="M34 34H86"/>
+      <g className="pen" transform="translate(40 42)"><path d="M0 0L-3.5-9V-32H3.5V-9Z"/><path fill="none" d="M-3.5-9H3.5M-3.5-28H3.5"/></g>
+    </svg>
+  </span>
+);
+
 const LurkThinkingIndicator: React.FC = () => (
   <span className="lurk-thinking-indicator" role="img" aria-label="Thinking">
     <style>{`
@@ -1203,11 +1238,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
                         {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
-                          const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
-                          const isThinking = step.status === 'running' && /thinking/i.test(step.liveLabel || step.label);
+                          const activityLabel = step.liveLabel || step.label;
+                          const isWriting = step.status === 'running' && /\\b(writing|editing|creating|generating|typing)\\b/i.test(activityLabel);
+                          const isReading = step.status === 'running' && /\\b(reading|opening|inspecting|loading)\\b/i.test(activityLabel);
+                          const isDocumentActivity = isWriting || isReading;
+                          const isThinking = step.status === 'running' && /thinking/i.test(activityLabel);
                           const displayLabel =
                             project.summary === 'Chat conversation' && step.status === 'running'
-                              ? (isThinking ? 'Thinking' : 'Working')
+                              ? (isThinking ? 'Thinking' : isDocumentActivity ? activityLabel : activityLabel && activityLabel !== step.label ? activityLabel : 'Working')
                               : step.status === 'running' && step.liveLabel
                               ? step.liveLabel
                               : step.label;
@@ -1234,7 +1272,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className={project.summary === "Chat conversation" && !isThinking ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  isThinking ? <LurkThinkingIndicator /> : <LurkTypingIndicator />
+                                  isThinking ? <LurkThinkingIndicator /> : isDocumentActivity ? <LurkDocumentActivity mode={isReading ? 'reading' : 'writing'} /> : <LurkTypingIndicator />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (

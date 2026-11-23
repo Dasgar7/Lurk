@@ -1,5 +1,5 @@
 import unittest
-from app import dimensions, promptcraft
+from core import dimensions, promptcraft
 
 
 class GnxPalEngineTests(unittest.TestCase):
@@ -21,8 +21,7 @@ class GnxPalEngineTests(unittest.TestCase):
         self.assertIn("intentional lighting", result)
 
     def test_promptcraft_rejects_empty_prompt(self):
-        from fastapi import HTTPException
-        with self.assertRaises(HTTPException):
+        with self.assertRaises(ValueError):
             promptcraft("   ")
 
 

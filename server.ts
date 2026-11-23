@@ -9863,77 +9863,130 @@ Output ONLY a single block:
         res.status(429).json({ error: "Not enough daily Lurk credits for this image quality. Try again after your daily reset." });
         return;
       }
-      const cloudflareAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
-      const cloudflareToken = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
-      if (!cloudflareAccountId || !cloudflareToken) {
-        res.status(503).json({
-          error: "GNX PAL is not connected yet. Add the Cloudflare Workers AI credentials to the backend environment; no paid fallback is configured.",
+      const requestedAspectRatio = String((req.body as any).aspectRatio || "1:1");
+      const allowedRatios = new Set(["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "9:16", "16:9", "21:9"]);
+      const safeRequestedAspectRatio = allowedRatios.has(requestedAspectRatio) ? requestedAspectRatio : "1:1";
+      const failures: string[] = [];
+      let imageBase64 = "";
+      let mimeType = "image/jpeg";
+      let imageModel = "";
+      let providerSeed: unknown = undefined;
+      let actualAspectRatio = "1:1";
+
+      // NVIDIA is the primary free image provider, using the key already configured for Lurk.
+      // Chat-only providers are deliberately excluded unless they expose a verified free image API.
+      if (hasValidNvidiaKey()) {
+        try {
+          const resolution = imageSize === "standard" ? "480_1_1" : "720_1_1";
+          const response = await fetch("https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${providerConfig.apiKey}`,
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+            },
+            body: JSON.stringify({
+              model_mode: "text2image",
+              prompt: prompt.slice(0, 20000),
+              resolution,
+              num_inference_steps: imageSize === "standard" ? 25 : 35,
+            }),
+            signal: AbortSignal.timeout(240000),
+          });
+          const payload = await response.json().catch(() => ({})) as Record<string, any>;
+          if (!response.ok) {
+            const message = String(payload?.error?.message || payload?.detail || payload?.message || `NVIDIA returned HTTP ${response.status}`);
+            throw new Error(message.slice(0, 240));
+          }
+          imageBase64 = typeof payload.b64_image === "string" ? payload.b64_image : "";
+          if (!imageBase64) throw new Error("NVIDIA returned no image data in b64_image.");
+          imageModel = "GNX PAL · NVIDIA Cosmos3 Nano";
+          mimeType = "image/jpeg";
+          providerSeed = payload.seed;
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "NVIDIA image generation failed.";
+          failures.push(`NVIDIA: ${message}`);
+          console.warn("[GNX PAL] NVIDIA image provider failed:", message);
+        }
+      } else {
+        failures.push("NVIDIA: no NVIDIA API key is configured on the backend.");
+      }
+
+      // Cloudflare is optional and only used when its free credentials are already configured.
+      if (!imageBase64) {
+        const cloudflareAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+        const cloudflareToken = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
+        if (cloudflareAccountId && cloudflareToken) {
+          try {
+            const steps = imageSize === "ultra" ? 8 : imageSize === "high" ? 6 : 4;
+            const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                "Authorization": `Bearer ${cloudflareToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                prompt: prompt.slice(0, 2048),
+                steps,
+                ...((Number.isInteger(Number((req.body as any).seed)) && Number((req.body as any).seed) >= 0)
+                  ? { seed: Number((req.body as any).seed) }
+                  : {}),
+              }),
+              signal: AbortSignal.timeout(240000),
+            });
+            const payload = await response.json().catch(() => ({})) as Record<string, any>;
+            const result = (payload.result && typeof payload.result === "object")
+              ? payload.result as Record<string, any>
+              : payload;
+            if (!response.ok || payload.success === false) {
+              const message = Array.isArray(payload.errors)
+                ? payload.errors.map((entry: any) => String(entry?.message || entry?.code || "")).filter(Boolean).join("; ")
+                : `Cloudflare returned HTTP ${response.status}`;
+              throw new Error(message || "Cloudflare image generation failed.");
+            }
+            imageBase64 = typeof result.image === "string" ? result.image : "";
+            if (!imageBase64) throw new Error("Cloudflare returned no image data.");
+            imageModel = "GNX PAL · FLUX.1 Schnell";
+            mimeType = "image/jpeg";
+            providerSeed = result.seed;
+          } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Cloudflare image generation failed.";
+            failures.push(`Cloudflare: ${message}`);
+            console.warn("[GNX PAL] Cloudflare image provider failed:", message);
+          }
+        }
+      }
+
+      if (!imageBase64) {
+        res.status(failures.some((entry) => /429|quota|rate limit|too many requests/i.test(entry)) ? 429 : 503).json({
+          error: `GNX PAL could not generate an image with the currently configured free providers. ${failures.join(" | ")}`,
+          providersChecked: failures.length,
+          paidFallback: false,
         });
         return;
       }
-      try {
-        const requestedAspectRatio = String((req.body as any).aspectRatio || "1:1");
-        const allowedRatios = new Set(["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "9:16", "16:9", "21:9"]);
-        const safeRequestedAspectRatio = allowedRatios.has(requestedAspectRatio) ? requestedAspectRatio : "1:1";
-        const steps = imageSize === "ultra" ? 8 : imageSize === "high" ? 6 : 4;
-        const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${cloudflareToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            prompt: prompt.slice(0, 2048),
-            steps,
-            ...((Number.isInteger(Number((req.body as any).seed)) && Number((req.body as any).seed) >= 0)
-              ? { seed: Number((req.body as any).seed) }
-              : {}),
-          }),
-          signal: AbortSignal.timeout(240000),
-        });
-        const payload = await response.json().catch(() => ({})) as Record<string, any>;
-        const result = (payload.result && typeof payload.result === "object")
-          ? payload.result as Record<string, any>
-          : payload;
-        if (!response.ok || payload.success === false) {
-          const cloudflareMessage = Array.isArray(payload.errors)
-            ? payload.errors.map((entry: any) => String(entry?.message || entry?.code || "")).filter(Boolean).join("; ")
-            : "";
-          const quotaExceeded = response.status === 429 || /neuron|quota|daily limit|rate limit/i.test(cloudflareMessage);
-          res.status(quotaExceeded ? 429 : response.status === 403 ? 503 : 502).json({
-            error: quotaExceeded
-              ? "GNX PAL has reached the Cloudflare Workers AI free daily allowance. No paid fallback will be used; try again after 00:00 UTC."
-              : cloudflareMessage || "Cloudflare Workers AI could not generate this image. Check the account ID, API token permissions, and Workers Free plan access.",
-          });
-          return;
-        }
-        const imageBase64 = typeof result.image === "string" ? result.image : "";
-        if (!imageBase64) throw new Error("Cloudflare Workers AI returned no image data.");
-        const mimeType = "image/jpeg";
-        const byteLength = Buffer.from(imageBase64, "base64").byteLength;
-        if (byteLength > MAX_ASSET_BYTES) throw new Error("The generated image exceeds Lurk's 8 MB asset limit.");
-        await usageStore.recordUsage(user, day, creditCost);
-        res.json({
-          intent: "image",
-          model: "GNX PAL",
-          imageModel: "GNX PAL Alpha · FLUX.1 Schnell",
-          imageSize,
-          aspectRatio: "1:1",
-          requestedAspectRatio: safeRequestedAspectRatio,
-          imageBase64,
-          mimeType,
-          byteLength,
-          seed: result.seed,
-          imagePrompt: prompt,
-          steps,
-          reply: "Your image is ready.",
-        });
-      } catch (error: unknown) {
-        const messageText = error instanceof Error ? error.message : "Image generation failed.";
-        console.warn("[GNX PAL] Cloudflare Workers AI request failed:", messageText);
-        res.status(502).json({ error: messageText });
+
+      const byteLength = Buffer.from(imageBase64, "base64").byteLength;
+      if (byteLength > MAX_ASSET_BYTES) {
+        res.status(413).json({ error: "The generated image exceeds Lurk's 8 MB asset limit." });
+        return;
       }
+      await usageStore.recordUsage(user, day, creditCost);
+      res.json({
+        intent: "image",
+        model: "GNX PAL",
+        imageModel,
+        imageSize,
+        aspectRatio: actualAspectRatio,
+        requestedAspectRatio: safeRequestedAspectRatio,
+        imageBase64,
+        mimeType,
+        byteLength,
+        seed: providerSeed,
+        imagePrompt: prompt,
+        reply: "Your image is ready.",
+      });
       return;
     }
     if (modelId === "gnx-smith") {

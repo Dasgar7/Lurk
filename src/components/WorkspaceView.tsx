@@ -1158,7 +1158,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           const isExpanded = !!expandedStepIds[step.id];
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
                           const displayLabel =
-                            step.status === 'running' && step.liveLabel
+                            project.summary === 'Chat conversation' && step.status === 'running'
+                              ? 'Working'
+                              : step.status === 'running' && step.liveLabel
                               ? step.liveLabel
                               : step.label;
                           const matchedAssetFile =

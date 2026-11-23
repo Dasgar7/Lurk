@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { ModelPicker } from './ModelPicker';
 import { GnxPalGenerationCard } from './GnxPalGenerationCard';
 import {
   Play,
@@ -1644,11 +1643,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   <div className="flex items-center justify-between gap-2 mt-2 select-none">
                     {/* Left Group: (+) Plus, Model Selector, Plan */}
                     <div className="flex items-center gap-1 min-w-0">
-                      <ModelPicker
-                        selectedModelId={selectedModelId || DEFAULT_MODEL_ID}
-                        onSelect={(id) => onSelectModelId?.(id)}
-                        disabled={isAgentBusy}
-                      />
+
                       {/* Plus button with quick suggestions */}
                       <div className="relative" ref={plusMenuRef}>
                         <button

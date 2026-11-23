@@ -229,16 +229,17 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
   if (isGnxSmithGreeting(question)) {
     return { reply: "Hi! How can I help you today?", sources: [], confidence: "grounded", toolsUsed: ["greeting"] };
   }
-  const calculation = calculateGnxSmithArithmetic(question);
+  const prompt = question.trim().replace(/^(?:hey|hi|hello|hiya|howdy)[,\\s!]+/i, "").trim() || question;
+  const calculation = calculateGnxSmithArithmetic(prompt);
   if (calculation !== null) {
     return { reply: calculation, sources: [], confidence: "grounded", toolsUsed: ["calculator"] };
   }
-  const conversion = convertGnxSmithUnits(question);
+  const conversion = convertGnxSmithUnits(prompt);
   if (conversion !== null) {
     return { reply: conversion, sources: [], confidence: "grounded", toolsUsed: ["unit_converter"] };
   }
 
-  const example = retrieveExample(question);
+  const example = retrieveExample(prompt);
   if (example) {
     return {
       reply: example.answer,
@@ -250,7 +251,7 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
 
   // Do not dump behavior documents into chat as a substitute for an answer.
   return {
-    reply: "I’m GNX SMITH, an experimental local assistant. I don’t have a reliable answer to that in my current knowledge base yet. If a free inference engine is configured, Lurk can use it for questions that local tools and examples cannot answer.",
+    reply: "I’m not sure about that yet. Could you rephrase it or add a little context?",
     sources: [],
     confidence: "limited",
   };

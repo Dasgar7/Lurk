@@ -268,6 +268,28 @@ export function createGitHubConnectorRouter(frontendUrl: string) {
     } catch (error) { safeError(res, error); }
   });
 
+  router.post("/github/repos/create", async (req, res) => {
+    try {
+      const idToken = getIdToken(req);
+      const { uid } = await verifyFirebaseIdToken(idToken);
+      const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+      const description = typeof req.body?.description === "string" ? req.body.description.trim().slice(0, 350) : "";
+      const isPrivate = req.body?.private !== false;
+      if (!/^[a-zA-Z0-9._-]{1,100}$/.test(name) || name === "." || name === "..") {
+        res.status(400).json({ error: "Use a valid repository name (letters, numbers, dots, hyphens, or underscores)." });
+        return;
+      }
+      const connection = await readConnection(uid, idToken);
+      if (!connection?.encryptedToken) { res.status(409).json({ error: "Connect GitHub first." }); return; }
+      const created = await githubRequest(decryptToken(connection.encryptedToken), "/user/repos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description, private: isPrivate, auto_init: true }),
+      });
+      res.status(201).json({ repository: { id: created.id, name: created.name, fullName: created.full_name, private: created.private, defaultBranch: created.default_branch, description: created.description, htmlUrl: created.html_url, updatedAt: created.updated_at } });
+    } catch (error) { safeError(res, error); }
+  });
+
   router.post("/github/file/read", async (req, res) => {
     try {
       const idToken = getIdToken(req);

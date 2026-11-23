@@ -306,7 +306,12 @@ function markRouteDown(routeId: string, statusOrType: number | string, reason?: 
   ) {
     durationMs = 30 * 60 * 1000; // 30 min
   } else if (statusOrType === 429 || statusOrType === "429") {
-    durationMs = 90 * 1000; // 90 s
+    // Respect provider RetryInfo when available (Google daily quotas can require
+    // many hours); otherwise use a short cooldown for transient rate limits.
+    const retrySeconds = reason?.match(/retry(?: in| after|Delay[^0-9]*)\s*(\d+)\s*s/i)?.[1];
+    const retryMs = retrySeconds ? Number(retrySeconds) * 1000 : 0;
+    const dailyQuota = /requests per day|per day limit exceeded|generatecontentfreetier_requests/i.test(reason || "");
+    durationMs = Math.min(24 * 60 * 60 * 1000, Math.max(dailyQuota ? 6 * 60 * 60 * 1000 : 90 * 1000, retryMs));
   }
   circuitBreaker.set(routeId, {
     downUntil: Date.now() + durationMs,
@@ -715,14 +720,15 @@ function pickAutoRoute(
         ]
       : task === "write"
       ? [
-          "gemini-2.5-flash",
-          "co:deepseek-v4-1-flash-1017",
-          "co:gpt-6-luna",
+          // Prefer configured high-capability free coding/text routes before
+          // Gemini; Gemini 2.5 Flash is a last-resort fallback, not the default.
+          "nv:deepseek-ai/deepseek-v4.1-flash",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
           "groq:openai/gpt-oss-120b",
           "or:baidu/ernie-5.5-flash-preview:free",
           "or:nvidia/nemotron-3-ultra-550b-a55b:free",
+          "gemini-2.5-flash",
         ]
       : task === "check" || task === "repair"
       ? [
@@ -2692,7 +2698,7 @@ async function callKimiK3(
   const attemptErrors: string[] = [];
   let accumulatedPartial = "";
 
-  const maxAutoAttempts = task === "chat" ? 7 : 3;
+  const maxAutoAttempts = task === "chat" ? 7 : 6;
   for (let autoAttempt = 0; autoAttempt <= maxAutoAttempts; autoAttempt++) {
     let currentRoute: ActiveModelRoute | null = null;
     if (

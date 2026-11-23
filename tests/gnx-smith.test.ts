@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { answerWithGnxSmith, calculateGnxSmithArithmetic, convertGnxSmithUnits } from "../server/gnxSmith";
+import { answerWithGnxSmith, calculateGnxSmithArithmetic, convertGnxSmithUnits, isGnxSmithGreeting } from "../server/gnxSmith";
 
 describe("GNX SMITH arithmetic", () => {
   it("answers the reported natural-language arithmetic question", () => {
@@ -113,5 +113,23 @@ describe("GNX SMITH paraphrase retrieval benchmark", () => {
     const grounded = prompts.filter((prompt) => answerWithGnxSmith(prompt).confidence === "grounded");
     expect(grounded.length).toBeGreaterThanOrEqual(10);
     expect(answerWithGnxSmith("Tell me about the moon").confidence).toBe("limited");
+  });
+});
+
+describe("GNX SMITH greeting behavior", () => {
+  it("answers simple greetings naturally without falling through to knowledge retrieval", () => {
+    for (const prompt of ["Hey", "hey!", "Hello", "Hi", "hi there", "Good morning"]) {
+      expect(answerWithGnxSmith(prompt)).toMatchObject({
+        reply: "Hi! How can I help you today?",
+        confidence: "grounded",
+        sources: [],
+        toolsUsed: ["greeting"],
+      });
+    }
+  });
+
+  it("does not swallow a greeting that contains a real question", () => {
+    expect(isGnxSmithGreeting("Hey, what is an API?")).toBe(false);
+    expect(answerWithGnxSmith("Hey, what is an API?").confidence).toBe("grounded");
   });
 });

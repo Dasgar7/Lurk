@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 
 export interface GnxSmithAnswer { reply: string; sources: string[]; confidence: "grounded" | "limited"; toolsUsed?: string[]; }
 
@@ -148,6 +149,9 @@ function loadConversationExamples(): ConversationExample[] {
   if (cachedConversationExamples) return cachedConversationExamples;
   const moduleDir = runtimeDirectory();
   const candidates = [
+    path.join(moduleDir, "gnx-smith", "train.jsonl.gz"),
+    path.join(moduleDir, "..", "server", "gnx-smith", "train.jsonl.gz"),
+    path.join(process.cwd(), "server", "gnx-smith", "train.jsonl.gz"),
     path.join(moduleDir, "gnx-smith", "train.jsonl"),
     path.join(moduleDir, "..", "server", "gnx-smith", "train.jsonl"),
     path.join(process.cwd(), "server", "gnx-smith", "train.jsonl"),
@@ -155,7 +159,8 @@ function loadConversationExamples(): ConversationExample[] {
   for (const file of candidates) {
     try {
       if (!fs.existsSync(file)) continue;
-      cachedConversationExamples = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).flatMap((line) => {
+      const corpus = file.endsWith(".gz") ? gunzipSync(fs.readFileSync(file)).toString("utf8") : fs.readFileSync(file, "utf8");
+      cachedConversationExamples = corpus.split(/\r?\n/).filter(Boolean).flatMap((line) => {
         try {
           const messages = JSON.parse(line)?.messages;
           const user = messages?.findLast((item: any) => item?.role === "user")?.content;

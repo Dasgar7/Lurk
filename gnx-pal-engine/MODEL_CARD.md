@@ -1,20 +1,24 @@
 # GNX PAL Alpha
 
 **Developer:** GENEX  
-**Stage:** Alpha inference engine  
+**Stage:** Alpha application workflow  
 **Task:** Text-to-image generation
 
 ## Model provenance
 
-GNX PAL Alpha currently runs the publicly released `black-forest-labs/FLUX.1-schnell` checkpoint as its diffusion foundation. The upstream model card describes it as a 12-billion-parameter rectified-flow transformer and lists the Apache 2.0 license. The upstream weights are not GENEX-owned or GENEX-trained.
+GNX PAL Alpha currently invokes Cloudflare Workers AI model `@cf/black-forest-labs/flux-1-schnell`. The model is a Cloudflare-hosted inference endpoint for the Black Forest Labs FLUX.1 Schnell foundation. The upstream weights are not GENEX-owned or GENEX-trained.
 
-GENEX-owned components include the inference service, API contract, promptcraft module, output profiles, seeded variation orchestration, Lurk integration, and local resize/detail tool.
+GENEX-owned components include the Lurk image-generation interface, request validation, prompt handling, provider integration, result processing, and future tool contracts. The current route uses Cloudflare Workers AI's documented REST API and does not call Gemini or a paid fallback.
+
+## Free-tier constraint
+
+The intended deployment is Cloudflare Workers Free only, with its daily Workers AI free allocation. Requests should stop when the free allowance is exhausted. Do not enable Workers Paid, prepaid credits, or paid fallbacks. If the Cloudflare account is on a paid Workers plan, usage above the free daily allowance may be billed; verify the account plan before configuring credentials.
 
 ## Roadmap toward proprietary weights
 
 1. Collect or commission a licensed, documented image-caption dataset.
 2. Establish a reproducible evaluation set and baseline.
-3. Train a small LoRA/adaptor for a defined GENEX visual identity.
+3. Train a small LoRA/adaptor for a defined GENEX visual identity using genuinely free compute only.
 4. Evaluate quality, prompt fidelity, safety, and regressions.
 5. Only then consider larger-scale training and a separately versioned GNX PAL checkpoint.
 

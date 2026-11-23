@@ -104,16 +104,48 @@ const STEP_POSITIONS = [14, 38, 62, 86];
 const LurkTypingIndicator: React.FC = () => (
   <div className="lurk-typing-indicator" role="status" aria-label="Lurk is typing">
     <style>{`
-      .lurk-typing-indicator { display:inline-grid; grid-template-columns:repeat(3,8px); gap:5px; padding:5px 2px; }
-      .lurk-typing-indicator i { width:8px; height:8px; border-radius:50%; background:#fff; opacity:.14; animation:lurk-dot-chase 1.6s cubic-bezier(.4,0,.2,1) infinite; animation-delay:calc((var(--n) - 8) * .2s); }
-      .lurk-typing-indicator i.core { animation:lurk-dot-core 1.6s ease-in-out infinite; }
-      @keyframes lurk-dot-chase { 0% { opacity:1; transform:scale(1.12); box-shadow:0 0 9px rgba(255,255,255,.45); } 50%,100% { opacity:.14; transform:scale(.82); box-shadow:0 0 0 transparent; } }
-      @keyframes lurk-dot-core { 0%,100% { opacity:.14; transform:scale(.7); } 50% { opacity:.55; transform:scale(1); } }
-      @media (prefers-reduced-motion:reduce) { .lurk-typing-indicator i { animation-duration:3.2s; } }
+      .lurk-typing-indicator {
+        display: inline-grid;
+        grid-template-columns: repeat(3, 20px);
+        gap: 14px;
+        padding: 7px 2px;
+        color: #fff;
+      }
+      .lurk-typing-indicator i {
+        display: block;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: .14;
+        animation: lurk-dot-chase 1.6s cubic-bezier(.4,0,.2,1) infinite;
+        animation-delay: calc((var(--n) - 8) * .2s);
+        will-change: opacity, transform;
+      }
+      .lurk-typing-indicator i.core {
+        animation: lurk-dot-core 1.6s ease-in-out infinite;
+      }
+      @keyframes lurk-dot-chase {
+        0% { opacity: 1; transform: scale(1.12); box-shadow: 0 0 18px rgba(255,255,255,.45); }
+        50%, 100% { opacity: .14; transform: scale(.82); box-shadow: 0 0 0 transparent; }
+      }
+      @keyframes lurk-dot-core {
+        0%, 100% { opacity: .14; transform: scale(.7); }
+        50% { opacity: .55; transform: scale(1); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lurk-typing-indicator i { animation-duration: 3.2s; }
+      }
     `}</style>
-    <i style={{'--n':0} as React.CSSProperties} /><i style={{'--n':1} as React.CSSProperties} /><i style={{'--n':2} as React.CSSProperties} />
-    <i style={{'--n':7} as React.CSSProperties} /><i className="core" /><i style={{'--n':3} as React.CSSProperties} />
-    <i style={{'--n':6} as React.CSSProperties} /><i style={{'--n':5} as React.CSSProperties} /><i style={{'--n':4} as React.CSSProperties} />
+    <i style={{ '--n': 0 } as React.CSSProperties} />
+    <i style={{ '--n': 1 } as React.CSSProperties} />
+    <i style={{ '--n': 2 } as React.CSSProperties} />
+    <i style={{ '--n': 7 } as React.CSSProperties} />
+    <i className="core" />
+    <i style={{ '--n': 3 } as React.CSSProperties} />
+    <i style={{ '--n': 6 } as React.CSSProperties} />
+    <i style={{ '--n': 5 } as React.CSSProperties} />
+    <i style={{ '--n': 4 } as React.CSSProperties} />
   </div>
 );
 

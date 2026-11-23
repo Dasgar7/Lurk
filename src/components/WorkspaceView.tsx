@@ -153,6 +153,39 @@ const LurkTypingIndicator: React.FC = () => (
   </span>
 );
 
+
+const LurkThinkingIndicator: React.FC = () => (
+  <span className="lurk-thinking-indicator" role="img" aria-label="Thinking">
+    <style>{`
+      .lurk-thinking-indicator{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:0 0 20px;vertical-align:middle;color:#d4d4d8}
+      .lurk-thinking-indicator svg{width:20px;height:20px;overflow:visible;animation:lurk-think-float 3s ease-in-out infinite}
+      .lurk-thinking-indicator .base,.lurk-thinking-indicator .run{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+      .lurk-thinking-indicator .base{stroke-width:2.2;opacity:.2}
+      .lurk-thinking-indicator .run{stroke-width:2.6;stroke-dasharray:24 76;stroke-dashoffset:24;animation:lurk-think-travel 2.2s cubic-bezier(.45,.05,.35,1) infinite;filter:drop-shadow(0 0 3px currentColor)}
+      .lurk-thinking-indicator .fold.base{stroke-width:1.6;opacity:.14}
+      .lurk-thinking-indicator .fold.run{stroke-width:1.8;stroke-dasharray:30 70;stroke-dashoffset:30;animation-duration:2.2s}
+      .lurk-thinking-indicator .node{fill:currentColor;opacity:.18;transform-box:fill-box;transform-origin:center;animation:lurk-think-fire 2.2s ease-in-out infinite}
+      @keyframes lurk-think-travel{to{stroke-dashoffset:-76}}
+      @keyframes lurk-think-fire{0%,100%{opacity:.18;transform:scale(.8)}18%{opacity:1;transform:scale(1.9);filter:drop-shadow(0 0 4px currentColor)}40%{opacity:.18;transform:scale(.8)}}
+      @keyframes lurk-think-float{50%{transform:translateY(-1px)}}
+      @media(prefers-reduced-motion:reduce){.lurk-thinking-indicator svg,.lurk-thinking-indicator .run,.lurk-thinking-indicator .node{animation-duration:5s}}
+    `}</style>
+    <svg viewBox="0 0 120 112" aria-hidden="true">
+      <defs><g id="lurk-thinking-half">
+        <path className="base" d="M60 18C52 10 38 12 33 22C22 22 14 32 18 43C10 50 11 64 20 69C18 80 26 90 36 90C41 98 54 100 60 94" pathLength="100"/>
+        <path className="run" d="M60 18C52 10 38 12 33 22C22 22 14 32 18 43C10 50 11 64 20 69C18 80 26 90 36 90C41 98 54 100 60 94" pathLength="100"/>
+        <path className="fold base" d="M33 22C38 34 48 34 52 28"/><path className="fold run" style={{animationDelay:'.3s'}} d="M33 22C38 34 48 34 52 28"/>
+        <path className="fold base" d="M18 43C28 46 34 42 38 50C42 56 50 54 54 48"/><path className="fold run" style={{animationDelay:'.6s'}} d="M18 43C28 46 34 42 38 50C42 56 50 54 54 48"/>
+        <path className="fold base" d="M20 69C30 66 36 70 40 62C44 56 50 62 54 66"/><path className="fold run" style={{animationDelay:'.9s'}} d="M20 69C30 66 36 70 40 62C44 56 50 62 54 66"/>
+        <path className="fold base" d="M36 90C38 80 46 78 50 72"/><path className="fold run" style={{animationDelay:'1.2s'}} d="M36 90C38 80 46 78 50 72"/>
+        <circle className="node" style={{animationDelay:'.2s'}} cx="38" cy="30" r="2.2"/><circle className="node" style={{animationDelay:'.5s'}} cx="38" cy="50" r="2.2"/><circle className="node" style={{animationDelay:'.8s'}} cx="40" cy="62" r="2.2"/><circle className="node" style={{animationDelay:'1.1s'}} cx="48" cy="76" r="2.2"/><circle className="node" style={{animationDelay:'1.4s'}} cx="26" cy="56" r="2.2"/>
+      </g></defs>
+      <use href="#lurk-thinking-half"/><use href="#lurk-thinking-half" transform="matrix(-1 0 0 1 120 0)"/>
+      <path d="M60 18V94" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity=".16"/>
+    </svg>
+  </span>
+);
+
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
   settings,
@@ -1157,6 +1190,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
                           const isExpanded = !!expandedStepIds[step.id];
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing)\b/i.test(step.liveLabel || step.label);
+                          const isThinking = step.status === 'running' && /thinking/i.test(step.liveLabel || step.label);
                           const displayLabel =
                             project.summary === 'Chat conversation' && step.status === 'running'
                               ? 'Working'
@@ -1186,7 +1220,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  <LurkTypingIndicator />
+                                  {isThinking ? <LurkThinkingIndicator /> : <LurkTypingIndicator />}
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (

@@ -1,5 +1,6 @@
 import { AGENT_TOOLS, executeAgentTool, ToolExecutionResult } from './agentTools';
 import { GoogleGenAI } from '@google/genai';
+import { generatePlannerText } from './llmFallback';
 
 export interface AgentStepExecution {
   stepIndex: number;
@@ -79,6 +80,7 @@ export async function runAutonomousLoop(
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+  let geminiDisabledUntil = 0;
 
   let conversationHistory: Array<{ role: 'user' | 'model'; parts: any[] }> = [
     {
@@ -103,7 +105,7 @@ Begin execution. Plan your first tool call.`,
     let toolArgs: Record<string, any> = {};
 
     // 1. LLM Decision or Deterministic Tool Matcher
-    if (ai) {
+    if (ai && geminiDisabledUntil <= Date.now()) {
       try {
         const response = await ai.models.generateContent({
           model: 'gemini-2.5-flash',
@@ -123,7 +125,36 @@ Begin execution. Plan your first tool call.`,
           toolArgs = parsed.action?.args || {};
         }
       } catch (err: any) {
-        console.log(`[AutonomousAgent] LLM step error: ${err.message}`);
+        const message = String(err?.message || err);
+        const quotaLimited = /429|RESOURCE_EXHAUSTED|quota exceeded|rate.?limit|per day/i.test(message);
+        if (quotaLimited) {
+          // Google free-tier daily quotas can remain exhausted for hours.
+          geminiDisabledUntil = Date.now() + (/per day|requests per day|GenerateRequestsPerDay/i.test(message) ? 6 * 60 * 60 * 1000 : 90 * 1000);
+        }
+        console.log('[AutonomousAgent] Primary planner unavailable; trying configured fallback providers.');
+      }
+    }
+
+    // 1b. Provider failover. Preserve the same conversation and task state.
+    if (!toolName) {
+      try {
+        const messages = [
+          { role: 'system' as const, content: AUTONOMOUS_SYSTEM_PROMPT },
+          ...conversationHistory.map((entry) => ({
+            role: entry.role === 'model' ? 'assistant' as const : 'user' as const,
+            content: entry.parts.map((part) => part?.text || '').join('\\n'),
+          })),
+        ];
+        const fallback = await generatePlannerText(messages);
+        const jsonMatch = fallback.text.match(/\\{[\\s\\S]*\\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          thought = parsed.thought || '';
+          toolName = parsed.action?.tool || '';
+          toolArgs = parsed.action?.args || {};
+        }
+      } catch {
+        console.log('[AutonomousAgent] Configured fallback providers unavailable; using safe deterministic routing.');
       }
     }
 

@@ -9912,6 +9912,49 @@ Output ONLY a single block:
         failures.push("NVIDIA: no NVIDIA API key is configured on the backend.");
       }
 
+      // NVIDIA's older Stable Diffusion 3 Medium free endpoint is deprecated but may
+      // remain available during its transition window. Try it only after Cosmos fails.
+      if (!imageBase64 && hasValidNvidiaKey()) {
+        try {
+          const response = await fetch("https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${providerConfig.apiKey}`,
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+            },
+            body: JSON.stringify({
+              aspect_ratio: ["1:1", "16:9", "9:16", "5:4", "4:5", "3:2", "2:3"].includes(safeRequestedAspectRatio) ? safeRequestedAspectRatio : "1:1",
+              cfg_scale: 5,
+              mode: "text-to-image",
+              model: "sd3",
+              output_format: "jpeg",
+              prompt: prompt.slice(0, 10000),
+              steps: imageSize === "standard" ? 30 : 50,
+              ...((Number.isInteger(Number((req.body as any).seed)) && Number((req.body as any).seed) >= 0)
+                ? { seed: Number((req.body as any).seed) }
+                : {}),
+            }),
+            signal: AbortSignal.timeout(240000),
+          });
+          const payload = await response.json().catch(() => ({})) as Record<string, any>;
+          if (!response.ok) {
+            const message = String(payload?.detail || payload?.title || payload?.error?.message || `NVIDIA SD3 returned HTTP ${response.status}`);
+            throw new Error(message.slice(0, 240));
+          }
+          imageBase64 = typeof payload.image === "string" ? payload.image : "";
+          if (!imageBase64) throw new Error("NVIDIA SD3 returned no image data.");
+          imageModel = "GNX PAL · NVIDIA Stable Diffusion 3 Medium (legacy free endpoint)";
+          mimeType = "image/jpeg";
+          actualAspectRatio = safeRequestedAspectRatio;
+          providerSeed = payload.seed;
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "NVIDIA SD3 image generation failed.";
+          failures.push(`NVIDIA SD3: ${message}`);
+          console.warn("[GNX PAL] NVIDIA SD3 fallback failed:", message);
+        }
+      }
+
       // Cloudflare is optional and only used when its free credentials are already configured.
       if (!imageBase64) {
         const cloudflareAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();

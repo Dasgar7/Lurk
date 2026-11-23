@@ -9798,6 +9798,74 @@ Output ONLY a single block:
       };
 
     const user = getUser(req);
+    if (modelId === "gnx-pal") {
+      const prompt = String(message || "").trim();
+      if (!prompt) {
+        res.status(400).json({ error: "Describe the image you want GNX PAL to create." });
+        return;
+      }
+      try {
+        ensureGeminiKeyConfigured();
+        const quality = String((req.body as any).quality || "high").toLowerCase();
+        const imageModel = quality === "standard"
+          ? "gemini-3.1-flash-image"
+          : (process.env.GNX_PAL_IMAGE_MODEL || "gemini-3-pro-image").trim();
+        const imageSize = quality === "ultra" ? "4K" : quality === "standard" ? "1K" : "2K";
+        const aspectRatio = String((req.body as any).aspectRatio || "4:5");
+        const allowedRatios = new Set(["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "9:16", "16:9", "21:9"]);
+        const safeAspectRatio = allowedRatios.has(aspectRatio) ? aspectRatio : "4:5";
+        const imagePrompt = [
+          "Create a polished, high-quality image. Follow the user's brief closely.",
+          "Prioritize clear composition, intentional lighting, rich but natural detail, coherent anatomy and geometry, and professional visual finish.",
+          "Do not add captions, watermarks, logos, or text unless explicitly requested.",
+          "User brief:",
+          prompt,
+        ].join("\n\n");
+        const response = await getGeminiClient().models.generateContent({
+          model: imageModel,
+          contents: { parts: [{ text: imagePrompt }] },
+          config: {
+            responseModalities: ["IMAGE"],
+            imageConfig: {
+              aspectRatio: safeAspectRatio,
+              imageSize,
+            },
+          },
+        });
+        const parts = response.candidates?.[0]?.content?.parts || [];
+        const imagePart = parts.find((part: any) => part?.inlineData?.data);
+        const imageBase64 = imagePart?.inlineData?.data || "";
+        const mimeType = imagePart?.inlineData?.mimeType || "image/png";
+        if (!imageBase64) {
+          throw new Error("The image model returned no image data. Please try again.");
+        }
+        const byteLength = Buffer.from(imageBase64, "base64").byteLength;
+        if (byteLength > MAX_ASSET_BYTES) {
+          throw new Error("The generated image exceeds Lurk's 8 MB asset limit.");
+        }
+        res.json({
+          intent: "image",
+          model: "GNX PAL",
+          imageModel,
+          imageSize,
+          aspectRatio: safeAspectRatio,
+          imageBase64,
+          mimeType,
+          byteLength,
+          imagePrompt: prompt,
+          reply: "Your image is ready.",
+        });
+      } catch (error: unknown) {
+        const messageText = error instanceof Error ? error.message : "Image generation failed.";
+        console.warn("[GNX PAL] Image generation failed:", messageText);
+        res.status(502).json({
+          error: messageText.includes("not configured")
+            ? "GNX PAL is not connected yet. Configure GEMINI_API_KEY on the Lurk backend."
+            : messageText,
+        });
+      }
+      return;
+    }
     if (modelId === "gnx-smith") {
       const prompt = String(message || "").trim();
       if (!prompt) { res.status(400).json({ error: "Message is required" }); return; }

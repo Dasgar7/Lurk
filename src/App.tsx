@@ -1854,18 +1854,26 @@ export default function App() {
         {
           id: assistantMsgId,
           role: 'assistant',
-          content: 'Thinking…',
+          content: selectedModelId === 'gnx-pal' ? 'Creating your image…' : 'Thinking…',
           timestamp: now + 1,
-          buildSteps: [
-            {
-              id: 'chat-connecting',
-              label: 'Connecting to model',
-              liveLabel: 'Connecting…',
-              status: 'running',
-            },
-            { id: 'chat-thinking', label: 'Thinking', status: 'pending' },
-            { id: 'chat-writing', label: 'Writing response', status: 'pending' },
-          ],
+          buildSteps: selectedModelId === 'gnx-pal'
+            ? [{
+                id: 'gnx-pal-image',
+                label: 'GNX PAL is creating your image',
+                liveLabel: 'Preparing image generation…',
+                toolType: 'image',
+                status: 'running',
+              }]
+            : [
+                {
+                  id: 'chat-connecting',
+                  label: 'Connecting to model',
+                  liveLabel: 'Connecting…',
+                  status: 'running',
+                },
+                { id: 'chat-thinking', label: 'Thinking', status: 'pending' },
+                { id: 'chat-writing', label: 'Writing response', status: 'pending' },
+              ],
         },
       ],
       suggestions: [],
@@ -1929,7 +1937,9 @@ export default function App() {
           files: [],
         },
         {
-          onProgress: (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+          onProgress: selectedModelId === 'gnx-pal'
+            ? undefined
+            : (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
           onStatus: (message) => {
             setProjects((prev) =>
               prev.map((project) =>
@@ -2007,16 +2017,36 @@ export default function App() {
 
       const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
       if (!reply) throw new Error('Lurk received an empty answer. Please try again.');
+      const imageBase64 = typeof (data as any).imageBase64 === 'string' ? (data as any).imageBase64 : '';
+      const imageBytes = imageBase64 ? estimateBase64Bytes(imageBase64) : 0;
+      if (imageBytes > MAX_ASSET_BYTES) throw new Error('GNX PAL image exceeds Lurk’s 8 MB asset limit.');
+      const imageAssetPath = imageBase64 ? `assets/gnx-pal-${now}.png` : undefined;
+      const imageFile: ProjectFile | null = imageBase64 && imageAssetPath ? {
+        path: imageAssetPath,
+        language: 'asset',
+        content: imageBase64,
+        encoding: 'base64',
+        mimeType: (data as any).mimeType || 'image/png',
+        updatedAt: Date.now(),
+      } : null;
       setProjects((prev) => prev.map((project) => project.id === projectId
         ? {
             ...project,
             updatedAt: Date.now(),
+            files: imageFile
+              ? [...project.files.filter((file) => file.path !== imageFile.path), imageFile]
+              : project.files,
             messages: project.messages.map((msg) => msg.id === assistantMsgId
               ? {
                   ...msg,
                   content: reply,
                   sources: data.sources || [],
-                  buildSteps: (msg.buildSteps || []).filter((step) => !step.id.startsWith('chat-')),
+                  imageAssetPath,
+                  imagePrompt: (data as any).imagePrompt,
+                  imageModel: (data as any).imageModel,
+                  buildSteps: (msg.buildSteps || []).map((step) => step.id === 'gnx-pal-image'
+                    ? { ...step, status: 'done' as const, liveLabel: undefined, assetPath: imageAssetPath, mimeType: (data as any).mimeType }
+                    : step).filter((step) => !step.id.startsWith('chat-')),
                 }
               : msg),
           }
@@ -2024,7 +2054,7 @@ export default function App() {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       setProjects((prev) => prev.map((project) => project.id === projectId
-        ? { ...project, messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: errorMessage, buildSteps: (msg.buildSteps || []).map((step) => step.status === 'running' ? { ...step, status: 'error' as const, error: errorMessage } : step) } : msg) }
+        ? { ...project, messages: project.messages.map((msg) => msg.id === assistantMsgId ? { ...msg, content: errorMessage, buildSteps: (msg.buildSteps || []).map((step) => step.status === 'running' ? { ...step, status: 'error' as const, error: errorMessage, liveLabel: undefined } : step) } : msg) }
         : project));
     } finally {
       setIsAgentBusy(false);
@@ -2897,7 +2927,9 @@ export default function App() {
             ),
           },
           {
-            onProgress: (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
+            onProgress: selectedModelId === 'gnx-pal'
+            ? undefined
+            : (phase, charsOrSec) => updateChatSteps(phase, charsOrSec),
             onStatus: (message) => {
               mutateProject(projectId, (p: Project) => ({
                 ...p,

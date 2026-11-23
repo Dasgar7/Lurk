@@ -172,7 +172,7 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
         providerId: 'genex',
         via: 'gnx',
         access: 'paid',
-        note: 'High-quality AI image generation · Google Gemini image API usage may be billed',
+        note: 'GENEX self-hosted diffusion engine · open-weight foundation',
       },
     ],
   },

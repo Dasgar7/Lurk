@@ -1,12 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-export interface GnxSmithAnswer { reply: string; sources: string[]; confidence: "grounded" | "limited"; }
+
+export interface GnxSmithAnswer {
+  reply: string;
+  sources: string[];
+  confidence: "grounded" | "limited";
+}
+
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
 function loadText(filename: string): string {
-  // In Render's bundled ESM build, import.meta.url points to /app/dist-server/server.js.
-  // The knowledge files are copied alongside the app under /app/server/gnx-smith.
   const candidates = [
     path.join(moduleDir, "gnx-smith", filename),
     path.join(moduleDir, "..", "server", "gnx-smith", filename),
@@ -21,21 +25,85 @@ function loadText(filename: string): string {
   }
   return "";
 }
+
 function terms(value: string): string[] {
-  const stop = new Set(["what","does","this","that","with","from","have","your","you","are","the","and","for","how","can","about","tell","know","please","its","is","in","of","to","a","an"]);
+  const stop = new Set([
+    "what","does","this","that","with","from","have","your","you","are","the",
+    "and","for","how","can","about","tell","know","please","its","is","in",
+    "of","to","a","an","who","why","when","where","me","my","i","it","do",
+    "could","would","should","hey","hello"
+  ]);
   return (value.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter(t => !stop.has(t));
 }
+
+function field(doc: string, label: string): string {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = doc.match(new RegExp("^-\\s*" + escaped + ":\\s*(.+)$", "im"));
+  return match?.[1]?.trim() || "";
+}
+
+function cleanBullet(line: string): string {
+  return line
+    .replace(/^\s*[-*]\s*/, "")
+    .replace(/^\s*\d+[.)]\s*/, "")
+    .replace(/\*\*/g, "")
+    .replace(/\`/g, "")
+    .trim();
+}
+
+function naturalize(lines: string[], question: string): string {
+  const useful = lines.map(cleanBullet).filter(line =>
+    line.length > 18 &&
+    !/^#{1,6}\s/.test(line) &&
+    !/^(product|family|role|positioning|not the role|language|tone|preferred wording):/i.test(line)
+  );
+  const unique = [...new Set(useful)].slice(0, 3);
+  if (!unique.length) return "I don’t have enough detail in my notes to answer that confidently yet. If you tell me a little more, I can help narrow it down.";
+  const joined = unique.join(" ");
+  const lower = question.toLowerCase();
+  if (/\b(example|for example|show me)\b/.test(lower)) return "Sure — here’s what I found. " + joined;
+  if (/\b(why|how)\b/.test(lower)) return "The key point is this: " + joined;
+  return "Here’s what I know: " + joined;
+}
+
 export function answerWithGnxSmith(question: string): GnxSmithAnswer {
-  const files = ["identity.md","speaking_guide.md","system_prompt.md"];
-  const docs = files.map(name => ({name,text:loadText(name)})).filter(d => d.text.trim());
-  const queryTerms = terms(question);
-  const scored = docs.flatMap(doc => doc.text.split(/\n(?=#{1,3} )/).map(chunk => {
-    const normalized = chunk.toLowerCase();
-    const score = queryTerms.reduce((n,term) => n + (normalized.includes(term) ? 1 : 0),0);
-    return {chunk:chunk.trim(),score,source:doc.name};
-  })).filter(x => x.score>0).sort((a,b)=>b.score-a.score).slice(0,3);
-  if (!scored.length) return {reply:"I’m GNX SMITH, an experimental local knowledge assistant. I don’t have a grounded answer to that yet. My current knowledge base contains GNX identity, communication guidelines, and early training examples. Ask me about those, or add more documents to my knowledge base.",sources:[],confidence:"limited"};
-  const excerpts=scored.map(x=>x.chunk.replace(/^#+\s*/gm,"").trim()).join("\n\n");
-  const concise=excerpts.length>1800?excerpts.slice(0,1800).trimEnd()+"…":excerpts;
-  return {reply:concise+"\n\n— Retrieved from GNX SMITH’s local knowledge base.",sources:[...new Set(scored.map(x=>x.source))],confidence:scored[0].score>=2?"grounded":"limited"};
+  const identity = loadText("identity.md");
+  const files = ["identity.md", "speaking_guide.md", "system_prompt.md"];
+  const docs = files.map(name => ({ name, text: loadText(name) })).filter(d => d.text.trim());
+  const q = question.trim();
+  const lower = q.toLowerCase();
+
+  if (/\b(who are you|what are you|introduce yourself|your name|who is gnx smith|what is gnx smith)\b/.test(lower)) {
+    const role = field(identity, "Role") || "a lightweight everyday assistant";
+    const positioning = field(identity, "Positioning") || "quick, clear, dependable help";
+    return {
+      reply: `I’m GNX SMITH, part of the GNX family. I’m being built as ${role.toLowerCase()}, focused on ${positioning.toLowerCase()}. I’m still an early prototype, so I’ll be honest when I don’t know something.`,
+      sources: ["identity.md"],
+      confidence: "grounded"
+    };
+  }
+
+  const queryTerms = terms(q);
+  const scoredLines = docs.flatMap(doc => doc.text.split("\n").map(line => {
+    const normalized = line.toLowerCase();
+    const score = queryTerms.reduce((n, term) => n + (normalized.includes(term) ? 1 : 0), 0);
+    return { line: line.trim(), score, source: doc.name };
+  })).filter(item => item.score > 0 && item.line.length > 18)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+
+  if (!scoredLines.length) {
+    return {
+      reply: "I don’t have a solid answer for that in my notes yet. I’d rather be upfront than make something up. You can ask me about GNX SMITH or add more information to my knowledge base.",
+      sources: [],
+      confidence: "limited"
+    };
+  }
+
+  const reply = naturalize(scoredLines.map(item => item.line), q);
+  return {
+    reply,
+    sources: [...new Set(scoredLines.map(item => item.source))],
+    confidence: scoredLines[0].score >= 2 ? "grounded" : "limited"
+  };
 }

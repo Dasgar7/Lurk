@@ -102,22 +102,26 @@ const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string
 const STEP_POSITIONS = [14, 38, 62, 86];
 
 const LurkTypingIndicator: React.FC = () => (
-  <div className="lurk-typing-indicator" role="status" aria-label="Lurk is typing">
+  <span className="lurk-typing-indicator" aria-hidden="true">
     <style>{`
       .lurk-typing-indicator {
         display: inline-grid;
-        grid-template-columns: repeat(3, 20px);
-        gap: 14px;
-        padding: 7px 2px;
-        color: #fff;
+        grid-template-columns: repeat(3, 4px);
+        grid-template-rows: repeat(3, 4px);
+        gap: 2px;
+        width: 16px;
+        height: 16px;
+        flex: 0 0 16px;
+        vertical-align: middle;
+        color: #d4d4d8;
       }
       .lurk-typing-indicator i {
         display: block;
-        width: 20px;
-        height: 20px;
+        width: 4px;
+        height: 4px;
         border-radius: 50%;
         background: currentColor;
-        opacity: .14;
+        opacity: .16;
         animation: lurk-dot-chase 1.6s cubic-bezier(.4,0,.2,1) infinite;
         animation-delay: calc((var(--n) - 8) * .2s);
         will-change: opacity, transform;
@@ -126,12 +130,12 @@ const LurkTypingIndicator: React.FC = () => (
         animation: lurk-dot-core 1.6s ease-in-out infinite;
       }
       @keyframes lurk-dot-chase {
-        0% { opacity: 1; transform: scale(1.12); box-shadow: 0 0 18px rgba(255,255,255,.45); }
-        50%, 100% { opacity: .14; transform: scale(.82); box-shadow: 0 0 0 transparent; }
+        0% { opacity: 1; transform: scale(1.15); }
+        50%, 100% { opacity: .16; transform: scale(.78); }
       }
       @keyframes lurk-dot-core {
-        0%, 100% { opacity: .14; transform: scale(.7); }
-        50% { opacity: .55; transform: scale(1); }
+        0%, 100% { opacity: .16; transform: scale(.72); }
+        50% { opacity: .65; transform: scale(1); }
       }
       @media (prefers-reduced-motion: reduce) {
         .lurk-typing-indicator i { animation-duration: 3.2s; }
@@ -146,7 +150,7 @@ const LurkTypingIndicator: React.FC = () => (
     <i style={{ '--n': 6 } as React.CSSProperties} />
     <i style={{ '--n': 5 } as React.CSSProperties} />
     <i style={{ '--n': 4 } as React.CSSProperties} />
-  </div>
+  </span>
 );
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
@@ -1116,8 +1120,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {msg.content === 'Thinking…' ? null : msg.content && (
                       <MarkdownRenderer content={msg.content} />
                     )}
-                    {showTypingIndicator && <LurkTypingIndicator />}
-
                     {/* Compact collapsible TODO plan section */}
                     {((msg.todos && msg.todos.length > 0) || (msg.plan?.todos && msg.plan.todos.length > 0)) && (
                       <div className="pt-0.5 pb-1">
@@ -1182,7 +1184,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  project.summary === "Chat conversation" ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse shrink-0 mt-1.5" /> : <Loader2 className="w-3.5 h-3.5 text-zinc-500 animate-spin shrink-0 mt-0.5" />
+                                  <LurkTypingIndicator />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (

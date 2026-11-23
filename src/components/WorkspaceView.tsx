@@ -344,8 +344,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (!isAgentBusy || taskIntroProjectRef.current === project.id) return;
     taskIntroProjectRef.current = project.id;
     setShowTaskIntro(true);
-    const timer = window.setTimeout(() => setShowTaskIntro(false), 1000);
-    return () => window.clearTimeout(timer);
+    // Do not cancel this timer when isAgentBusy changes to false. Cancelling it
+    // here can leave the full-screen intro permanently visible on fast tasks.
+    window.setTimeout(() => setShowTaskIntro(false), 1000);
   }, [isAgentBusy, project.id]);
 
   useEffect(() => {

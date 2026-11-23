@@ -1220,7 +1220,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  {isThinking ? <LurkThinkingIndicator /> : <LurkTypingIndicator />}
+                                  isThinking ? <LurkThinkingIndicator /> : <LurkTypingIndicator />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (

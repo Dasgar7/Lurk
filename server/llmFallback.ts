@@ -31,7 +31,7 @@ async function callChatProvider(provider: Provider, messages: ChatMessage[]): Pr
     const body = await response.text();
     if (!response.ok) {
       if (isQuotaOrRateLimit(response.status, body)) {
-        const retry = body.match(/retry(?: in| after)[^0-9]*(?:(\\d+)h)?\\s*(?:(\\d+)m)?\\s*(?:(\\d+(?:\\.\\d+)?)s)?/i);
+        const retry = body.match(/(\d+)h\s*(\d+)m\s*(\d+(?:\.\d+)?)s/i);
         const retryMs = retry
           ? (Number(retry[1] || 0) * 3600 + Number(retry[2] || 0) * 60 + Number(retry[3] || 0)) * 1000
           : 0;

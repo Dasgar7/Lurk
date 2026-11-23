@@ -47,6 +47,7 @@ import { paymentManager } from "./server/paymentAdapter";
 import { runAutonomousLoop } from "./server/autonomousAgent";
 import { answerWithGnxSmith, getGnxSmithSystemPrompt } from "./server/gnxSmith";
 import { createGitHubConnectorRouter } from "./server/githubConnector";
+import { validateGeneratedImage } from "./server/imageValidation";
 
 dotenv.config();
 
@@ -6495,54 +6496,6 @@ RULES:
     };
   }
 
-  async function generateSvgFallback(
-    prompt: string,
-    filename: string
-  ): Promise<{ base64Data: string; mimeType: string; byteLength: number }> {
-    const ai = getGeminiClient();
-    try {
-      const response = await ai.models.generateContent({
-        model: providerConfig.geminiModel,
-        contents: `Generate clean, standalone vector SVG code for "${filename}": ${prompt}. Output ONLY <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">...</svg> with vibrant colors, rounded shapes, and modern design. Do not include markdown or backticks.`,
-      });
-      const text = (response.text || "").trim();
-      const match = text.match(/<svg[\s\S]*<\/svg>/i);
-      const svg = match ? match[0] : "";
-      if (svg) {
-        return {
-          base64Data: Buffer.from(svg, "utf-8").toString("base64"),
-          mimeType: "image/svg+xml",
-          byteLength: Buffer.byteLength(svg, "utf-8"),
-        };
-      }
-    } catch {}
-
-    const cleanName = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-    const safeTitle =
-      cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
-    const proceduralSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
-  <defs>
-    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#18181b"/>
-      <stop offset="50%" stop-color="#27272a"/>
-      <stop offset="100%" stop-color="#09090b"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="100%" stop-color="#059669"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="40" fill="url(#grad)" stroke="#3f3f46" stroke-width="4"/>
-  <circle cx="256" cy="220" r="100" fill="url(#accent)" opacity="0.9"/>
-  <text x="256" y="380" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="600" fill="#f4f4f5">${safeTitle}</text>
-</svg>`;
-    return {
-      base64Data: Buffer.from(proceduralSvg, "utf-8").toString("base64"),
-      mimeType: "image/svg+xml",
-      byteLength: Buffer.byteLength(proceduralSvg, "utf-8"),
-    };
-  }
-
   function createFallbackWav(): {
     base64Data: string;
     mimeType: string;
@@ -6580,51 +6533,58 @@ RULES:
 
   async function executeImageGenerationTool(
     prompt: string,
-    filename: string
+    _filename: string
   ): Promise<{ base64Data: string; mimeType: string; byteLength: number }> {
-    ensureGeminiKeyConfigured();
-    const ai = getGeminiClient();
-    try {
-      const response = await ai.models.generateContent({
-        model: providerConfig.geminiImageModel,
-        contents: {
-          parts: [{ text: prompt }],
-        },
-        config: {
-          imageConfig: {
-            aspectRatio: "1:1",
-          },
-        },
-      });
+    const failures: string[] = [];
 
-      let base64Data = "";
-      let mimeType = "image/png";
-      const parts = response.candidates?.[0]?.content?.parts || [];
-      for (const part of parts) {
-        if (part.inlineData?.data) {
-          base64Data = part.inlineData.data;
-          if (part.inlineData.mimeType) {
-            mimeType = part.inlineData.mimeType;
-          }
-          break;
-        }
+    // Only configured free/trial image endpoints are eligible. Google and OpenRouter
+    // image-generation APIs are not free-tier services, so they are never silently called.
+    if (hasValidNvidiaKey()) {
+      try {
+        const response = await fetch("https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${providerConfig.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ model_mode: "text2image", prompt: prompt.slice(0, 20000), resolution: "480_1_1", num_inference_steps: 35, guidance_scale: 4, flow_shift: 3 }),
+          signal: AbortSignal.timeout(240000),
+        });
+        const payload = await response.json().catch(() => ({})) as Record<string, any>;
+        if (!response.ok) throw new Error(String(payload?.error?.message || payload?.detail || `NVIDIA returned HTTP ${response.status}`).slice(0, 220));
+        return validateGeneratedImage(String(payload.b64_image || ""), "image/jpeg", MAX_ASSET_BYTES);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "NVIDIA image generation failed.";
+        failures.push(`NVIDIA Cosmos3 Nano: ${message}`);
+        console.warn("[GNX PAL] NVIDIA image provider failed:", message);
       }
-
-      if (base64Data) {
-        const byteLength = Buffer.from(base64Data, "base64").byteLength;
-        if (byteLength <= MAX_ASSET_BYTES) {
-          return { base64Data, mimeType, byteLength };
-        }
-      }
-    } catch (imageErr: unknown) {
-      console.warn(
-        `[Tool] Image model "${providerConfig.geminiImageModel}" unavailable (${
-          (imageErr as any)?.status || (imageErr as any)?.code || "quota"
-        }). Generating vector SVG graphic fallback.`
-      );
+    } else {
+      failures.push("NVIDIA: no eligible image API key is configured.");
     }
 
-    return await generateSvgFallback(prompt, filename);
+    // Optional Cloudflare Workers AI free allocation. Accept binary or JSON/base64 output.
+    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+    const token = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
+    if (accountId && token) {
+      try {
+        const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
+        const response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 4 }), signal: AbortSignal.timeout(240000) });
+        const contentType = response.headers.get("content-type") || "";
+        if (!response.ok) throw new Error((await response.text().catch(() => "")) || `Cloudflare returned HTTP ${response.status}`);
+        if (contentType.startsWith("image/")) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          return validateGeneratedImage(bytes.toString("base64"), contentType, MAX_ASSET_BYTES);
+        }
+        const payload = await response.json().catch(() => ({})) as Record<string, any>;
+        const result = payload.result && typeof payload.result === "object" ? payload.result : payload;
+        return validateGeneratedImage(String(result.image || result.b64_json || ""), contentType || "image/jpeg", MAX_ASSET_BYTES);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Cloudflare image generation failed.";
+        failures.push(`Cloudflare FLUX: ${message}`);
+        console.warn("[GNX PAL] Cloudflare image provider failed:", message);
+      }
+    } else {
+      failures.push("Cloudflare: optional free endpoint is not configured.");
+    }
+
+    throw new Error(`GNX PAL could not create a real image. No configured free image provider returned a valid raster image. ${failures.join(" | ")}`);
   }
 
   async function executeAudioTtsTool(
@@ -6899,7 +6859,9 @@ RULES:
             status: "error",
             detail: {
               assetPath,
-              error: errMsg,
+              error: "Image generation is temporarily unavailable. Lurk tried its configured free providers, but none returned a valid image. Your prompt has been kept; you can retry later.",
+              code: "IMAGE_PROVIDERS_UNAVAILABLE",
+              retryable: true,
             },
           });
         }
@@ -9912,49 +9874,6 @@ Output ONLY a single block:
         failures.push("NVIDIA: no NVIDIA API key is configured on the backend.");
       }
 
-      // NVIDIA's older Stable Diffusion 3 Medium free endpoint is deprecated but may
-      // remain available during its transition window. Try it only after Cosmos fails.
-      if (!imageBase64 && hasValidNvidiaKey()) {
-        try {
-          const response = await fetch("https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium", {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${providerConfig.apiKey}`,
-              "Content-Type": "application/json",
-              "Accept": "application/json",
-            },
-            body: JSON.stringify({
-              aspect_ratio: ["1:1", "16:9", "9:16", "5:4", "4:5", "3:2", "2:3"].includes(safeRequestedAspectRatio) ? safeRequestedAspectRatio : "1:1",
-              cfg_scale: 5,
-              mode: "text-to-image",
-              model: "sd3",
-              output_format: "jpeg",
-              prompt: prompt.slice(0, 10000),
-              steps: imageSize === "standard" ? 30 : 50,
-              ...((Number.isInteger(Number((req.body as any).seed)) && Number((req.body as any).seed) >= 0)
-                ? { seed: Number((req.body as any).seed) }
-                : {}),
-            }),
-            signal: AbortSignal.timeout(240000),
-          });
-          const payload = await response.json().catch(() => ({})) as Record<string, any>;
-          if (!response.ok) {
-            const message = String(payload?.detail || payload?.title || payload?.error?.message || `NVIDIA SD3 returned HTTP ${response.status}`);
-            throw new Error(message.slice(0, 240));
-          }
-          imageBase64 = typeof payload.image === "string" ? payload.image : "";
-          if (!imageBase64) throw new Error("NVIDIA SD3 returned no image data.");
-          imageModel = "GNX PAL · NVIDIA Stable Diffusion 3 Medium (legacy free endpoint)";
-          mimeType = "image/jpeg";
-          actualAspectRatio = safeRequestedAspectRatio;
-          providerSeed = payload.seed;
-        } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "NVIDIA SD3 image generation failed.";
-          failures.push(`NVIDIA SD3: ${message}`);
-          console.warn("[GNX PAL] NVIDIA SD3 fallback failed:", message);
-        }
-      }
-
       // Cloudflare is optional and only used when its free credentials are already configured.
       if (!imageBase64) {
         const cloudflareAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
@@ -10002,19 +9921,30 @@ Output ONLY a single block:
       }
 
       if (!imageBase64) {
-        res.status(failures.some((entry) => /429|quota|rate limit|too many requests/i.test(entry)) ? 429 : 503).json({
-          error: `GNX PAL could not generate an image with the currently configured free providers. ${failures.join(" | ")}`,
-          providersChecked: failures.length,
+        const rateLimited = failures.some((entry) => /429|quota|rate limit|too many requests/i.test(entry));
+        console.warn("[GNX PAL] All eligible image providers failed:", failures.join(" | "));
+        res.status(rateLimited ? 429 : 503).json({
+          error: rateLimited
+            ? "Image generation is temporarily busy. Lurk tried its available free image providers; please retry after their limits reset."
+            : "Image generation is temporarily unavailable. Lurk tried its configured free image providers, but none returned a valid image. No paid provider was used.",
+          code: rateLimited ? "IMAGE_PROVIDER_RATE_LIMITED" : "IMAGE_PROVIDERS_UNAVAILABLE",
+          retryable: true,
           paidFallback: false,
         });
         return;
       }
 
-      const byteLength = Buffer.from(imageBase64, "base64").byteLength;
-      if (byteLength > MAX_ASSET_BYTES) {
-        res.status(413).json({ error: "The generated image exceeds Lurk's 8 MB asset limit." });
+      let validatedImage;
+      try {
+        validatedImage = validateGeneratedImage(imageBase64, mimeType, MAX_ASSET_BYTES);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Invalid image payload.";
+        res.status(502).json({ error: `GNX PAL rejected a provider response that was not a valid image. ${message}`, paidFallback: false });
         return;
       }
+      imageBase64 = validatedImage.base64Data;
+      mimeType = validatedImage.mimeType;
+      const byteLength = validatedImage.byteLength;
       await usageStore.recordUsage(user, day, creditCost);
       res.json({
         intent: "image",

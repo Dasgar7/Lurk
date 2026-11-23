@@ -1632,16 +1632,19 @@ class AgentStageError extends Error {
   stage: string;
   status: number;
   failedStep?: string;
+  partialContent?: string;
   constructor(
     stage: string,
     status: number,
     message: string,
-    failedStep?: string
+    failedStep?: string,
+    partialContent?: string
   ) {
     super(message);
     this.stage = stage;
     this.status = status;
     this.failedStep = failedStep;
+    this.partialContent = partialContent;
   }
 }
 
@@ -2286,7 +2289,12 @@ async function streamSingleKimiCall(
       if (content.length === 0) {
         continue;
       }
-      throw lastError;
+      const partialError =
+        lastError instanceof AgentStageError
+          ? lastError
+          : new AgentStageError("kimi_stream", 502, "Stream interrupted");
+      partialError.partialContent = content;
+      throw partialError;
     } finally {
       clearInterval(waitingInterval);
       cleanupAttempt();
@@ -2469,22 +2477,30 @@ async function executeKimiCallSingleRoute(
             "Continue exactly where you stopped, output only the remainder",
         },
       ];
-      const second = await streamSingleKimiCall(
-        contMessages,
-        maxTokens,
-        controller.signal,
-        onProgress,
-        fullText.length,
-        first.reasoningChars,
-        resetIdle,
-        getAbortReason,
-        resetForFirstByte,
-        `${callLabel}:cont`,
-        onReasoning
-      );
-      fullText += second.content;
-      finalFinishReason = second.finishReason;
-      lastDiag = second.diagnostic;
+      try {
+        const second = await streamSingleKimiCall(
+          contMessages,
+          maxTokens,
+          controller.signal,
+          onProgress,
+          fullText.length,
+          first.reasoningChars,
+          resetIdle,
+          getAbortReason,
+          resetForFirstByte,
+          `${callLabel}:cont`,
+          onReasoning
+        );
+        fullText += second.content;
+        finalFinishReason = second.finishReason;
+        lastDiag = second.diagnostic;
+      } catch (continuationError) {
+        if (continuationError instanceof AgentStageError) {
+          continuationError.partialContent =
+            fullText + (continuationError.partialContent || "");
+        }
+        throw continuationError;
+      }
     }
 
     const hasCompleteFileBlock =
@@ -2674,6 +2690,7 @@ async function callKimiK3(
   const excluded = new Set<string>();
   const attemptedLabels: string[] = [];
   const attemptErrors: string[] = [];
+  let accumulatedPartial = "";
 
   const maxAutoAttempts = task === "chat" ? 7 : 3;
   for (let autoAttempt = 0; autoAttempt <= maxAutoAttempts; autoAttempt++) {
@@ -2697,10 +2714,19 @@ async function callKimiK3(
     attemptedLabels.push(currentRoute.label);
 
     try {
+      const routedUserPrompt = accumulatedPartial
+        ? `${userPrompt}
+
+A previous model was interrupted after producing the partial output below. Continue from the exact final character. Do not repeat, summarize, or restart the existing output. Return only the missing remainder, preserving the same format and requirements.
+
+--- PARTIAL OUTPUT SO FAR ---
+${accumulatedPartial}
+--- END PARTIAL OUTPUT ---`
+        : userPrompt;
       const res = await executeKimiCallSingleRoute(
         currentRoute,
         systemPrompt,
-        userPrompt,
+        routedUserPrompt,
         onProgress,
         customMaxTokens,
         expectFileBlock,
@@ -2714,8 +2740,17 @@ async function callKimiK3(
       if (task === "write") {
         store!.pinnedWriteRoute = currentRoute.id;
       }
-      return res;
+      return accumulatedPartial
+        ? { ...res, text: accumulatedPartial + res.text }
+        : res;
     } catch (err: unknown) {
+      if (
+        err instanceof AgentStageError &&
+        typeof err.partialContent === "string" &&
+        err.partialContent.length > 0
+      ) {
+        accumulatedPartial += err.partialContent;
+      }
       const trig = checkCircuitBreakerTrigger(err);
       if (trig) {
         markRouteDown(currentRoute.id, trig.status, trig.message);

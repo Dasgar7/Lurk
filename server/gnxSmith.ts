@@ -229,7 +229,7 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
   if (isGnxSmithGreeting(question)) {
     return { reply: "Hi! How can I help you today?", sources: [], confidence: "grounded", toolsUsed: ["greeting"] };
   }
-  const prompt = question.trim().replace(/^(?:hey|hi|hello|hiya|howdy)[,\\s!]+/i, "").trim() || question;
+  const prompt = question.trim().replace(/^(?:hey|hi|hello|hiya|howdy)[,\s!]+/i, "").trim() || question;
   const calculation = calculateGnxSmithArithmetic(prompt);
   if (calculation !== null) {
     return { reply: calculation, sources: [], confidence: "grounded", toolsUsed: ["calculator"] };

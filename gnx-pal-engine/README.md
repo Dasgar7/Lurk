@@ -1,53 +1,33 @@
-# GNX PAL Alpha — self-hosted image engine
+# GNX PAL Alpha — free-tier image generation
 
-GNX PAL is the GENEX image-generation system. It does **not** call Gemini, an image API, or a hosted inference provider. The service runs an open-weight diffusion foundation directly on its own CUDA GPU worker and exposes GENEX-owned tools over a private HTTP interface.
+GNX PAL is GENEX's image-generation workflow inside Lurk. It uses Cloudflare Workers AI to run the open-weight **FLUX.1 Schnell** model. GENEX owns the Lurk interface, prompt handling, request validation, generation flow, result handling, and future image tools; Cloudflare hosts the foundation-model inference.
 
-## Current foundation
+## Free-only provider configuration
 
-- Foundation checkpoint: `black-forest-labs/FLUX.1-schnell`
-- Model license: Apache 2.0 (see the upstream model card)
-- GNX identity: GNX PAL Alpha
-- Generation: 4-step text-to-image, 1–4 seeded variations, 10 supported aspect ratios
-- Prompt tool: local deterministic promptcraft; no LLM API
-- Upscale tool: local Lanczos resize + unsharp mask. It is explicitly **not** an AI super-resolution model yet.
+The production backend uses these environment variables:
 
-The foundation weights are not trained by GENEX. This first Alpha establishes our own inference service, API, prompt pipeline, presets, and tool contracts. A later GNX PAL checkpoint can be trained or fine-tuned from a properly licensed dataset, then substituted through `GNX_PAL_BASE_MODEL`.
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN`
 
-## Hardware
+Create a Cloudflare API token with the minimum Workers AI run permission and add both values to the Lurk backend's environment settings. Never put the token in frontend code, a public repository, or chat.
 
-The current Box worker and Lurk Render backend are CPU-only and cannot run this 12B image model. The engine checks for CUDA and at least 16 GB VRAM and returns a clear 503 if the worker is not equipped. 24 GB+ VRAM and 32 GB system RAM are recommended for a more reliable deployment with CPU offload.
+**Use a Cloudflare Workers Free account/plan only.** Workers AI currently includes 10,000 Neurons per day on the Free plan. The allowance resets at 00:00 UTC; when it is exhausted, Cloudflare Free requests fail until reset. Do not switch to Workers Paid, add prepaid AI credits, or configure any paid fallback. If the account is on a paid Workers plan, usage above the included daily allocation can be billed, so verify the plan before enabling the credentials.
 
-No paid GPU machine has been provisioned and no billing has been enabled. Do not deploy to a paid GPU host without explicit approval from the account owner and parent/guardian.
+Official references:
+- [FLUX.1 Schnell model and REST API](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/)
+- [Workers AI pricing and free allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
-## Run on an already available CUDA machine
+## Model behavior and limits
 
-```bash
-cd gnx-pal-engine
-export GNX_PAL_ENGINE_TOKEN='use-a-long-random-secret'
-docker build -t gnx-pal-engine .
-docker run --gpus all -p 8080:8080 \
-  -e GNX_PAL_ENGINE_TOKEN="$GNX_PAL_ENGINE_TOKEN" \
-  -v gnx-pal-model-cache:/models \
-  gnx-pal-engine
-```
+- Model ID: `@cf/black-forest-labs/flux-1-schnell`
+- Default inference: 4 steps; higher Lurk quality settings request 6 or 8 steps and consume more free Neurons
+- Cloudflare's documented output is base64 JPEG
+- The model card documents prompt and steps; it does not document native aspect-ratio controls, so this integration reports the actual square output rather than claiming the requested ratio was generated natively
+- No Gemini, self-hosted GPU, rented GPU, paid API, or automatic paid fallback is used by the GNX PAL route
+- When credentials are missing or the free quota is exhausted, generation stops and returns an explanatory error
 
-Set the Lurk backend environment variables:
-- `GNX_PAL_ENGINE_URL=https://your-private-engine-host`
-- `GNX_PAL_ENGINE_TOKEN=<same secret>`
+## Model provenance
 
-The engine must be private and reachable only by the Lurk backend. Never commit tokens.
+The foundation checkpoint is Black Forest Labs' FLUX.1 Schnell. It is not trained from scratch by GENEX. GENEX-owned code covers the application workflow and integration, not the foundation weights.
 
-## API
-
-- `GET /health` — GPU/model readiness and confirms `externalImageApi: false`
-- `POST /v1/generate` — prompt, quality, aspect ratio, optional seed, 1–4 images
-- `POST /v1/upscale` — local 2x/3x/4x resampling/detail enhancement (not AI super-resolution)
-
-The service authenticates requests with a bearer token. Keep it behind HTTPS and a private network or authenticated ingress.
-
-## Current limitations
-
-- This is an inference engine around an open-weight foundation, not a from-scratch GENEX-trained checkpoint.
-- No image-to-image editing, inpainting, or AI upscaler yet.
-- The engine cannot generate on the current CPU-only Box/Render environment.
-- FLUX.1-schnell is a 12B parameter model; the model weights must be downloaded onto the GPU worker at first startup.
+The old `gnx-pal-engine/` local CUDA service is retained as an experimental self-hosted prototype and is not used by the current Cloudflare-backed route.

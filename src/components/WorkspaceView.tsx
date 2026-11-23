@@ -101,6 +101,22 @@ const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string
 ];
 const STEP_POSITIONS = [14, 38, 62, 86];
 
+const LurkTypingIndicator: React.FC = () => (
+  <div className="lurk-typing-indicator" role="status" aria-label="Lurk is typing">
+    <style>{`
+      .lurk-typing-indicator { display:inline-grid; grid-template-columns:repeat(3,8px); gap:5px; padding:5px 2px; }
+      .lurk-typing-indicator i { width:8px; height:8px; border-radius:50%; background:#fff; opacity:.14; animation:lurk-dot-chase 1.6s cubic-bezier(.4,0,.2,1) infinite; animation-delay:calc((var(--n) - 8) * .2s); }
+      .lurk-typing-indicator i.core { animation:lurk-dot-core 1.6s ease-in-out infinite; }
+      @keyframes lurk-dot-chase { 0% { opacity:1; transform:scale(1.12); box-shadow:0 0 9px rgba(255,255,255,.45); } 50%,100% { opacity:.14; transform:scale(.82); box-shadow:0 0 0 transparent; } }
+      @keyframes lurk-dot-core { 0%,100% { opacity:.14; transform:scale(.7); } 50% { opacity:.55; transform:scale(1); } }
+      @media (prefers-reduced-motion:reduce) { .lurk-typing-indicator i { animation-duration:3.2s; } }
+    `}</style>
+    <i style={{'--n':0} as React.CSSProperties} /><i style={{'--n':1} as React.CSSProperties} /><i style={{'--n':2} as React.CSSProperties} />
+    <i style={{'--n':7} as React.CSSProperties} /><i className="core" /><i style={{'--n':3} as React.CSSProperties} />
+    <i style={{'--n':6} as React.CSSProperties} /><i style={{'--n':5} as React.CSSProperties} /><i style={{'--n':4} as React.CSSProperties} />
+  </div>
+);
+
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
   settings,
@@ -1049,7 +1065,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
             {/* Continuous Conversation Message List (Spacious & Minimal) */}
             <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-5 py-5 sm:py-6 space-y-7 max-w-2xl w-full mx-auto">
-              {project.messages.map((msg) => {
+              {project.messages.map((msg, msgIndex) => {
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end pt-1">
@@ -1061,11 +1077,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 }
 
                 // AI Message: Clean typography without heavy cards
+                const isLatestAssistantMessage = !project.messages.slice(msgIndex + 1).some((next) => next.role === 'assistant');
+                const showTypingIndicator = isAgentBusy && isLatestAssistantMessage;
                 return (
                   <div key={msg.id} className="space-y-3 pt-1">
                     {msg.content === 'Thinking…' ? null : msg.content && (
                       <MarkdownRenderer content={msg.content} />
                     )}
+                    {showTypingIndicator && <LurkTypingIndicator />}
 
                     {/* Compact collapsible TODO plan section */}
                     {((msg.todos && msg.todos.length > 0) || (msg.plan?.todos && msg.plan.todos.length > 0)) && (

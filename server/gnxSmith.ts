@@ -1,9 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 export interface GnxSmithAnswer { reply: string; sources: string[]; confidence: "grounded" | "limited"; }
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+
 function loadText(filename: string): string {
-  const candidates = [path.join(__dirname,"gnx-smith",filename),path.join(__dirname,"..","server","gnx-smith",filename),path.join(process.cwd(),"server","gnx-smith",filename)];
-  for (const file of candidates) { try { if (fs.existsSync(file)) return fs.readFileSync(file,"utf8"); } catch {} }
+  // In Render's bundled ESM build, import.meta.url points to /app/dist-server/server.js.
+  // The knowledge files are copied alongside the app under /app/server/gnx-smith.
+  const candidates = [
+    path.join(moduleDir, "gnx-smith", filename),
+    path.join(moduleDir, "..", "server", "gnx-smith", filename),
+    path.join(process.cwd(), "server", "gnx-smith", filename),
+  ];
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file)) return fs.readFileSync(file, "utf8");
+    } catch {
+      // Try the next known deployment path.
+    }
+  }
   return "";
 }
 function terms(value: string): string[] {

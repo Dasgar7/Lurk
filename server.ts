@@ -2729,7 +2729,9 @@ ${accumulatedPartial}
         routedUserPrompt,
         onProgress,
         customMaxTokens,
-        expectFileBlock,
+        // When another provider is continuing an interrupted file response,
+        // validate the combined output after merging the preserved prefix.
+        expectFileBlock && !accumulatedPartial,
         callLabel,
         onReasoning
       );

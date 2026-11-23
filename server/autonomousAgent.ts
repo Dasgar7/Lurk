@@ -146,7 +146,7 @@ Begin execution. Plan your first tool call.`,
           })),
         ];
         const fallback = await generatePlannerText(messages);
-        const jsonMatch = fallback.text.match(/\\{[\\s\\S]*\\}/);
+        const jsonMatch = fallback.text.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
           thought = parsed.thought || '';

@@ -58,6 +58,10 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('All');
   const [connected, setConnected] = useState(false);
+  const [managingGithub, setManagingGithub] = useState(false);
+  const [newRepoName, setNewRepoName] = useState('');
+  const [newRepoDescription, setNewRepoDescription] = useState('');
+  const [newRepoPrivate, setNewRepoPrivate] = useState(true);
   const [githubAccount, setGithubAccount] = useState<string | null>(null);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<Repository | null>(null);
@@ -164,6 +168,19 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
     finally { setBusy(null); }
   };
 
+  const createRepository = async () => {
+    const name = newRepoName.trim();
+    if (!name) return;
+    setBusy('repos'); setError(''); setNotice('');
+    try {
+      await api('repos/create', { name, description: newRepoDescription.trim(), private: newRepoPrivate });
+      setNewRepoName(''); setNewRepoDescription('');
+      setNotice('Repository ' + name + ' created successfully.');
+      await loadRepositories();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create repository.'); }
+    finally { setBusy(null); }
+  };
+
   const disconnect = async () => {
     setBusy('disconnect'); setError(''); setNotice('');
     try {
@@ -180,6 +197,37 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
     const matchesQuery = !query.trim() || `${item.name} ${item.description}`.toLowerCase().includes(query.toLowerCase());
     return matchesCategory && matchesQuery;
   }), [query, category]);
+
+  if (managingGithub && connected) {
+    return (
+      <div className="fixed inset-0 z-50 min-h-screen overflow-y-auto bg-[#1A1A1A] text-white">
+        <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
+          <button onClick={() => setManagingGithub(false)} className="mb-7 inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-zinc-400 hover:bg-white/[0.06] hover:text-white"><ArrowLeft className="h-4 w-4" /> Back to connectors</button>
+          <div className="mb-8 flex items-center gap-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white p-3"><img src="https://api.iconify.design/logos/github-icon.svg" alt="GitHub" className="h-full w-full object-contain" /></div>
+            <div><div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">GitHub</h1><span className="rounded-full bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-300">Connected</span></div><p className="mt-1 text-sm text-zinc-400">Manage your GitHub connection and repositories</p></div>
+          </div>
+          <section className="mb-6 rounded-2xl border border-white/[0.09] bg-[#202020] p-5">
+            <h2 className="text-base font-semibold">What you can do with GitHub in Lurk</h2>
+            <p className="mt-2 text-sm leading-6 text-zinc-400">Let Lurk work alongside your development and design projects: browse repositories, inspect and edit project files, create repositories, and save changes as Git commits. Your GitHub password is never shared with Lurk. Access is handled through GitHub authorization, and the connection token is encrypted on Lurk's server.</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4"><div><p className="text-sm font-medium">Connected account</p><p className="mt-1 text-xs text-zinc-500">@{githubAccount || 'GitHub account'}</p></div><button onClick={() => void disconnect()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-lg border border-red-400/20 px-3 py-2 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50"><Unplug className="h-3.5 w-3.5" />{busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect GitHub'}</button></div>
+          </section>
+          {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] p-3 text-sm text-emerald-200">{notice}</div>}
+          {error && <div role="alert" className="mb-4 rounded-xl border border-red-500/20 bg-red-500/[0.07] p-3 text-sm text-red-200">{error}</div>}
+          <section className="mb-6 rounded-2xl border border-white/[0.09] bg-[#202020] p-5">
+            <h2 className="text-base font-semibold">Create repository</h2><p className="mt-1 text-xs text-zinc-500">Create a new repository in your GitHub account.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2"><input value={newRepoName} onChange={e => setNewRepoName(e.target.value)} placeholder="Repository name" maxLength={100} className="rounded-lg border border-white/10 bg-[#171717] px-3 py-2.5 text-sm outline-none focus:border-white/25" /><input value={newRepoDescription} onChange={e => setNewRepoDescription(e.target.value)} placeholder="Description (optional)" maxLength={350} className="rounded-lg border border-white/10 bg-[#171717] px-3 py-2.5 text-sm outline-none focus:border-white/25" /></div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={newRepoPrivate} onChange={e => setNewRepoPrivate(e.target.checked)} className="accent-white" /> Private repository</label><button onClick={() => void createRepository()} disabled={busy !== null || !newRepoName.trim()} className="rounded-lg bg-white px-4 py-2.5 text-xs font-semibold text-black disabled:opacity-50">{busy === 'repos' ? 'Working…' : 'Create repository'}</button></div>
+          </section>
+          <section className="rounded-2xl border border-white/[0.09] bg-[#202020] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Your repositories</h2><p className="mt-1 text-xs text-zinc-500">Repositories available to the GitHub account connected to Lurk.</p></div><button onClick={() => void loadRepositories()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/[0.06]"><RefreshCw className={busy === 'repos' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} /> Refresh</button></div>
+            {repositories.length ? <div className="mt-4 divide-y divide-white/[0.07]">{repositories.map(repo => <div key={repo.id} className="flex flex-wrap items-center gap-3 py-3"><FolderGit2 className="h-5 w-5 shrink-0 text-zinc-400" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{repo.fullName}</p><p className="mt-1 truncate text-xs text-zinc-500">{repo.description || 'No description'}</p></div><span className="rounded-full bg-white/[0.06] px-2 py-1 text-[10px] text-zinc-400">{repo.private ? 'Private' : 'Public'}</span><a href={repo.htmlUrl} target="_blank" rel="noreferrer" className="text-xs text-zinc-300 hover:text-white">Open <ExternalLink className="ml-1 inline h-3 w-3" /></a><button onClick={() => { setSelectedRepo(repo); setManagingGithub(false); }} className="rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/[0.06]">Work in Lurk</button></div>)}</div> : <div className="mt-4 rounded-xl border border-dashed border-white/10 p-6 text-center"><p className="text-sm text-zinc-400">{busy === 'repos' ? 'Loading repositories…' : 'No repositories loaded yet.'}</p><button onClick={() => void loadRepositories()} disabled={busy !== null} className="mt-3 rounded-lg bg-white px-4 py-2 text-xs font-medium text-black">Load repositories</button></div>}
+            <p className="mt-4 text-[11px] leading-5 text-zinc-600">Removing a repository from this list does not delete it from GitHub. Permanent deletion is intentionally not available here.</p>
+          </section>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-w-0 min-h-0 overflow-y-auto bg-[#1A1A1A] text-white">
@@ -213,7 +261,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
                 <div className="mt-0.5 line-clamp-2 text-xs leading-5 text-zinc-500">{item.id === 'github' && connected ? `Connected as @${githubAccount || 'GitHub user'}` : item.description}</div>
               </div>
               {item.id === 'github'
-                ? <button onClick={() => connected ? void loadRepositories() : void connectGitHub()} disabled={busy !== null} className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-white/[0.07] disabled:opacity-50">{busy === 'connect' ? 'Opening…' : connected ? 'Repositories' : 'Connect'}</button>
+                ? <button onClick={() => connected ? (setManagingGithub(true), repositories.length ? undefined : void loadRepositories()) : void connectGitHub()} disabled={busy !== null} className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-white/[0.07] disabled:opacity-50">{busy === 'connect' ? 'Opening…' : connected ? 'Manage' : 'Connect'}</button>
                 : <span className="shrink-0 rounded-lg border border-white/[0.07] px-3 py-2 text-xs text-zinc-500">Coming soon</span>}
             </div>
           ))}
@@ -221,7 +269,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ onBack }) => {
 
         {visible.length === 0 && <p className="py-12 text-center text-sm text-zinc-500">No apps match your search.</p>}
 
-        {connected && (
+        {connected && !managingGithub && (
           <section className="mt-8 rounded-2xl border border-white/[0.09] bg-[#202020] p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2"><Github className="h-5 w-5" /><div><h2 className="text-sm font-semibold">GitHub workspace</h2><p className="text-xs text-zinc-500">Connected as @{githubAccount}</p></div></div>

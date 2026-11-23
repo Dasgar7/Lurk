@@ -195,6 +195,10 @@ export interface ChatMessage {
   previewCard?: ChatPreviewCard;
   /** Live model thinking text, streamed while the answer builds. */
   reasoning?: string;
+  /** Generated image asset stored in the project's asset store. */
+  imageAssetPath?: string;
+  imagePrompt?: string;
+  imageModel?: string;
   /** Unix ms when this message started streaming, used for live elapsed timers. */
   startedAt?: number;
   buildSteps?: BuildStepItem[];

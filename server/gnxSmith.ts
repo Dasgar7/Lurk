@@ -1,126 +1,246 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-export interface GnxSmithAnswer {
-  reply: string;
-  sources: string[];
-  confidence: "grounded" | "limited";
+export interface GnxSmithAnswer { reply: string; sources: string[]; confidence: "grounded" | "limited"; toolsUsed?: string[]; }
+
+interface ConversationExample { question: string; answer: string; }
+
+let cachedConversationExamples: ConversationExample[] | null = null;
+
+function runtimeDirectory(): string {
+  return typeof __dirname === "string" ? __dirname : process.cwd();
 }
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-
 function loadText(filename: string): string {
-  const candidates = [
-    path.join(moduleDir, "gnx-smith", filename),
-    path.join(moduleDir, "..", "server", "gnx-smith", filename),
-    path.join(process.cwd(), "server", "gnx-smith", filename),
-  ];
-  for (const file of candidates) {
-    try {
-      if (fs.existsSync(file)) return fs.readFileSync(file, "utf8");
-    } catch {
-      // Try the next known deployment path.
-    }
-  }
+  const moduleDir = runtimeDirectory();
+  const candidates = [path.join(moduleDir, "gnx-smith", filename), path.join(moduleDir, "..", "server", "gnx-smith", filename), path.join(process.cwd(), "server", "gnx-smith", filename)];
+  for (const file of candidates) { try { if (fs.existsSync(file)) return fs.readFileSync(file, "utf8"); } catch {} }
   return "";
 }
 
 function terms(value: string): string[] {
-  const stop = new Set([
-    "what","does","this","that","with","from","have","your","you","are","the",
-    "and","for","how","can","about","tell","know","please","its","is","in",
-    "of","to","a","an","who","why","when","where","me","my","i","it","do",
-    "could","would","should","hey","hello"
-  ]);
-  return (value.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter(t => !stop.has(t));
+  return (value.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter((t) => !new Set(["what","does","this","that","with","from","have","your","you","are","the","and","for","how","can","about","tell","know","please","its","is","in","of","to","a","an"]).has(t));
 }
 
-function field(doc: string, label: string): string {
-  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = doc.match(new RegExp("^-\\s*" + escaped + ":\\s*(.+)$", "im"));
-  return match?.[1]?.trim() || "";
+/** Safely evaluate a plain arithmetic question without eval/Function or a model call. */
+export function calculateGnxSmithArithmetic(question: string): string | null {
+  if (typeof question !== "string" || question.length > 180) return null;
+  const percentOf = question.match(/(?:what\s+is\s+)?(-?\d+(?:\.\d+)?)\s*%\s+of\s+(-?\d+(?:\.\d+)?)/i);
+  if (percentOf) {
+    const result = Number(percentOf[1]) / 100 * Number(percentOf[2]);
+    return Number.isFinite(result) && Math.abs(result) <= 1e15 ? String(Number(result.toPrecision(12))) : null;
+  }
+  const whatPercent = question.match(/(-?\d+(?:\.\d+)?)\s+is\s+what\s+percent\s+of\s+(-?\d+(?:\.\d+)?)/i);
+  if (whatPercent && Number(whatPercent[2]) !== 0) {
+    const result = Number(whatPercent[1]) / Number(whatPercent[2]) * 100;
+    return Number.isFinite(result) ? `${Number(result.toPrecision(12))}%` : null;
+  }
+  let expression = question.trim().replace(/[?=.!]+$/g, "").trim();
+  const prefix = /^(?:(?:what\s+(?:will\s+be|is)|calculate|compute|solve|evaluate)\s+)/i;
+  expression = expression.replace(prefix, "").trim();
+  if (!expression || !/^[\d\s()+*/%.-]+$/.test(expression)) return null;
+  if (!/[+*/%]|(?<!^)-/.test(expression)) return null;
+
+  const tokens = expression.match(/\d+(?:\.\d+)?|[()+*/%-]/g) || [];
+  if (tokens.length > 64 || tokens.join("") !== expression.replace(/\s+/g, "")) return null;
+  let index = 0;
+  const peek = () => tokens[index];
+  const consume = () => tokens[index++];
+  const primary = (): number => {
+    const token = consume();
+    if (token === "+") return primary();
+    if (token === "-") return -primary();
+    if (token === "(") {
+      const value = sum();
+      if (consume() !== ")") throw new Error("Missing closing parenthesis");
+      return value;
+    }
+    if (!token || !/^\d+(?:\.\d+)?$/.test(token)) throw new Error("Expected a number");
+    const value = Number(token);
+    if (!Number.isFinite(value) || Math.abs(value) > 1e12) throw new Error("Number out of range");
+    return value;
+  };
+  const product = (): number => {
+    let value = primary();
+    while (["*", "/", "%"].includes(peek() || "")) {
+      const op = consume();
+      const right = primary();
+      if ((op === "/" || op === "%") && right === 0) throw new Error("Division by zero");
+      value = op === "*" ? value * right : op === "/" ? value / right : value % right;
+      if (!Number.isFinite(value) || Math.abs(value) > 1e15) throw new Error("Result out of range");
+    }
+    return value;
+  };
+  const sum = (): number => {
+    let value = product();
+    while (peek() === "+" || peek() === "-") {
+      const op = consume();
+      const right = product();
+      value = op === "+" ? value + right : value - right;
+      if (!Number.isFinite(value) || Math.abs(value) > 1e15) throw new Error("Result out of range");
+    }
+    return value;
+  };
+  try {
+    const result = sum();
+    if (index !== tokens.length) return null;
+    if (Number.isInteger(result)) return String(result);
+    return String(Number(result.toPrecision(12)));
+  } catch {
+    return null;
+  }
 }
 
-function cleanBullet(line: string): string {
-  return line
-    .replace(/^\s*[-*]\s*/, "")
-    .replace(/^\s*\d+[.)]\s*/, "")
-    .replace(/\*\*/g, "")
-    .replace(/\`/g, "")
-    .trim();
+
+/** Deterministic offline conversions for common everyday units. */
+export function convertGnxSmithUnits(question: string): string | null {
+  if (typeof question !== "string" || question.length > 120) return null;
+  const match = question.trim().match(/^(?:please\s+)?(?:convert\s+)?(-?\d+(?:\.\d+)?)\s*([a-z°]+)\s+(?:to|into)\s+([a-z°]+)\s*[?.!]*$/i);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const from = match[2].toLowerCase();
+  const to = match[3].toLowerCase();
+  if (!Number.isFinite(amount) || Math.abs(amount) > 1e12) return null;
+  const aliases: Record<string, string> = {
+    m: "m", meter: "m", meters: "m", metre: "m", metres: "m",
+    km: "km", kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km",
+    cm: "cm", centimeter: "cm", centimeters: "cm", mm: "mm", millimeter: "mm", millimeters: "mm",
+    mi: "mi", mile: "mi", miles: "mi", ft: "ft", foot: "ft", feet: "ft", in: "in", inch: "in", inches: "in",
+    kg: "kg", kilogram: "kg", kilograms: "kg", g: "g", gram: "g", grams: "g", lb: "lb", lbs: "lb", pound: "lb", pounds: "lb",
+    c: "c", "°c": "c", celsius: "c", f: "f", "°f": "f", fahrenheit: "f",
+    l: "l", liter: "l", liters: "l", litre: "l", litres: "l", ml: "ml", milliliter: "ml", milliliters: "ml",
+  };
+  const source = aliases[from];
+  const target = aliases[to];
+  if (!source || !target || source === target) return null;
+  const dimensions: Record<string, { group: string; factor: number }> = {
+    m: { group: "length", factor: 1 }, km: { group: "length", factor: 1000 }, cm: { group: "length", factor: 0.01 }, mm: { group: "length", factor: 0.001 }, mi: { group: "length", factor: 1609.344 }, ft: { group: "length", factor: 0.3048 }, in: { group: "length", factor: 0.0254 },
+    kg: { group: "mass", factor: 1 }, g: { group: "mass", factor: 0.001 }, lb: { group: "mass", factor: 0.45359237 },
+    l: { group: "volume", factor: 1 }, ml: { group: "volume", factor: 0.001 },
+    c: { group: "temperature", factor: 1 }, f: { group: "temperature", factor: 1 },
+  };
+  if (dimensions[source].group !== dimensions[target].group) return null;
+  let result: number;
+  if (source === "c" && target === "f") result = amount * 9 / 5 + 32;
+  else if (source === "f" && target === "c") result = (amount - 32) * 5 / 9;
+  else result = amount * dimensions[source].factor / dimensions[target].factor;
+  if (!Number.isFinite(result) || Math.abs(result) > 1e15) return null;
+  const rounded = Number(result.toPrecision(10));
+  const symbols: Record<string, string> = { m: "m", km: "km", cm: "cm", mm: "mm", mi: "mi", ft: "ft", in: "in", kg: "kg", g: "g", lb: "lb", l: "L", ml: "mL", c: "°C", f: "°F" };
+  return `${amount} ${symbols[source]} = ${rounded} ${symbols[target]}`;
 }
 
-function naturalize(lines: string[], question: string): string {
-  const useful = lines.map(cleanBullet).filter(line =>
-    line.length > 18 &&
-    !/^#{1,6}\s/.test(line) &&
-    !/^(product|family|role|positioning|not the role|language|tone|preferred wording):/i.test(line)
-  );
-  const unique = [...new Set(useful)].slice(0, 3);
-  if (!unique.length) return "I don’t have enough detail in my notes to answer that confidently yet. If you tell me a little more, I can help narrow it down.";
-  const joined = unique.join(" ");
-  const lower = question.toLowerCase();
-  if (/\b(example|for example|show me)\b/.test(lower)) return "Sure — here’s what I found. " + joined;
-  if (/\b(why|how)\b/.test(lower)) return "The key point is this: " + joined;
-  return "Here’s what I know: " + joined;
+const STOP_WORDS = new Set(["what","does","this","that","with","from","have","your","you","are","the","and","for","how","can","about","tell","know","please","its","is","in","of","to","a","an","i","me","my","it","do","we","they","he","she","was","were","be","as","at","by","or","if","when","why","who","which","would","could","should","will","just","explain","simple","simply","short","briefly","answer","give","make","show","help","need","define","definition","mean","means","purpose","used","use","work","works","different","difference","would","could","should","please","status","statuses"]);
+
+function normalizeToken(token: string): string {
+  if (token.length > 5 && token.endsWith("ies")) return token.slice(0, -3) + "y";
+  if (token.length > 4 && token.endsWith("s") && !token.endsWith("ss")) return token.slice(0, -1);
+  return token;
+}
+
+function tokenize(value: string): string[] {
+  return (value.toLocaleLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]{2,}/gu) || [])
+    .map(normalizeToken)
+    .filter((token) => !STOP_WORDS.has(token));
+}
+
+function loadConversationExamples(): ConversationExample[] {
+  if (cachedConversationExamples) return cachedConversationExamples;
+  const moduleDir = runtimeDirectory();
+  const candidates = [
+    path.join(moduleDir, "gnx-smith", "train.jsonl"),
+    path.join(moduleDir, "..", "server", "gnx-smith", "train.jsonl"),
+    path.join(process.cwd(), "server", "gnx-smith", "train.jsonl"),
+  ];
+  for (const file of candidates) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      cachedConversationExamples = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).flatMap((line) => {
+        try {
+          const messages = JSON.parse(line)?.messages;
+          const user = messages?.findLast((item: any) => item?.role === "user")?.content;
+          const assistant = messages?.findLast((item: any) => item?.role === "assistant")?.content;
+          return typeof user === "string" && typeof assistant === "string" ? [{ question: user, answer: assistant }] : [];
+        } catch { return []; }
+      });
+      return cachedConversationExamples;
+    } catch { /* Try the next runtime-relative path. */ }
+  }
+  cachedConversationExamples = [];
+  return cachedConversationExamples;
+}
+
+function retrieveExample(question: string): ConversationExample | null {
+  const examples = loadConversationExamples();
+  const normalize = (value: string) => value.toLocaleLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const normalizedQuery = normalize(question);
+  const exact = examples.find((example) => normalize(example.question) === normalizedQuery);
+  if (exact) return exact;
+  let queryTokens = tokenize(question);
+  // Context words in common technical phrasing should not outweigh the core concept.
+  if (queryTokens.includes("rest") && queryTokens.includes("api")) queryTokens = queryTokens.filter((token) => token !== "api");
+  if (queryTokens.includes("pull") && queryTokens.includes("request")) queryTokens = queryTokens.filter((token) => token !== "github");
+  if (!queryTokens.length) return null;
+  const docs = examples.map((example) => ({ ...example, tokens: tokenize(example.question) }));
+  const documentFrequency = new Map<string, number>();
+  for (const doc of docs) for (const token of new Set(doc.tokens)) documentFrequency.set(token, (documentFrequency.get(token) || 0) + 1);
+  const idf = (token: string) => Math.log(1 + (docs.length - (documentFrequency.get(token) || 0) + 0.5) / ((documentFrequency.get(token) || 0) + 0.5));
+  const querySet = new Set(queryTokens);
+  const ranked = docs.map((doc) => {
+    const docSet = new Set(doc.tokens);
+    let overlap = 0;
+    let queryWeight = 0;
+    let docWeight = 0;
+    for (const token of querySet) {
+      const weight = idf(token);
+      queryWeight += weight;
+      if (docSet.has(token)) overlap += weight;
+    }
+    for (const token of docSet) docWeight += idf(token);
+    const coverage = queryWeight ? overlap / queryWeight : 0;
+    const precision = docWeight ? overlap / docWeight : 0;
+    const dice = precision + coverage ? (2 * precision * coverage) / (precision + coverage) : 0;
+    const normalizedQuery = question.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const normalizedDoc = doc.question.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const exact = normalizedQuery === normalizedDoc;
+    const phraseBonus = normalizedQuery.includes(normalizedDoc) || normalizedDoc.includes(normalizedQuery) ? 0.12 : 0;
+    return { doc, coverage, score: exact ? 1 : Math.min(1, dice + phraseBonus) };
+  }).sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  const runnerUp = ranked[1];
+  if (!best || best.score < 0.48 || best.coverage < 0.62) return null;
+  if (runnerUp && best.score - runnerUp.score < 0.045 && best.score < 0.9 && best.coverage < 0.95) return null;
+  return { question: best.doc.question, answer: best.doc.answer };
+}
+
+export function getGnxSmithSystemPrompt(): string {
+  return loadText("system_prompt.md");
 }
 
 export function answerWithGnxSmith(question: string): GnxSmithAnswer {
-  const identity = loadText("identity.md");
-  const files = ["identity.md", "speaking_guide.md", "system_prompt.md"];
-  const docs = files.map(name => ({ name, text: loadText(name) })).filter(d => d.text.trim());
-  const q = question.trim();
-  const lower = q.toLowerCase();
-
-  if (/^(hi|hey|hello|yo|good morning|good afternoon|good evening)[!. ]*$/i.test(q)) {
-    return { reply: "Hey! I’m here and ready to help. What’s on your mind?", sources: [], confidence: "grounded" };
+  const calculation = calculateGnxSmithArithmetic(question);
+  if (calculation !== null) {
+    return { reply: calculation, sources: [], confidence: "grounded", toolsUsed: ["calculator"] };
   }
-  if (/\b(how are you|how's it going|how is it going|what's up)\b/.test(lower)) {
-    return { reply: "I’m here and ready to help. How’s your day going?", sources: [], confidence: "grounded" };
-  }
-  if (/\b(thanks|thank you|appreciate it)\b/.test(lower)) {
-    return { reply: "You’re welcome! Glad I could help.", sources: [], confidence: "grounded" };
-  }
-  if (/^(bye|goodbye|see you|talk later)[!. ]*$/i.test(q)) {
-    return { reply: "See you later!", sources: [], confidence: "grounded" };
-  }
-  if (/\b(what can you do|what are your capabilities|how can you help)\b/.test(lower)) {
-    return { reply: "I can help with everyday questions, explain ideas in simple terms, and work through basic problems using what I’ve learned so far. I’m still an early prototype, so I’ll be upfront when something is beyond my current knowledge.", sources: ["identity.md"], confidence: "grounded" };
+  const conversion = convertGnxSmithUnits(question);
+  if (conversion !== null) {
+    return { reply: conversion, sources: [], confidence: "grounded", toolsUsed: ["unit_converter"] };
   }
 
-  if (/\b(who are you|what are you|introduce yourself|your name|who is gnx smith|what is gnx smith)\b/.test(lower)) {
-    const role = field(identity, "Role") || "lightweight everyday assistant";
-    const positioning = field(identity, "Positioning") || "quick, clear, dependable help";
-    const rolePhrase = role.toLowerCase().replace(/^first /, "");
+  const example = retrieveExample(question);
+  if (example) {
     return {
-      reply: `I’m GNX SMITH, part of the GNX family. I’m a ${rolePhrase}, focused on ${positioning.toLowerCase()}. I’m still an early prototype, so I’ll be honest when I don’t know something.`,
-      sources: ["identity.md"],
-      confidence: "grounded"
+      reply: example.answer,
+      sources: ["train.jsonl"],
+      confidence: "grounded",
+      toolsUsed: ["knowledge_retrieval"],
     };
   }
 
-  const queryTerms = terms(q);
-  const scoredLines = docs.flatMap(doc => doc.text.split("\n").map(line => {
-    const normalized = line.toLowerCase();
-    const score = queryTerms.reduce((n, term) => n + (normalized.includes(term) ? 1 : 0), 0);
-    return { line: line.trim(), score, source: doc.name };
-  })).filter(item => item.score > 0 && item.line.length > 18)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
-
-  if (!scoredLines.length) {
-    return {
-      reply: "I don’t have a solid answer for that in my notes yet. I’d rather be upfront than make something up. You can ask me about GNX SMITH or add more information to my knowledge base.",
-      sources: [],
-      confidence: "limited"
-    };
-  }
-
-  const reply = naturalize(scoredLines.map(item => item.line), q);
+  // Do not dump behavior documents into chat as a substitute for an answer.
   return {
-    reply,
-    sources: [...new Set(scoredLines.map(item => item.source))],
-    confidence: scoredLines[0].score >= 2 ? "grounded" : "limited"
+    reply: "I’m GNX SMITH, an experimental local assistant. I don’t have a reliable answer to that in my current knowledge base yet. If a free inference engine is configured, Lurk can use it for questions that local tools and examples cannot answer.",
+    sources: [],
+    confidence: "limited",
   };
 }

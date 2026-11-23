@@ -1834,10 +1834,6 @@ export default function App() {
   const handleHomeChat = async (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || isAgentBusy) return;
-    if (
-      selectedModelId === 'gnx-pal' &&
-      !window.confirm('GNX PAL uses a paid image-generation API. Only continue if a parent or guardian has approved possible API charges. Do you want to proceed?')
-    ) return;
     const now = Date.now();
     const projectId = 'chat-' + now;
     const assistantMsgId = 'msg-chat-' + now;

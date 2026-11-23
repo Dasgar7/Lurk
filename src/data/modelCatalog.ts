@@ -1,7 +1,7 @@
 export const DEFAULT_MODEL_ID = 'auto';
 
 export type ModelAccess = 'free' | 'paid';
-export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena';
+export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena' | 'gnx';
 
 export interface CatalogModel {
   id: string;
@@ -154,6 +154,18 @@ export async function refreshDiscoveredModels(
 
 // Curated free routes plus models discovered from connected provider free tiers.
 export const MODEL_PROVIDERS: CatalogProvider[] = [
+  {
+    id: 'genex',
+    label: 'GENEX',
+    models: [{
+      id: 'gnx-smith',
+      label: 'GNX SMITH',
+      providerId: 'genex',
+      via: 'gnx',
+      access: 'free',
+      note: 'GNX local knowledge engine · experimental preview',
+    }],
+  },
   {
     id: 'google',
     label: 'Google Gemini',

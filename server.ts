@@ -2601,10 +2601,19 @@ function checkCircuitBreakerTrigger(
       msg.includes("timeout") ||
       msg.includes("no data from") ||
       msg.includes("econnrefused") ||
-      msg.includes("network")
+      msg.includes("network") ||
+      msg.includes("fetch") ||
+      msg.includes("socket") ||
+      msg.includes("empty") ||
+      msg.includes("interrupted")
     ) {
-      return { status: 500, message: err.message };
+      return { status: 502, message: err.message };
     }
+  }
+  // Every failure from a selected provider is eligible for failover. A provider
+  // can reject a request for model-specific reasons that are not 429/5xx.
+  if (err instanceof AgentStageError) {
+    return { status: err.status || 502, message: err.message };
   }
   return null;
 }
@@ -2767,15 +2776,11 @@ ${accumulatedPartial}
           store.pinnedWriteRoute = undefined;
         }
 
-        attemptErrors.push(
-          `${currentRoute.label}: ${
-            err instanceof Error ? err.message : String(err)
-          }`
-        );
+        attemptErrors.push(currentRoute.label);
 
         const nextRoute = pickAutoRoute(task, excluded);
         if (nextRoute && autoAttempt < maxAutoAttempts) {
-          const statusLine = `${currentRoute.label} is unavailable, trying ${nextRoute.label}…`;
+          const statusLine = "One model stopped responding. Switching to another available model…";
           console.log(`[AutoRouter] ${statusLine}`);
           store?.onStatus?.(statusLine);
           onProgress?.("waiting", 0);
@@ -2789,9 +2794,7 @@ ${accumulatedPartial}
   throw new AgentStageError(
     "auto_router_exhausted",
     503,
-    attemptedLabels.length
-      ? `Auto router tried ${attemptedLabels.join(", ")} but all failed: ${attemptErrors.join("; ")}`
-      : "No available AI provider. Configure a valid OpenRouter, Groq, Google AI Studio, or NVIDIA API key, or retry when the providers recover."
+    "All available model routes are temporarily unavailable. Your request is saved and can be continued when a provider is ready."
   );
 }
 
@@ -10290,14 +10293,13 @@ Output ONLY a single block:
               },
             });
           } catch (err: unknown) {
-            const msg =
-              err instanceof Error ? err.message : "Failed to process chat message";
-            console.log(`[Chat] job ${chatJob.id} failed: ${msg}`);
+            const diagnostic =
+              err instanceof Error ? err.message : "Unknown model failure";
+            console.log(`[Chat] job ${chatJob.id} paused after provider recovery attempts: ${diagnostic}`);
             writeChatEvent({
               type: "error",
-              message: msg,
-              stage:
-                err instanceof AgentStageError ? err.stage || "chat" : "chat",
+              message: "All available models are temporarily unavailable. Your message is saved; please try again shortly.",
+              stage: "provider_recovery",
             });
           } finally {
             chatJob.done = true;

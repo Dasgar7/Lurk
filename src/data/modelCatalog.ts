@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL_ID = 'gnx-smith';
+export const DEFAULT_MODEL_ID = 'auto';
 
 export type ModelAccess = 'free' | 'paid';
 export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena' | 'gnx';
@@ -215,9 +215,15 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
 ];
 
 export function getAllProviders(): CatalogProvider[] {
-  // GENEX preview mode: expose only first-party models.
-  const provider = MODEL_PROVIDERS.find((item) => item.id === 'genex');
-  return provider ? [{ ...provider, models: [...provider.models] }] : [];
+  // Keep every configured provider available to the automatic router.
+  // The composer does not expose manual model selection.
+  return [
+    AUTO_PROVIDER,
+    ...MODEL_PROVIDERS.map((provider) => ({
+      ...provider,
+      models: [...provider.models],
+    })),
+  ];
 }
 
 export function findModel(id: string): CatalogModel | undefined {

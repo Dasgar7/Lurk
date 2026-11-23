@@ -1193,7 +1193,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           const isThinking = step.status === 'running' && /thinking/i.test(step.liveLabel || step.label);
                           const displayLabel =
                             project.summary === 'Chat conversation' && step.status === 'running'
-                              ? 'Working'
+                              ? (isThinking ? 'Thinking' : 'Working')
                               : step.status === 'running' && step.liveLabel
                               ? step.liveLabel
                               : step.label;
@@ -1216,8 +1216,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               className={project.summary === "Chat conversation" ? "py-0.5" : "group py-0.5 transition-colors"}
                             >
                               <div
-                                onClick={() => { if (project.summary !== "Chat conversation") toggleStepExpanded(step.id); }}
-                                className={project.summary === "Chat conversation" ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
+                                onClick={() => { if (project.summary !== "Chat conversation" || isThinking) toggleStepExpanded(step.id); }}
+                                className={project.summary === "Chat conversation" && !isThinking ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
                                   isThinking ? <LurkThinkingIndicator /> : <LurkTypingIndicator />
@@ -1244,7 +1244,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                     {displayLabel}
                                     {isWriting && <span className="ml-1 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
                                   </span>
-                                  {project.summary !== "Chat conversation" && <ChevronRight
+                                  {(project.summary !== "Chat conversation" || isThinking) && <ChevronRight
                                     className={`w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-transform ${
                                       isExpanded ? 'rotate-90' : ''
                                     }`}
@@ -1296,6 +1296,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                       />
                                     </div>
                                   )}
+                                </div>
+                              )}
+
+                              {project.summary === "Chat conversation" && isThinking && isExpanded && (
+                                <div className="mt-2 ml-5 p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 space-y-1.5">
+                                  <div className="flex items-center gap-1.5 text-zinc-300 font-medium text-xs">
+                                    <Lightbulb className="w-3.5 h-3.5 text-violet-400" />
+                                    <span>Thinking summary</span>
+                                  </div>
+                                  <p className="text-zinc-400 text-xs leading-relaxed whitespace-pre-wrap">
+                                    {step.thinkingSummary || step.summary || "Lurk is analyzing your request and choosing the next step. A more specific summary will appear here when available."}
+                                  </p>
+                                  <p className="text-[10px] text-zinc-600">A concise explanation of the approach, not private internal reasoning.</p>
                                 </div>
                               )}
 

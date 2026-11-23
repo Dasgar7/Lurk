@@ -171,7 +171,7 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
         label: 'GNX PAL',
         providerId: 'genex',
         via: 'gnx',
-        access: 'paid',
+        access: 'free',
         note: 'GENEX self-hosted diffusion engine · open-weight foundation',
       },
     ],

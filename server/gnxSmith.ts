@@ -217,7 +217,18 @@ export function getGnxSmithSystemPrompt(): string {
   return loadText("system_prompt.md");
 }
 
+/** Handle short social greetings before knowledge retrieval or model fallback. */
+export function isGnxSmithGreeting(message: string): boolean {
+  if (typeof message !== "string") return false;
+  const normalized = message.trim().toLocaleLowerCase().replace(/[.!?,…]+$/g, "").replace(/\\s+/g, " ");
+  return /^(?:hi|hey|hello|hiya|howdy)(?: there)?$/.test(normalized)
+    || /^(?:good morning|good afternoon|good evening)$/.test(normalized);
+}
+
 export function answerWithGnxSmith(question: string): GnxSmithAnswer {
+  if (isGnxSmithGreeting(question)) {
+    return { reply: "Hi! How can I help you today?", sources: [], confidence: "grounded", toolsUsed: ["greeting"] };
+  }
   const calculation = calculateGnxSmithArithmetic(question);
   if (calculation !== null) {
     return { reply: calculation, sources: [], confidence: "grounded", toolsUsed: ["calculator"] };

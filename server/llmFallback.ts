@@ -31,8 +31,13 @@ async function callChatProvider(provider: Provider, messages: ChatMessage[]): Pr
     const body = await response.text();
     if (!response.ok) {
       if (isQuotaOrRateLimit(response.status, body)) {
+        const retry = body.match(/retry(?: in| after)[^0-9]*(?:(\\d+)h)?\\s*(?:(\\d+)m)?\\s*(?:(\\d+(?:\\.\\d+)?)s)?/i);
+        const retryMs = retry
+          ? (Number(retry[1] || 0) * 3600 + Number(retry[2] || 0) * 60 + Number(retry[3] || 0)) * 1000
+          : 0;
         const daily = /per day|requests per day|GenerateRequestsPerDay/i.test(body);
-        disabledUntil.set(provider.id, Date.now() + (daily ? 6 * 60 * 60 * 1000 : 90 * 1000));
+        const cooldown = Math.max(daily ? 6 * 60 * 60 * 1000 : 90 * 1000, retryMs);
+        disabledUntil.set(provider.id, Date.now() + Math.min(cooldown, 24 * 60 * 60 * 1000));
       }
       throw new Error(`${provider.id} returned HTTP ${response.status}`);
     }

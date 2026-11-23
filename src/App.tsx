@@ -3161,12 +3161,10 @@ export default function App() {
           }
         }
       } catch (chatErr) {
-        // The chat model failed: surface the real reason instead of silently
-        // falling through to a build that would also fail.
-        const message =
-          chatErr instanceof Error && chatErr.message
-            ? chatErr.message
-            : 'Lurk could not answer that message. Please try again.';
+        // Keep provider diagnostics in the server logs. The user sees a
+        // calm recovery note, never raw quota, HTTP, or provider error text.
+        const recoveryMessage =
+          'I couldn’t finish that reply because the available models stopped responding. Your message is saved—please try again shortly.';
         mutateProject(projectId, (p) => ({
           ...p,
           updatedAt: Date.now(),
@@ -3174,7 +3172,7 @@ export default function App() {
             m.id === qaMsgId
               ? {
                   ...m,
-                  content: `⚠️ ${message}`,
+                  content: recoveryMessage,
                   buildSteps: undefined,
                 }
               : m

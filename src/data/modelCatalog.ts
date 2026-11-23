@@ -157,14 +157,24 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
   {
     id: 'genex',
     label: 'GENEX',
-    models: [{
-      id: 'gnx-smith',
-      label: 'GNX SMITH',
-      providerId: 'genex',
-      via: 'gnx',
-      access: 'free',
-      note: 'GNX local knowledge engine · experimental preview',
-    }],
+    models: [
+      {
+        id: 'gnx-smith',
+        label: 'GNX SMITH',
+        providerId: 'genex',
+        via: 'gnx',
+        access: 'free',
+        note: 'GNX local knowledge engine · experimental preview',
+      },
+      {
+        id: 'gnx-pal',
+        label: 'GNX PAL',
+        providerId: 'genex',
+        via: 'gnx',
+        access: 'paid',
+        note: 'High-quality AI image generation · Google Gemini image API usage may be billed',
+      },
+    ],
   },
   {
     id: 'google',
@@ -205,7 +215,7 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
 ];
 
 export function getAllProviders(): CatalogProvider[] {
-  // GNX SMITH preview mode: expose only the first-party GENEX model.
+  // GENEX preview mode: expose only first-party models.
   const provider = MODEL_PROVIDERS.find((item) => item.id === 'genex');
   return provider ? [{ ...provider, models: [...provider.models] }] : [];
 }

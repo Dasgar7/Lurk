@@ -11,6 +11,7 @@ from diffusers import FluxPipeline
 from fastapi import FastAPI, Header, HTTPException
 from PIL import Image, ImageEnhance, ImageFilter
 from pydantic import BaseModel, Field
+from core import dimensions, promptcraft
 
 MODEL_ID = os.getenv("GNX_PAL_BASE_MODEL", "black-forest-labs/FLUX.1-schnell")
 API_TOKEN = os.getenv("GNX_PAL_ENGINE_TOKEN", "")
@@ -41,38 +42,6 @@ def require_auth(authorization: str | None):
     supplied = (authorization or "").removeprefix("Bearer ").strip()
     if not hmac.compare_digest(supplied, API_TOKEN):
         raise HTTPException(401, "Invalid GNX PAL engine token.")
-
-
-def promptcraft(user_prompt: str) -> str:
-    prompt = " ".join(user_prompt.strip().split())
-    if len(prompt) < 3:
-        raise HTTPException(422, "Please describe the image in a little more detail.")
-    # Keep the user's subject and intent intact; only add rendering guidance.
-    return (
-        f"{prompt}\n\n"
-        "Visual direction: carefully composed image, clear focal hierarchy, "
-        "coherent perspective and geometry, natural material detail, intentional "
-        "lighting, balanced color, refined professional finish. Preserve the exact "
-        "subject and requested style. Do not add lettering, signatures, or watermarks "
-        "unless the user explicitly requested them."
-    )
-
-
-def dimensions(ratio: str, quality: str) -> tuple[int, int]:
-    ratios = {
-        "1:1": (1, 1), "3:2": (3, 2), "2:3": (2, 3),
-        "4:3": (4, 3), "3:4": (3, 4), "5:4": (5, 4),
-        "4:5": (4, 5), "9:16": (9, 16), "16:9": (16, 9),
-        "21:9": (21, 9),
-    }
-    base = {"standard": 768, "high": 1024, "ultra": 1280}[quality]
-    rw, rh = ratios[ratio]
-    if rw >= rh:
-        width, height = base, round(base * rh / rw)
-    else:
-        width, height = round(base * rw / rh), base
-    # FLUX dimensions are rounded to a multiple of 16.
-    return max(256, round(width / 16) * 16), max(256, round(height / 16) * 16)
 
 
 def get_pipeline():
@@ -133,8 +102,11 @@ def health():
 @app.post("/v1/generate")
 def generate(body: GenerateRequest, authorization: str | None = Header(default=None)):
     require_auth(authorization)
-    prompt = promptcraft(body.prompt)
-    width, height = dimensions(body.aspectRatio, body.quality)
+    try:
+        prompt = promptcraft(body.prompt)
+        width, height = dimensions(body.aspectRatio, body.quality)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     pipe = get_pipeline()
     seed = body.seed if body.seed is not None else secrets.randbelow(2**31 - 1)
     images = []

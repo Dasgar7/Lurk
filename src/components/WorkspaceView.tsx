@@ -24,7 +24,6 @@ import {
   Mic,
   Plus,
   ChevronsUpDown,
-  Lightbulb,
   ChevronDown,
   ChevronRight,
   Image as ImageIcon,
@@ -1237,12 +1236,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
                         {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
-                          const isExpanded = !!expandedStepIds[step.id];
                           const activityLabel = step.liveLabel || step.label;
                           const isWriting = step.status === 'running' && /\\b(writing|editing|creating|generating|typing)\\b/i.test(activityLabel);
                           const isReading = step.status === 'running' && /\\b(reading|opening|inspecting|loading)\\b/i.test(activityLabel);
                           const isDocumentActivity = isWriting || isReading;
-                          const isThinking = step.status === 'running' && /thinking/i.test(activityLabel);
+                          const isThinking = step.toolType === 'thinking' || /thinking/i.test(activityLabel);
+                          const isExpanded = expandedStepIds[step.id] ?? isThinking;
                           const displayLabel =
                             project.summary === 'Chat conversation' && step.status === 'running'
                               ? (isThinking ? 'Thinking' : isDocumentActivity ? activityLabel : activityLabel && activityLabel !== step.label ? activityLabel : 'Working')
@@ -1369,15 +1368,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               )}
 
                               {project.summary === "Chat conversation" && isThinking && isExpanded && (
-                                <div className="mt-2 ml-5 p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80 space-y-1.5">
-                                  <div className="flex items-center gap-1.5 text-zinc-300 font-medium text-xs">
-                                    <Lightbulb className="w-3.5 h-3.5 text-violet-400" />
-                                    <span>Thinking summary</span>
-                                  </div>
-                                  <p className="text-zinc-400 text-xs leading-relaxed whitespace-pre-wrap">
-                                    {step.thinkingSummary || step.summary || "Lurk is analyzing your request and choosing the next step. A more specific summary will appear here when available."}
-                                  </p>
-                                  <p className="text-[10px] text-zinc-600">A concise explanation of the approach, not private internal reasoning.</p>
+                                <div className="mt-2 ml-5 max-w-3xl text-[13px] leading-relaxed text-zinc-400 whitespace-pre-wrap">
+                                  {step.thinkingSummary || step.summary || "Analyzing your request, identifying the main requirements, and preparing the steps before building."}
+                                  {step.status === 'running' && <span className="ml-0.5 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
                                 </div>
                               )}
 
@@ -1489,14 +1482,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                                   {/* 4. Thinking & Architecture Plan */}
                                   {(step.thinkingSummary || step.toolType === 'thinking') && (
-                                    <div className="p-3 rounded-lg bg-[#0b0b10] border border-zinc-800/80">
-                                      <div className="flex items-center gap-1.5 text-violet-400 font-medium mb-1">
-                                        <Lightbulb className="w-3.5 h-3.5" />
-                                        <span>Architectural Plan & Reasoning</span>
-                                      </div>
-                                      <p className="text-zinc-300 text-xs leading-relaxed">
-                                        {step.thinkingSummary || step.summary || step.label}
-                                      </p>
+                                    <div className="max-w-3xl text-[13px] leading-relaxed text-zinc-400 whitespace-pre-wrap">
+                                      {step.thinkingSummary || step.summary || 'Analyzing the request and preparing the build plan.'}
+                                      {step.status === 'running' && <span className="ml-0.5 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
                                     </div>
                                   )}
 

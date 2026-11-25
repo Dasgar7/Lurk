@@ -12,9 +12,39 @@
     background-color: #202124 !important;
     height: 100%;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overflow-x: clip;
+  }
+
+  /* Keep the Lurk shell fixed to the viewport; only designated panes may scroll. */
+  .workspace-fixed-layout,
+  .workspace-fixed-layout * {
+    box-sizing: border-box;
+  }
+
+  .workspace-fixed-layout {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
+  .workspace-fixed-layout img,
+  .workspace-fixed-layout video,
+  .workspace-fixed-layout iframe,
+  .workspace-fixed-layout pre,
+  .workspace-fixed-layout table {
+    max-width: 100%;
+  }
+
+  .workspace-fixed-layout pre,
+  .workspace-fixed-layout code {
+    overflow-wrap: anywhere;
   }
 
   body {

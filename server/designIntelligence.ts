@@ -1,23 +1,16 @@
 export type ProjectDesignDomain =
-  | "3d-game"
-  | "2d-game"
-  | "dashboard"
-  | "ecommerce"
-  | "mobile-app"
-  | "marketing-site"
-  | "portfolio"
-  | "web-app"
-  | "unknown";
+  | "3d-game" | "2d-game" | "dashboard" | "ecommerce"
+  | "mobile-app" | "marketing-site" | "portfolio" | "web-app" | "unknown";
 
 const DOMAIN_RULES: Array<{ domain: ProjectDesignDomain; pattern: RegExp }> = [
-  { domain: "3d-game", pattern: /\\b(3d game|three\\.js|threejs|open.world|fps|third.person|racing game|survival game|simulator)\\b/i },
-  { domain: "2d-game", pattern: /\\b(game|platformer|arcade|roguelike|puzzle game|tower defense|top.down)\\b/i },
-  { domain: "dashboard", pattern: /\\b(dashboard|admin panel|analytics|saas|crm|control panel)\\b/i },
-  { domain: "ecommerce", pattern: /\\b(e.commerce|online store|shop|checkout|product catalog|marketplace)\\b/i },
-  { domain: "mobile-app", pattern: /\\b(mobile app|ios app|android app|phone app|mobile application)\\b/i },
-  { domain: "portfolio", pattern: /\\b(portfolio|personal site|developer site|creator site)\\b/i },
-  { domain: "marketing-site", pattern: /\\b(landing page|marketing website|product launch|waitlist|agency website)\\b/i },
-  { domain: "web-app", pattern: /\\b(web app|web application|platform|workspace|tool)\\b/i },
+  { domain: "3d-game", pattern: /\b(3d game|three\.js|threejs|open.world|fps|third.person|racing game|survival game|simulator)\b/i },
+  { domain: "2d-game", pattern: /\b(game|platformer|arcade|roguelike|puzzle game|tower defense|top.down)\b/i },
+  { domain: "dashboard", pattern: /\b(dashboard|admin panel|analytics|saas|crm|control panel)\b/i },
+  { domain: "ecommerce", pattern: /\b(e.commerce|online store|shop|checkout|product catalog|marketplace)\b/i },
+  { domain: "mobile-app", pattern: /\b(mobile app|ios app|android app|phone app|mobile application)\b/i },
+  { domain: "portfolio", pattern: /\b(portfolio|personal site|developer site|creator site)\b/i },
+  { domain: "marketing-site", pattern: /\b(landing page|marketing website|product launch|waitlist|agency website)\b/i },
+  { domain: "web-app", pattern: /\b(web app|web application|platform|workspace|tool)\b/i },
 ];
 
 const DESIGN_GUIDANCE: Record<ProjectDesignDomain, string> = {
@@ -33,38 +26,37 @@ const DESIGN_GUIDANCE: Record<ProjectDesignDomain, string> = {
 };
 
 function explicitStyle(prompt: string): string | null {
-  const stylePatterns: Array<[RegExp, string]> = [
-    [/\\b(minimal|minimalist|clean)\\b/i, "minimal and restrained"],
-    [/\\b(luxury|premium|high.end)\\b/i, "premium and refined"],
-    [/\\b(brutalist|brutalism)\\b/i, "expressive brutalist"],
-    [/\\b(retro|vintage|80s|90s)\\b/i, "retro-inspired"],
-    [/\\b(cyberpunk|sci.fi|futuristic)\\b/i, "futuristic / sci-fi"],
-    [/\\b(cartoon|comic|playful)\\b/i, "playful and illustrative"],
-    [/\\b(realistic|photorealistic)\\b/i, "realistic and material-led"],
-    [/\\b(editorial|magazine)\\b/i, "editorial"],
+  const patterns: Array<[RegExp, string]> = [
+    [/\b(minimal|minimalist|clean)\b/i, "minimal and restrained"],
+    [/\b(luxury|premium|high.end)\b/i, "premium and refined"],
+    [/\b(brutalist|brutalism)\b/i, "expressive brutalist"],
+    [/\b(retro|vintage|80s|90s)\b/i, "retro-inspired"],
+    [/\b(cyberpunk|sci.fi|futuristic)\b/i, "futuristic / sci-fi"],
+    [/\b(cartoon|comic|playful)\b/i, "playful and illustrative"],
+    [/\b(realistic|photorealistic)\b/i, "realistic and material-led"],
+    [/\b(editorial|magazine)\b/i, "editorial"],
   ];
-  return stylePatterns.find(([pattern]) => pattern.test(prompt))?.[1] || null;
+  return patterns.find(([pattern]) => pattern.test(prompt))?.[1] || null;
 }
 
-/**
- * Produces a project-scoped design brief. Personal preferences are never
- * injected globally: only explicit style/color instructions in this request
- * can override the domain's visual direction.
- */
+/** Project-scoped design intelligence. Global personal preferences are never
+ * injected; only explicit style/color instructions in this request override
+ * the domain's visual direction. */
 export function buildDesignIntelligenceBrief(prompt: string): string {
   const source = String(prompt || "");
   const domain = DOMAIN_RULES.find((rule) => rule.pattern.test(source))?.domain || "unknown";
   const style = explicitStyle(source);
-  const colorMatch = source.match(/\\b(?:use|with|in)\\s+(?:a\\s+)?(green|blue|red|purple|orange|yellow|pink|black|white|teal|cyan|gold)\\s+(?:theme|palette|color scheme|colours?|colors?)\\b/i);
+  const colorMatch = source.match(/\b(?:use|with|in)\s+(?:a\s+)?(green|blue|red|purple|orange|yellow|pink|black|white|teal|cyan|gold)\s+(?:theme|palette|color scheme|colours?|colors?)\b/i);
   const explicitColor = colorMatch?.[1];
-  const guidance = DESIGN_GUIDANCE[domain];
   return [
     "LURK DESIGN INTELLIGENCE BRIEF",
-    `Project domain: ${domain}`,
-    `Visual direction: ${style || "infer from the product's audience, genre, and purpose"}`,
-    explicitColor ? `Explicit palette instruction: ${explicitColor}; use it as an accent or system palette only where it improves hierarchy.` : "Palette policy: choose colors for this project and audience; do not apply the account owner's favorite color as a global default.",
-    `Domain guidance: ${guidance}`,
+    "Project domain: " + domain,
+    "Visual direction: " + (style || "infer from the product's audience, genre, and purpose"),
+    explicitColor
+      ? "Explicit palette instruction: " + explicitColor + "; use it as an accent or system palette only where it improves hierarchy."
+      : "Palette policy: choose colors for this project and audience; do not apply the account owner's favorite color as a global default.",
+    "Domain guidance: " + DESIGN_GUIDANCE[domain],
     "Quality rules: establish a consistent design system before implementing screens; vary composition instead of repeating generic cards; use real, relevant imagery/assets when available; ensure contrast, keyboard/touch accessibility, responsive layouts, and polished loading/empty/error/success states.",
     "Do not claim an asset, animation, 3D model, or interaction exists unless it is implemented and verified. If a requested capability is unavailable, create the best honest fallback and report the limitation.",
-  ].join("\\n");
+  ].join("\n");
 }

@@ -48,6 +48,7 @@ import { runAutonomousLoop } from "./server/autonomousAgent";
 import { answerWithGnxSmith, getGnxSmithSystemPrompt } from "./server/gnxSmith";
 import { createGitHubConnectorRouter } from "./server/githubConnector";
 import { validateGeneratedImage } from "./server/imageValidation";
+import { buildDesignIntelligenceBrief } from "./server/designIntelligence";
 
 dotenv.config();
 
@@ -7959,6 +7960,7 @@ complete repaired code
                 .map((f) => `--- ${f.path} ---\n${f.content}`)
                 .join("\n\n")}`
             : "";
+        const designBrief = buildDesignIntelligenceBrief(trimmedMessage);
 
         writeEvent({
           type: "thinking",
@@ -7983,7 +7985,7 @@ complete repaired code
         } else {
           currentStepId = "plan";
           planData = await runStepWithRetry("plan", jobStartMs, async (attempt) => {
-            const planUserPrompt = `User Idea: "${prompt}"${existingContext}\n\nOutput ONLY the <<<META>>>...<<<END_META>>> JSON block with projectName, projectType, summary, todos, suggestions, tools (only if needed), and files (index.html first, then styles.css, then JS, max 6 files).`;
+            const planUserPrompt = `User Idea: "${prompt}"\n\n${designBrief}${existingContext}\n\nOutput ONLY the <<<META>>>...<<<END_META>>> JSON block with projectName, projectType, summary, todos, suggestions, tools (only if needed), and files (index.html first, then styles.css, then JS, max 6 files).`;
             let rawPlan = "";
             if (useKimi && !(attempt > 0 && canFallbackToGemini)) {
               try {
@@ -8222,7 +8224,7 @@ complete repaired code
                     2
                   );
 
-                  writeUserPrompt = `User Idea: "${prompt}"\n\nProject Plan:\n${planSummaryJson}${toolsAndAssetsContext}\n\n${projectMapContext}${importedFilesContext}\n\nTarget File to Write: "${normPath}" (${plannedFile.purpose})\nOutput ONLY a single <<<FILE path="${normPath}" language="${fileLang}">>>...<<<END_FILE>>> block.`;
+                  writeUserPrompt = `User Idea: "${prompt}"\n\n${designBrief}\n\nProject Plan:\n${planSummaryJson}${toolsAndAssetsContext}\n\n${projectMapContext}${importedFilesContext}\n\nTarget File to Write: "${normPath}" (${plannedFile.purpose})\nOutput ONLY a single <<<FILE path="${normPath}" language="${fileLang}">>>...<<<END_FILE>>> block.`;
                 } else {
                   const alreadyWrittenContext = formatWrittenFilesForWritePrompt(
                     Array.from(filesMap.values()),
@@ -8242,7 +8244,7 @@ complete repaired code
                   );
 
                   writeSystemPrompt = `${GENERATE_SYSTEM_PROMPT_CORE}\n\nSINGLE-FILE OUTPUT RULE:\nWrite ONLY "${normPath}" now. Output a single <<<FILE path="${normPath}" language="${fileLang}">>>...<<<END_FILE>>> block containing the complete code for "${normPath}". Do not output <<<META>>> or any other file.`;
-                  writeUserPrompt = `User Idea: "${prompt}"\n\nProject Plan:\n${planSummaryJson}${toolsAndAssetsContext}${alreadyWrittenContext}\n\nWrite ONLY ${normPath} now (${plannedFile.purpose}), output a single FILE block: <<<FILE path="${normPath}" language="${fileLang}">>>...<<<END_FILE>>>`;
+                  writeUserPrompt = `User Idea: "${prompt}"\n\n${designBrief}\n\nProject Plan:\n${planSummaryJson}${toolsAndAssetsContext}${alreadyWrittenContext}\n\nWrite ONLY ${normPath} now (${plannedFile.purpose}), output a single FILE block: <<<FILE path="${normPath}" language="${fileLang}">>>...<<<END_FILE>>>`;
                 }
 
                 let rawFileOut = "";

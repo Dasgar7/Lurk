@@ -1127,9 +1127,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#1A1A1A]">
+    <div className="workspace-fixed-layout flex-1 flex flex-col h-full min-w-0 max-w-full overflow-hidden bg-[#1A1A1A]">
       {/* 1. COMPACT MINIMAL PROJECT HEADER (Bolt-inspired) */}
-      <header className="h-12 shrink-0 px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#1A1A1A] flex items-center justify-between gap-3">
+      <header className="h-12 shrink-0 min-w-0 max-w-full overflow-hidden px-3.5 sm:px-4 border-b border-zinc-800/80 bg-[#1A1A1A] flex items-center justify-between gap-3">
         {/* Left: Lurk Logo + Project Name */}
         <div className="flex items-center gap-2.5 min-w-0">
           <img src="/lurk-icon.svg?v=3" alt="Lurk" width="24" height="24" className="w-6 h-6 object-contain shrink-0" />
@@ -1191,14 +1191,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       )}
 
       {/* 2. WORKSPACE BODY: Mobile clean switch / Desktop split layout */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#1A1A1A]">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 min-w-0 max-w-full overflow-hidden bg-[#1A1A1A]">
         {/* CHAT / CONVERSATION COLUMN */}
         {(isDesktop ? !isChatCollapsed : activePanel === 'chat') && (
           <div
             className={
               isDesktop
-                ? 'flex flex-col overflow-hidden min-h-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#1A1A1A]'
-                : 'flex-1 flex flex-col overflow-hidden bg-[#1A1A1A]'
+                ? 'flex flex-col overflow-hidden min-h-0 min-w-0 h-full w-[360px] lg:w-[400px] flex-none border-r border-zinc-800/80 bg-[#1A1A1A]'
+                : 'flex-1 flex flex-col min-w-0 max-w-full overflow-hidden bg-[#1A1A1A]'
             }
           >
             {/* Desktop chat collapse toggle */}
@@ -1217,7 +1217,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             )}
 
             {/* Continuous Conversation Message List (Spacious & Minimal) */}
-            <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-5 py-5 sm:py-6 space-y-7 max-w-2xl w-full mx-auto">
+            <div className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden touch-scroll px-4 sm:px-5 py-5 sm:py-6 space-y-7 w-full mx-auto">
               {project.messages.map((msg, msgIndex) => {
                 if (msg.role === 'user') {
                   return (
@@ -1832,8 +1832,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <div
             className={
               isDesktop
-                ? 'flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden bg-[#1A1A1A]'
-                : 'flex-1 flex flex-col overflow-hidden bg-[#1A1A1A]'
+                ? 'flex-1 min-w-0 min-h-0 max-w-full h-full flex flex-col overflow-hidden bg-[#1A1A1A]'
+                : 'flex-1 min-w-0 max-w-full flex flex-col overflow-hidden bg-[#1A1A1A]'
             }
           >
             {/* Desktop Toolbar Tab Header */}

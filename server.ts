@@ -5895,7 +5895,7 @@ Output ONLY a single <<<META>>>...<<<END_META>>> JSON block (NO <<<FILE>>> block
     "lucide-react": "^1.16.0"
   },
   "summary": "1-2 sentence summary",
-  "todos": ["Step 1", "Step 2", "Step 3", "Step 4"],
+  "todos": ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6"],
   "suggestions": ["Next idea 1", "Next idea 2", "Next idea 3"],
   "tools": [],
   "files": [
@@ -5916,6 +5916,7 @@ RULES:
 - dependencies: When kind is "react", declare dependencies. MUST only be selected from the allowed whitelist: react, react-dom, react-router-dom, lucide-react, framer-motion, recharts, zustand, clsx, date-fns, firebase. (Any other package is forbidden).
 - files for kind "react": Vite-style layout in this exact order: package.json, index.html, src/index.css, src/types/*.ts, src/lib/*.ts, src/hooks/*.ts, leaf components, composed components, pages, src/App.tsx, src/main.tsx, README.md (max 14 files total).
 - files for kind "static": "index.html" first, then "styles.css", then classic ".js" file(s) in load order (max 6 files total; no ES modules, no bundler).
+- Plan independently before asking the user for anything. Produce 5–10 concrete, ordered implementation and verification todos. Cover requirements, architecture, assets/data, core implementation, interactions, responsive/accessibility, error states, and browser verification as applicable. Do not reveal private chain-of-thought; put only actionable work items in todos and concise rationale in summary. Never pause for user confirmation unless a genuinely blocking decision or credential is required.
 - tools is an array of tool calls to run BEFORE writing code. Default to []! Request a tool ONLY when specifically essential:
   * {"type":"web_search","query":"..."} — ONLY when the idea needs real-world facts, current info, or external API details (max 2).
   * {"type":"image","prompt":"...","filename":"name.png"} — ONLY when distinct raster/vector asset files are strictly required (max 2; prefer procedural CSS/Canvas/SVG icons in code).
@@ -6138,10 +6139,27 @@ RULES:
         typeof rawMeta?.summary === "string" && rawMeta.summary.trim()
           ? rawMeta.summary.trim()
           : `Built for "${prompt}"`,
-      todos:
-        Array.isArray(rawMeta?.todos) && rawMeta.todos.length > 0
-          ? rawMeta.todos.map(String)
-          : cappedFiles.map((f) => `Write ${f.path}`),
+      todos: (() => {
+        const supplied = Array.isArray(rawMeta?.todos)
+          ? rawMeta.todos.map(String).map((item: string) => item.trim()).filter(Boolean)
+          : [];
+        const defaults = [
+          "Translate the request into concrete functional requirements",
+          "Choose the project architecture and map the main components",
+          "Identify required assets, data, and dependencies",
+          "Implement the core experience and primary user flows",
+          "Connect interactions, state, and persistence where needed",
+          "Add responsive layouts, accessibility, and useful feedback states",
+          "Handle edge cases, validation, and runtime errors",
+          "Run checks and inspect the finished project in the browser",
+        ];
+        const merged = [...supplied];
+        for (const item of defaults) {
+          if (merged.length >= 5) break;
+          if (!merged.some((existing) => existing.toLowerCase() === item.toLowerCase())) merged.push(item);
+        }
+        return merged.slice(0, 10);
+      })(),
       suggestions:
         Array.isArray(rawMeta?.suggestions) && rawMeta.suggestions.length > 0
           ? rawMeta.suggestions.map(String)

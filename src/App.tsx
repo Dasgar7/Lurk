@@ -393,9 +393,10 @@ function buildStepsFromPlan(
       id: 'plan',
       label: 'Thinking & planning',
       toolType: 'thinking',
-      thinkingSummary:
-        plan.summary ||
-        'Breaking the request into actionable steps and selecting the tools needed.',
+      thinkingSummary: [
+        plan.summary || 'Preparing the implementation plan.',
+        ...(plan.todos || []).slice(0, 10).map((todo, index) => `${index + 1}. ${todo}`),
+      ].join('\n'),
       status: 'done',
     },
     ...toolSteps,

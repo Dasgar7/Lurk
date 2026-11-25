@@ -8014,6 +8014,63 @@ complete repaired code
           });
 
           writeEvent({ type: "plan", data: planData });
+
+          // Five-pass autonomous planning: the model reviews its own plan for
+          // completeness before any project files are written. These are task
+          // reviews, not exposed private chain-of-thought.
+          const planningPasses = [
+            "Check the user's requirements and identify anything missing or ambiguous. Improve the plan and ordered todos.",
+            "Review the proposed architecture, component boundaries, state/data flow, and dependencies. Correct weak choices.",
+            "Review the user experience: primary flows, interactions, responsive behavior, accessibility, loading/empty/error states. Add missing work.",
+            "Review technical risks, edge cases, asset needs, performance, and security. Adjust files and implementation tasks.",
+          ];
+          for (let pass = 0; pass < planningPasses.length; pass++) {
+            writeEvent({
+              type: "status",
+              stepId: "plan",
+              message: `Planning pass ${pass + 2} of 5 — ${planningPasses[pass]}`,
+            });
+            const refinementPrompt = `User request: ${prompt}\n\nCurrent plan to review:\n${JSON.stringify({
+              projectName: planData.projectName,
+              projectType: planData.projectType,
+              kind: planData.kind,
+              summary: planData.summary,
+              todos: planData.todos,
+              tools: planData.tools,
+              files: planData.files,
+            })}\n\nReview task: ${planningPasses[pass]}\nReturn ONLY a complete <<<META>>> JSON block using the same schema as the initial planning response. Preserve correct decisions, improve incomplete parts, and keep 5–10 ordered, concrete todos. Do not write code or ask the user questions.`;
+            try {
+              const refinedText = useKimi
+                ? (await callKimiK3(
+                    PLAN_GENERATE_SYSTEM_PROMPT,
+                    refinementPrompt,
+                    undefined,
+                    2800,
+                    false,
+                    "plan"
+                  )).text
+                : await callGeminiWithBlocks(
+                    PLAN_GENERATE_SYSTEM_PROMPT,
+                    refinementPrompt,
+                    route.model,
+                    undefined,
+                    undefined,
+                    60000
+                  );
+              const refinedMeta = parseDelimiterBlocks(refinedText).meta;
+              if (refinedMeta && Object.keys(refinedMeta).length > 0) {
+                planData = normalizeGeneratePlan(refinedMeta, prompt);
+              }
+            } catch (reviewError) {
+              safeLog("[Agent] Planning review pass failed; retaining the latest valid plan.");
+            }
+          }
+          writeEvent({ type: "plan", data: planData });
+          writeEvent({
+            type: "status",
+            stepId: "plan",
+            message: "Planning complete — starting implementation.",
+          });
         }
 
         // ----------------------------------------------------------------------

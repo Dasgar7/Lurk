@@ -712,9 +712,10 @@ function pickAutoRoute(
     task === "plan"
       ? [
           "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
+          "co:gemini-3.8-flash",
           "nv:deepseek-ai/deepseek-v4.1-flash",
           "gemini-2.5-flash",
-          "co:gpt-6-luna",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
           "groq:openai/gpt-oss-120b",
@@ -723,8 +724,10 @@ function pickAutoRoute(
         ]
       : task === "write"
       ? [
-          // Prefer configured high-capability free coding/text routes before
-          // Gemini; Gemini 2.5 Flash is a last-resort fallback, not the default.
+          // Prefer high-capability free routes; retain multiple independent
+          // providers so a quota or outage cannot terminate a build step.
+          "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
           "nv:deepseek-ai/deepseek-v4.1-flash",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
@@ -735,6 +738,8 @@ function pickAutoRoute(
         ]
       : task === "check" || task === "repair"
       ? [
+          "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
           "groq:openai/gpt-oss-120b",
@@ -770,9 +775,9 @@ function pickAutoRoute(
 
   const candidates = [...preferred, ...discovered].filter((id, index, all) => {
     if (all.indexOf(id) !== index || excluded.has(id) || isRouteDown(id)) return false;
-    // Auto stays within the configured free providers: Google AI Studio, NVIDIA,
-    // Groq, and explicitly free OpenRouter models. Do not route through Coarena.
-    if (id.startsWith("co:")) return false;
+    // Coarena discovery is already restricted to its explicitly free models.
+    // OpenRouter is restricted to :free models; NVIDIA and Groq discovery also
+    // applies their verified free-model allowlists.
     if (id.startsWith("or:") && (!id.endsWith(":free") || !hasValidOpenRouterKey())) return false;
     if (id.startsWith("groq:") && !hasValidGroqKey()) return false;
     const isKnownRoute =
@@ -4259,17 +4264,57 @@ async function callGeminiWithBlocks(
       }
     } catch (err: unknown) {
       lastErr = err;
-      const isQuotaOrNotFound =
-        (err && typeof err === "object" && (err as any).status === 429) ||
-        (err instanceof Error &&
-          /429|quota|resource_exhausted|not_found|404/i.test(err.message));
-      if (isQuotaOrNotFound) {
-        console.warn(
-          `[Gemini] ${modelToUse} rate limit / quota, pausing 2.5s before retry`
-        );
-        await sleep(2500);
-        if (modelToUse !== tryModels[tryModels.length - 1]) {
-          continue;
+      const status = err && typeof err === "object" ? Number((err as any).status || (err as any).code || 0) : 0;
+      const message = err instanceof Error ? err.message : String(err);
+      const quotaOrMissingModel =
+        status === 429 || status === 404 ||
+        /\b429\b|quota|resource_exhausted|rate.?limit|not_found|\b404\b/i.test(message);
+      const failureTrigger = checkCircuitBreakerTrigger(err);
+      const shouldFailOver = quotaOrMissingModel || Boolean(failureTrigger);
+
+      // Treat quota exhaustion, provider outages, timeouts and network errors
+      // as route failures. Continue this exact task step on another configured
+      // free model instead of retrying the dead provider or ending the build.
+      const store = als.getStore();
+      if (shouldFailOver && store?.isAuto) {
+        const downStatus = status || failureTrigger?.status || ( /404|not_found/i.test(message) ? 404 : 502);
+        markRouteDown(route.id, downStatus, message);
+        const task = store.task || "write";
+        const excluded = new Set<string>([route.id]);
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const fallbackRoute = pickAutoRoute(task, excluded);
+          if (!fallbackRoute) break;
+          excluded.add(fallbackRoute.id);
+          if (fallbackRoute.via === "gemini") continue;
+          if (!hasValidKeyForRoute(fallbackRoute)) continue;
+          store && (store.routeId = fallbackRoute.id);
+          const statusLine = `${route.label} is unavailable. Switching to ${fallbackRoute.label} and continuing this step…`;
+          console.warn(`[ProviderFailover] ${statusLine}`);
+          store?.onStatus?.(statusLine);
+          onProgress?.("waiting", 0);
+          try {
+            const fallbackResult = await executeKimiCallSingleRoute(
+              fallbackRoute,
+              systemInstruction,
+              userPrompt,
+              onProgress,
+              undefined,
+              false,
+              "gemini-fallback",
+              onReasoning
+            );
+            if (!fallbackResult.text.trim()) {
+              throw new AgentStageError("empty_response", 502, `${fallbackRoute.label} returned an empty response`);
+            }
+            markRouteSuccess(fallbackRoute.id);
+            store?.actualModels.add(fallbackRoute.model);
+            return fallbackResult.text;
+          } catch (fallbackErr) {
+            const trigger = checkCircuitBreakerTrigger(fallbackErr);
+            if (trigger) markRouteDown(fallbackRoute.id, trigger.status, trigger.message);
+            else markRouteDown(fallbackRoute.id, 502, fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr));
+            console.warn(`[ProviderFailover] ${fallbackRoute.label} failed: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`);
+          }
         }
       }
       throw err;
@@ -7918,8 +7963,8 @@ complete repaired code
         writeEvent({
           type: "thinking",
           stepId: "thinking",
-          message: "Analyzing requirements and outlining execution plan…",
-          summary: "Inspecting dependencies, evaluating structure, and preparing tool execution pipeline.",
+          message: "Thinking…",
+          summary: "I’m translating your request into concrete requirements, mapping the experience, and deciding how to implement and verify it.",
         });
 
         // ----------------------------------------------------------------------
@@ -8019,10 +8064,10 @@ complete repaired code
           // completeness before any project files are written. These are task
           // reviews, not exposed private chain-of-thought.
           const planningPasses = [
-            "Check the user's requirements and identify anything missing or ambiguous. Improve the plan and ordered todos.",
-            "Review the proposed architecture, component boundaries, state/data flow, and dependencies. Correct weak choices.",
-            "Review the user experience: primary flows, interactions, responsive behavior, accessibility, loading/empty/error states. Add missing work.",
-            "Review technical risks, edge cases, asset needs, performance, and security. Adjust files and implementation tasks.",
+            "Requirements review: identify the essential features, constraints, and acceptance criteria.",
+            "Architecture review: map the main components, data/state flow, assets, and dependencies.",
+            "Experience review: plan interactions, responsive layouts, animation, accessibility, and feedback states.",
+            "Quality review: account for edge cases, performance, error handling, and browser verification.",
           ];
           for (let pass = 0; pass < planningPasses.length; pass++) {
             writeEvent({

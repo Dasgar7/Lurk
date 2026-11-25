@@ -1241,10 +1241,18 @@ export default function App() {
                 };
               }
               if (s.id === targetStep) {
+                const isPlanningTrace = targetStep === 'plan' || s.toolType === 'thinking';
+                const priorTrace = s.thinkingSummary || s.summary || '';
+                const shouldAppendTrace = isPlanningTrace && Boolean(liveLabel) &&
+                  !/^waiting for |^thinking…$| is thinking…$/i.test(liveLabel);
+                const nextTrace = shouldAppendTrace && !priorTrace.split('\n').includes(liveLabel)
+                  ? [...priorTrace.split('\n').filter(Boolean), liveLabel].slice(-18).join('\n')
+                  : priorTrace;
                 return {
                   ...s,
                   status: 'running' as const,
-                  liveLabel,
+                  liveLabel: isPlanningTrace ? 'Thinking…' : liveLabel,
+                  thinkingSummary: nextTrace || s.thinkingSummary,
                   error: undefined,
                 };
               }
@@ -2216,10 +2224,18 @@ export default function App() {
                 };
               }
               if (s.id === targetStep) {
+                const isPlanningTrace = targetStep === 'plan' || s.toolType === 'thinking';
+                const priorTrace = s.thinkingSummary || s.summary || '';
+                const shouldAppendTrace = isPlanningTrace && Boolean(liveLabel) &&
+                  !/^waiting for |^thinking…$| is thinking…$/i.test(liveLabel);
+                const nextTrace = shouldAppendTrace && !priorTrace.split('\n').includes(liveLabel)
+                  ? [...priorTrace.split('\n').filter(Boolean), liveLabel].slice(-18).join('\n')
+                  : priorTrace;
                 return {
                   ...s,
                   status: 'running' as const,
-                  liveLabel,
+                  liveLabel: isPlanningTrace ? 'Thinking…' : liveLabel,
+                  thinkingSummary: nextTrace || s.thinkingSummary,
                   error: undefined,
                 };
               }

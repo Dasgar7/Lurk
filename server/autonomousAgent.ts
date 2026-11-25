@@ -74,7 +74,7 @@ export async function runAutonomousLoop(
 ): Promise<AutonomousRunResult> {
   const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const t0 = Date.now();
-  const maxSteps = Math.min(context.maxSteps || 8, 12);
+  const maxSteps = Math.max(6, Math.min(context.maxSteps || 20, 40));
   const steps: AgentStepExecution[] = [];
   const changesMade: string[] = [];
 
@@ -183,23 +183,46 @@ Begin execution. Plan your first tool call.`,
         toolName = 'browser_inspect';
         toolArgs = { includeScreenshot: true };
       } else {
-        toolName = 'done';
-        toolArgs = { report: `Task verified and executed in browser.` };
+        return {
+          runId,
+          task,
+          status: 'failed',
+          steps,
+          finalReport: 'The planning providers did not return a valid next action. The run stopped without claiming the task was complete; the task and completed step history are preserved for retry.',
+          durationMs: Date.now() - t0,
+          changesMade,
+        };
       }
     }
 
-    // Check completion
+    // A model's "done" declaration is not proof. Require a successful,
+    // independent browser inspection/screenshot or project test/build step.
     if (toolName === 'done') {
-      const report = toolArgs.report || `Completed task: "${task}".`;
-      return {
-        runId,
-        task,
-        status: 'completed',
-        steps,
-        finalReport: report,
-        durationMs: Date.now() - t0,
-        changesMade,
-      };
+      const lastStep = steps[steps.length - 1];
+      const lastTool = lastStep?.action.tool;
+      const command = String(lastStep?.action.args?.command || '');
+      const verified = Boolean(
+        lastStep?.observation.success &&
+        (lastTool === 'browser_inspect' ||
+          lastTool === 'browser_screenshot' ||
+          (lastTool === 'terminal_exec' && /\\b(test|build|lint|tsc)\\b/i.test(command)))
+      );
+      if (!verified) {
+        thought = 'The task still needs an independent verification pass before completion can be reported.';
+        toolName = 'browser_inspect';
+        toolArgs = { includeScreenshot: true };
+      } else {
+        const report = toolArgs.report || `Completed task: "${task}".`;
+        return {
+          runId,
+          task,
+          status: 'completed',
+          steps,
+          finalReport: report,
+          durationMs: Date.now() - t0,
+          changesMade,
+        };
+      }
     }
 
     // 3. Act: Execute real tool
@@ -209,7 +232,7 @@ Begin execution. Plan your first tool call.`,
       previewHtml: context.previewHtml,
     });
 
-    if (toolName === 'file_write') {
+    if (toolName === 'file_write' && res.success) {
       changesMade.push(toolArgs.path);
     }
 
@@ -257,9 +280,9 @@ Begin execution. Plan your first tool call.`,
   return {
     runId,
     task,
-    status: 'completed',
+    status: 'failed',
     steps,
-    finalReport: `Executed ${steps.length} autonomous steps for "${task}". All operations verified.`,
+    finalReport: `The run reached its ${maxSteps}-step execution limit without a verified completion. ${steps.length} steps were recorded; the task was not marked complete.`,
     durationMs: Date.now() - t0,
     changesMade,
   };

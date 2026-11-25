@@ -47,6 +47,7 @@ import { paymentManager } from "./server/paymentAdapter";
 import { runAutonomousLoop } from "./server/autonomousAgent";
 import { answerWithGnxSmith, getGnxSmithSystemPrompt } from "./server/gnxSmith";
 import { createGitHubConnectorRouter } from "./server/githubConnector";
+import { validateGeneratedImage } from "./server/imageValidation";
 
 dotenv.config();
 
@@ -711,9 +712,10 @@ function pickAutoRoute(
     task === "plan"
       ? [
           "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
+          "co:gemini-3.8-flash",
           "nv:deepseek-ai/deepseek-v4.1-flash",
           "gemini-2.5-flash",
-          "co:gpt-6-luna",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
           "groq:openai/gpt-oss-120b",
@@ -722,8 +724,10 @@ function pickAutoRoute(
         ]
       : task === "write"
       ? [
-          // Prefer configured high-capability free coding/text routes before
-          // Gemini; Gemini 2.5 Flash is a last-resort fallback, not the default.
+          // Prefer high-capability free routes; retain multiple independent
+          // providers so a quota or outage cannot terminate a build step.
+          "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
           "nv:deepseek-ai/deepseek-v4.1-flash",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
@@ -734,6 +738,8 @@ function pickAutoRoute(
         ]
       : task === "check" || task === "repair"
       ? [
+          "co:deepseek-v4-1-flash-1017",
+          "co:gpt-6-luna",
           "glm-5.3-flash",
           "groq:qwen/qwen3.8-27b",
           "groq:openai/gpt-oss-120b",
@@ -769,9 +775,9 @@ function pickAutoRoute(
 
   const candidates = [...preferred, ...discovered].filter((id, index, all) => {
     if (all.indexOf(id) !== index || excluded.has(id) || isRouteDown(id)) return false;
-    // Auto stays within the configured free providers: Google AI Studio, NVIDIA,
-    // Groq, and explicitly free OpenRouter models. Do not route through Coarena.
-    if (id.startsWith("co:")) return false;
+    // Coarena discovery is already restricted to its explicitly free models.
+    // OpenRouter is restricted to :free models; NVIDIA and Groq discovery also
+    // applies their verified free-model allowlists.
     if (id.startsWith("or:") && (!id.endsWith(":free") || !hasValidOpenRouterKey())) return false;
     if (id.startsWith("groq:") && !hasValidGroqKey()) return false;
     const isKnownRoute =
@@ -4258,17 +4264,57 @@ async function callGeminiWithBlocks(
       }
     } catch (err: unknown) {
       lastErr = err;
-      const isQuotaOrNotFound =
-        (err && typeof err === "object" && (err as any).status === 429) ||
-        (err instanceof Error &&
-          /429|quota|resource_exhausted|not_found|404/i.test(err.message));
-      if (isQuotaOrNotFound) {
-        console.warn(
-          `[Gemini] ${modelToUse} rate limit / quota, pausing 2.5s before retry`
-        );
-        await sleep(2500);
-        if (modelToUse !== tryModels[tryModels.length - 1]) {
-          continue;
+      const status = err && typeof err === "object" ? Number((err as any).status || (err as any).code || 0) : 0;
+      const message = err instanceof Error ? err.message : String(err);
+      const quotaOrMissingModel =
+        status === 429 || status === 404 ||
+        /\b429\b|quota|resource_exhausted|rate.?limit|not_found|\b404\b/i.test(message);
+      const failureTrigger = checkCircuitBreakerTrigger(err);
+      const shouldFailOver = quotaOrMissingModel || Boolean(failureTrigger);
+
+      // Treat quota exhaustion, provider outages, timeouts and network errors
+      // as route failures. Continue this exact task step on another configured
+      // free model instead of retrying the dead provider or ending the build.
+      const store = als.getStore();
+      if (shouldFailOver && store?.isAuto) {
+        const downStatus = status || failureTrigger?.status || ( /404|not_found/i.test(message) ? 404 : 502);
+        markRouteDown(route.id, downStatus, message);
+        const task = store.task || "write";
+        const excluded = new Set<string>([route.id]);
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const fallbackRoute = pickAutoRoute(task, excluded);
+          if (!fallbackRoute) break;
+          excluded.add(fallbackRoute.id);
+          if (fallbackRoute.via === "gemini") continue;
+          if (!hasValidKeyForRoute(fallbackRoute)) continue;
+          store && (store.routeId = fallbackRoute.id);
+          const statusLine = `${route.label} is unavailable. Switching to ${fallbackRoute.label} and continuing this step…`;
+          console.warn(`[ProviderFailover] ${statusLine}`);
+          store?.onStatus?.(statusLine);
+          onProgress?.("waiting", 0);
+          try {
+            const fallbackResult = await executeKimiCallSingleRoute(
+              fallbackRoute,
+              systemInstruction,
+              userPrompt,
+              onProgress,
+              undefined,
+              false,
+              "gemini-fallback",
+              onReasoning
+            );
+            if (!fallbackResult.text.trim()) {
+              throw new AgentStageError("empty_response", 502, `${fallbackRoute.label} returned an empty response`);
+            }
+            markRouteSuccess(fallbackRoute.id);
+            store?.actualModels.add(fallbackRoute.model);
+            return fallbackResult.text;
+          } catch (fallbackErr) {
+            const trigger = checkCircuitBreakerTrigger(fallbackErr);
+            if (trigger) markRouteDown(fallbackRoute.id, trigger.status, trigger.message);
+            else markRouteDown(fallbackRoute.id, 502, fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr));
+            console.warn(`[ProviderFailover] ${fallbackRoute.label} failed: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`);
+          }
         }
       }
       throw err;
@@ -5894,7 +5940,7 @@ Output ONLY a single <<<META>>>...<<<END_META>>> JSON block (NO <<<FILE>>> block
     "lucide-react": "^1.16.0"
   },
   "summary": "1-2 sentence summary",
-  "todos": ["Step 1", "Step 2", "Step 3", "Step 4"],
+  "todos": ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6"],
   "suggestions": ["Next idea 1", "Next idea 2", "Next idea 3"],
   "tools": [],
   "files": [
@@ -5915,6 +5961,7 @@ RULES:
 - dependencies: When kind is "react", declare dependencies. MUST only be selected from the allowed whitelist: react, react-dom, react-router-dom, lucide-react, framer-motion, recharts, zustand, clsx, date-fns, firebase. (Any other package is forbidden).
 - files for kind "react": Vite-style layout in this exact order: package.json, index.html, src/index.css, src/types/*.ts, src/lib/*.ts, src/hooks/*.ts, leaf components, composed components, pages, src/App.tsx, src/main.tsx, README.md (max 14 files total).
 - files for kind "static": "index.html" first, then "styles.css", then classic ".js" file(s) in load order (max 6 files total; no ES modules, no bundler).
+- Plan independently before asking the user for anything. Produce 5–10 concrete, ordered implementation and verification todos. Cover requirements, architecture, assets/data, core implementation, interactions, responsive/accessibility, error states, and browser verification as applicable. Do not reveal private chain-of-thought; put only actionable work items in todos and concise rationale in summary. Never pause for user confirmation unless a genuinely blocking decision or credential is required.
 - tools is an array of tool calls to run BEFORE writing code. Default to []! Request a tool ONLY when specifically essential:
   * {"type":"web_search","query":"..."} — ONLY when the idea needs real-world facts, current info, or external API details (max 2).
   * {"type":"image","prompt":"...","filename":"name.png"} — ONLY when distinct raster/vector asset files are strictly required (max 2; prefer procedural CSS/Canvas/SVG icons in code).
@@ -6137,10 +6184,27 @@ RULES:
         typeof rawMeta?.summary === "string" && rawMeta.summary.trim()
           ? rawMeta.summary.trim()
           : `Built for "${prompt}"`,
-      todos:
-        Array.isArray(rawMeta?.todos) && rawMeta.todos.length > 0
-          ? rawMeta.todos.map(String)
-          : cappedFiles.map((f) => `Write ${f.path}`),
+      todos: (() => {
+        const supplied = Array.isArray(rawMeta?.todos)
+          ? rawMeta.todos.map(String).map((item: string) => item.trim()).filter(Boolean)
+          : [];
+        const defaults = [
+          "Translate the request into concrete functional requirements",
+          "Choose the project architecture and map the main components",
+          "Identify required assets, data, and dependencies",
+          "Implement the core experience and primary user flows",
+          "Connect interactions, state, and persistence where needed",
+          "Add responsive layouts, accessibility, and useful feedback states",
+          "Handle edge cases, validation, and runtime errors",
+          "Run checks and inspect the finished project in the browser",
+        ];
+        const merged = [...supplied];
+        for (const item of defaults) {
+          if (merged.length >= 5) break;
+          if (!merged.some((existing) => existing.toLowerCase() === item.toLowerCase())) merged.push(item);
+        }
+        return merged.slice(0, 10);
+      })(),
       suggestions:
         Array.isArray(rawMeta?.suggestions) && rawMeta.suggestions.length > 0
           ? rawMeta.suggestions.map(String)
@@ -6495,54 +6559,6 @@ RULES:
     };
   }
 
-  async function generateSvgFallback(
-    prompt: string,
-    filename: string
-  ): Promise<{ base64Data: string; mimeType: string; byteLength: number }> {
-    const ai = getGeminiClient();
-    try {
-      const response = await ai.models.generateContent({
-        model: providerConfig.geminiModel,
-        contents: `Generate clean, standalone vector SVG code for "${filename}": ${prompt}. Output ONLY <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">...</svg> with vibrant colors, rounded shapes, and modern design. Do not include markdown or backticks.`,
-      });
-      const text = (response.text || "").trim();
-      const match = text.match(/<svg[\s\S]*<\/svg>/i);
-      const svg = match ? match[0] : "";
-      if (svg) {
-        return {
-          base64Data: Buffer.from(svg, "utf-8").toString("base64"),
-          mimeType: "image/svg+xml",
-          byteLength: Buffer.byteLength(svg, "utf-8"),
-        };
-      }
-    } catch {}
-
-    const cleanName = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-    const safeTitle =
-      cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
-    const proceduralSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
-  <defs>
-    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#18181b"/>
-      <stop offset="50%" stop-color="#27272a"/>
-      <stop offset="100%" stop-color="#09090b"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="100%" stop-color="#059669"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="40" fill="url(#grad)" stroke="#3f3f46" stroke-width="4"/>
-  <circle cx="256" cy="220" r="100" fill="url(#accent)" opacity="0.9"/>
-  <text x="256" y="380" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="600" fill="#f4f4f5">${safeTitle}</text>
-</svg>`;
-    return {
-      base64Data: Buffer.from(proceduralSvg, "utf-8").toString("base64"),
-      mimeType: "image/svg+xml",
-      byteLength: Buffer.byteLength(proceduralSvg, "utf-8"),
-    };
-  }
-
   function createFallbackWav(): {
     base64Data: string;
     mimeType: string;
@@ -6580,51 +6596,58 @@ RULES:
 
   async function executeImageGenerationTool(
     prompt: string,
-    filename: string
+    _filename: string
   ): Promise<{ base64Data: string; mimeType: string; byteLength: number }> {
-    ensureGeminiKeyConfigured();
-    const ai = getGeminiClient();
-    try {
-      const response = await ai.models.generateContent({
-        model: providerConfig.geminiImageModel,
-        contents: {
-          parts: [{ text: prompt }],
-        },
-        config: {
-          imageConfig: {
-            aspectRatio: "1:1",
-          },
-        },
-      });
+    const failures: string[] = [];
 
-      let base64Data = "";
-      let mimeType = "image/png";
-      const parts = response.candidates?.[0]?.content?.parts || [];
-      for (const part of parts) {
-        if (part.inlineData?.data) {
-          base64Data = part.inlineData.data;
-          if (part.inlineData.mimeType) {
-            mimeType = part.inlineData.mimeType;
-          }
-          break;
-        }
+    // Only configured free/trial image endpoints are eligible. Google and OpenRouter
+    // image-generation APIs are not free-tier services, so they are never silently called.
+    if (hasValidNvidiaKey()) {
+      try {
+        const response = await fetch("https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${providerConfig.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ model_mode: "text2image", prompt: prompt.slice(0, 20000), resolution: "480_1_1", num_inference_steps: 35, guidance_scale: 4, flow_shift: 3 }),
+          signal: AbortSignal.timeout(240000),
+        });
+        const payload = await response.json().catch(() => ({})) as Record<string, any>;
+        if (!response.ok) throw new Error(String(payload?.error?.message || payload?.detail || `NVIDIA returned HTTP ${response.status}`).slice(0, 220));
+        return validateGeneratedImage(String(payload.b64_image || ""), "image/jpeg", MAX_ASSET_BYTES);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "NVIDIA image generation failed.";
+        failures.push(`NVIDIA Cosmos3 Nano: ${message}`);
+        console.warn("[GNX PAL] NVIDIA image provider failed:", message);
       }
-
-      if (base64Data) {
-        const byteLength = Buffer.from(base64Data, "base64").byteLength;
-        if (byteLength <= MAX_ASSET_BYTES) {
-          return { base64Data, mimeType, byteLength };
-        }
-      }
-    } catch (imageErr: unknown) {
-      console.warn(
-        `[Tool] Image model "${providerConfig.geminiImageModel}" unavailable (${
-          (imageErr as any)?.status || (imageErr as any)?.code || "quota"
-        }). Generating vector SVG graphic fallback.`
-      );
+    } else {
+      failures.push("NVIDIA: no eligible image API key is configured.");
     }
 
-    return await generateSvgFallback(prompt, filename);
+    // Optional Cloudflare Workers AI free allocation. Accept binary or JSON/base64 output.
+    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+    const token = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
+    if (accountId && token) {
+      try {
+        const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
+        const response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 4 }), signal: AbortSignal.timeout(240000) });
+        const contentType = response.headers.get("content-type") || "";
+        if (!response.ok) throw new Error((await response.text().catch(() => "")) || `Cloudflare returned HTTP ${response.status}`);
+        if (contentType.startsWith("image/")) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          return validateGeneratedImage(bytes.toString("base64"), contentType, MAX_ASSET_BYTES);
+        }
+        const payload = await response.json().catch(() => ({})) as Record<string, any>;
+        const result = payload.result && typeof payload.result === "object" ? payload.result : payload;
+        return validateGeneratedImage(String(result.image || result.b64_json || ""), contentType || "image/jpeg", MAX_ASSET_BYTES);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Cloudflare image generation failed.";
+        failures.push(`Cloudflare FLUX: ${message}`);
+        console.warn("[GNX PAL] Cloudflare image provider failed:", message);
+      }
+    } else {
+      failures.push("Cloudflare: optional free endpoint is not configured.");
+    }
+
+    throw new Error(`GNX PAL could not create a real image. No configured free image provider returned a valid raster image. ${failures.join(" | ")}`);
   }
 
   async function executeAudioTtsTool(
@@ -6899,7 +6922,9 @@ RULES:
             status: "error",
             detail: {
               assetPath,
-              error: errMsg,
+              error: "Image generation is temporarily unavailable. Lurk tried its configured free providers, but none returned a valid image. Your prompt has been kept; you can retry later.",
+              code: "IMAGE_PROVIDERS_UNAVAILABLE",
+              retryable: true,
             },
           });
         }
@@ -7938,8 +7963,8 @@ complete repaired code
         writeEvent({
           type: "thinking",
           stepId: "thinking",
-          message: "Analyzing requirements and outlining execution plan…",
-          summary: "Inspecting dependencies, evaluating structure, and preparing tool execution pipeline.",
+          message: "Thinking…",
+          summary: "I’m translating your request into concrete requirements, mapping the experience, and deciding how to implement and verify it.",
         });
 
         // ----------------------------------------------------------------------
@@ -8034,6 +8059,63 @@ complete repaired code
           });
 
           writeEvent({ type: "plan", data: planData });
+
+          // Five-pass autonomous planning: the model reviews its own plan for
+          // completeness before any project files are written. These are task
+          // reviews, not exposed private chain-of-thought.
+          const planningPasses = [
+            "Requirements review: identify the essential features, constraints, and acceptance criteria.",
+            "Architecture review: map the main components, data/state flow, assets, and dependencies.",
+            "Experience review: plan interactions, responsive layouts, animation, accessibility, and feedback states.",
+            "Quality review: account for edge cases, performance, error handling, and browser verification.",
+          ];
+          for (let pass = 0; pass < planningPasses.length; pass++) {
+            writeEvent({
+              type: "status",
+              stepId: "plan",
+              message: `Planning pass ${pass + 2} of 5 — ${planningPasses[pass]}`,
+            });
+            const refinementPrompt = `User request: ${prompt}\n\nCurrent plan to review:\n${JSON.stringify({
+              projectName: planData.projectName,
+              projectType: planData.projectType,
+              kind: planData.kind,
+              summary: planData.summary,
+              todos: planData.todos,
+              tools: planData.tools,
+              files: planData.files,
+            })}\n\nReview task: ${planningPasses[pass]}\nReturn ONLY a complete <<<META>>> JSON block using the same schema as the initial planning response. Preserve correct decisions, improve incomplete parts, and keep 5–10 ordered, concrete todos. Do not write code or ask the user questions.`;
+            try {
+              const refinedText = useKimi
+                ? (await callKimiK3(
+                    PLAN_GENERATE_SYSTEM_PROMPT,
+                    refinementPrompt,
+                    undefined,
+                    2800,
+                    false,
+                    "plan"
+                  )).text
+                : await callGeminiWithBlocks(
+                    PLAN_GENERATE_SYSTEM_PROMPT,
+                    refinementPrompt,
+                    route.model,
+                    undefined,
+                    undefined,
+                    60000
+                  );
+              const refinedMeta = parseDelimiterBlocks(refinedText).meta;
+              if (refinedMeta && Object.keys(refinedMeta).length > 0) {
+                planData = normalizeGeneratePlan(refinedMeta, prompt);
+              }
+            } catch (reviewError) {
+              safeLog("[Agent] Planning review pass failed; retaining the latest valid plan.");
+            }
+          }
+          writeEvent({ type: "plan", data: planData });
+          writeEvent({
+            type: "status",
+            stepId: "plan",
+            message: "Planning complete — starting implementation.",
+          });
         }
 
         // ----------------------------------------------------------------------
@@ -9912,49 +9994,6 @@ Output ONLY a single block:
         failures.push("NVIDIA: no NVIDIA API key is configured on the backend.");
       }
 
-      // NVIDIA's older Stable Diffusion 3 Medium free endpoint is deprecated but may
-      // remain available during its transition window. Try it only after Cosmos fails.
-      if (!imageBase64 && hasValidNvidiaKey()) {
-        try {
-          const response = await fetch("https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium", {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${providerConfig.apiKey}`,
-              "Content-Type": "application/json",
-              "Accept": "application/json",
-            },
-            body: JSON.stringify({
-              aspect_ratio: ["1:1", "16:9", "9:16", "5:4", "4:5", "3:2", "2:3"].includes(safeRequestedAspectRatio) ? safeRequestedAspectRatio : "1:1",
-              cfg_scale: 5,
-              mode: "text-to-image",
-              model: "sd3",
-              output_format: "jpeg",
-              prompt: prompt.slice(0, 10000),
-              steps: imageSize === "standard" ? 30 : 50,
-              ...((Number.isInteger(Number((req.body as any).seed)) && Number((req.body as any).seed) >= 0)
-                ? { seed: Number((req.body as any).seed) }
-                : {}),
-            }),
-            signal: AbortSignal.timeout(240000),
-          });
-          const payload = await response.json().catch(() => ({})) as Record<string, any>;
-          if (!response.ok) {
-            const message = String(payload?.detail || payload?.title || payload?.error?.message || `NVIDIA SD3 returned HTTP ${response.status}`);
-            throw new Error(message.slice(0, 240));
-          }
-          imageBase64 = typeof payload.image === "string" ? payload.image : "";
-          if (!imageBase64) throw new Error("NVIDIA SD3 returned no image data.");
-          imageModel = "GNX PAL · NVIDIA Stable Diffusion 3 Medium (legacy free endpoint)";
-          mimeType = "image/jpeg";
-          actualAspectRatio = safeRequestedAspectRatio;
-          providerSeed = payload.seed;
-        } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "NVIDIA SD3 image generation failed.";
-          failures.push(`NVIDIA SD3: ${message}`);
-          console.warn("[GNX PAL] NVIDIA SD3 fallback failed:", message);
-        }
-      }
-
       // Cloudflare is optional and only used when its free credentials are already configured.
       if (!imageBase64) {
         const cloudflareAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
@@ -10002,19 +10041,30 @@ Output ONLY a single block:
       }
 
       if (!imageBase64) {
-        res.status(failures.some((entry) => /429|quota|rate limit|too many requests/i.test(entry)) ? 429 : 503).json({
-          error: `GNX PAL could not generate an image with the currently configured free providers. ${failures.join(" | ")}`,
-          providersChecked: failures.length,
+        const rateLimited = failures.some((entry) => /429|quota|rate limit|too many requests/i.test(entry));
+        console.warn("[GNX PAL] All eligible image providers failed:", failures.join(" | "));
+        res.status(rateLimited ? 429 : 503).json({
+          error: rateLimited
+            ? "Image generation is temporarily busy. Lurk tried its available free image providers; please retry after their limits reset."
+            : "Image generation is temporarily unavailable. Lurk tried its configured free image providers, but none returned a valid image. No paid provider was used.",
+          code: rateLimited ? "IMAGE_PROVIDER_RATE_LIMITED" : "IMAGE_PROVIDERS_UNAVAILABLE",
+          retryable: true,
           paidFallback: false,
         });
         return;
       }
 
-      const byteLength = Buffer.from(imageBase64, "base64").byteLength;
-      if (byteLength > MAX_ASSET_BYTES) {
-        res.status(413).json({ error: "The generated image exceeds Lurk's 8 MB asset limit." });
+      let validatedImage;
+      try {
+        validatedImage = validateGeneratedImage(imageBase64, mimeType, MAX_ASSET_BYTES);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Invalid image payload.";
+        res.status(502).json({ error: `GNX PAL rejected a provider response that was not a valid image. ${message}`, paidFallback: false });
         return;
       }
+      imageBase64 = validatedImage.base64Data;
+      mimeType = validatedImage.mimeType;
+      const byteLength = validatedImage.byteLength;
       await usageStore.recordUsage(user, day, creditCost);
       res.json({
         intent: "image",

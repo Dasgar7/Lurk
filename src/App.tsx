@@ -393,9 +393,10 @@ function buildStepsFromPlan(
       id: 'plan',
       label: 'Thinking & planning',
       toolType: 'thinking',
-      thinkingSummary:
-        plan.summary ||
-        'Breaking the request into actionable steps and selecting the tools needed.',
+      thinkingSummary: [
+        plan.summary || 'Preparing the implementation plan.',
+        ...(plan.todos || []).slice(0, 10).map((todo, index) => `${index + 1}. ${todo}`),
+      ].join('\n'),
       status: 'done',
     },
     ...toolSteps,
@@ -1240,10 +1241,18 @@ export default function App() {
                 };
               }
               if (s.id === targetStep) {
+                const isPlanningTrace = targetStep === 'plan' || s.toolType === 'thinking';
+                const priorTrace = s.thinkingSummary || s.summary || '';
+                const shouldAppendTrace = isPlanningTrace && Boolean(liveLabel) &&
+                  !/^waiting for |^thinking…$| is thinking…$/i.test(liveLabel);
+                const nextTrace = shouldAppendTrace && !priorTrace.split('\n').includes(liveLabel)
+                  ? [...priorTrace.split('\n').filter(Boolean), liveLabel].slice(-18).join('\n')
+                  : priorTrace;
                 return {
                   ...s,
                   status: 'running' as const,
-                  liveLabel,
+                  liveLabel: isPlanningTrace ? 'Thinking…' : liveLabel,
+                  thinkingSummary: nextTrace || s.thinkingSummary,
                   error: undefined,
                 };
               }
@@ -2215,10 +2224,18 @@ export default function App() {
                 };
               }
               if (s.id === targetStep) {
+                const isPlanningTrace = targetStep === 'plan' || s.toolType === 'thinking';
+                const priorTrace = s.thinkingSummary || s.summary || '';
+                const shouldAppendTrace = isPlanningTrace && Boolean(liveLabel) &&
+                  !/^waiting for |^thinking…$| is thinking…$/i.test(liveLabel);
+                const nextTrace = shouldAppendTrace && !priorTrace.split('\n').includes(liveLabel)
+                  ? [...priorTrace.split('\n').filter(Boolean), liveLabel].slice(-18).join('\n')
+                  : priorTrace;
                 return {
                   ...s,
                   status: 'running' as const,
-                  liveLabel,
+                  liveLabel: isPlanningTrace ? 'Thinking…' : liveLabel,
+                  thinkingSummary: nextTrace || s.thinkingSummary,
                   error: undefined,
                 };
               }

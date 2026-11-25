@@ -205,7 +205,7 @@ Begin execution. Plan your first tool call.`,
         lastStep?.observation.success &&
         (lastTool === 'browser_inspect' ||
           lastTool === 'browser_screenshot' ||
-          (lastTool === 'terminal_exec' && /\\b(test|build|lint|tsc)\\b/i.test(command)))
+          (lastTool === 'terminal_exec' && /\b(test|build|lint|tsc)\b/i.test(command)))
       );
       if (!verified) {
         thought = 'The task still needs an independent verification pass before completion can be reported.';

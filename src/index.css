@@ -380,6 +380,93 @@ iframe[class*="sp-preview-iframe"] {
   :root[data-theme="system"] .lurk-account-sheet .sticky { background: rgba(255,255,255,.96) !important; }
 }
 
+/* Complete light appearance: translate the app's dark utility palette into readable light surfaces. */
+:root[data-theme="light"] {
+  --lurk-page: #f8fafc;
+  --lurk-surface: #ffffff;
+  --lurk-surface-muted: #f1f5f9;
+  --lurk-border: rgba(15, 23, 42, .12);
+  --lurk-text: #18181b;
+  --lurk-muted: #64748b;
+}
+:root[data-theme="light"] body,
+:root[data-theme="light"] #root { background: var(--lurk-page) !important; color: var(--lurk-text) !important; }
+:root[data-theme="light"] [class~="bg-black"],
+:root[data-theme="light"] [class~="bg-black/20"],
+:root[data-theme="light"] [class~="bg-black/30"],
+:root[data-theme="light"] [class~="bg-black/40"],
+:root[data-theme="light"] [class~="bg-black/50"],
+:root[data-theme="light"] [class~="bg-zinc-950"],
+:root[data-theme="light"] [class~="bg-zinc-900"],
+:root[data-theme="light"] [class~="bg-zinc-800"],
+:root[data-theme="light"] [class~="bg-neutral-950"],
+:root[data-theme="light"] [class~="bg-neutral-900"],
+:root[data-theme="light"] [class~="bg-neutral-800"] { background-color: var(--lurk-surface) !important; }
+:root[data-theme="light"] [class~="bg-white/5"],
+:root[data-theme="light"] [class~="bg-white/\[0.04\]"],
+:root[data-theme="light"] [class~="bg-white/\[0.06\]"],
+:root[data-theme="light"] [class~="bg-white/10"],
+:root[data-theme="light"] [class~="bg-zinc-700"],
+:root[data-theme="light"] [class~="bg-zinc-600"] { background-color: var(--lurk-surface-muted) !important; }
+:root[data-theme="light"] [class~="text-white"],
+:root[data-theme="light"] [class~="text-zinc-50"],
+:root[data-theme="light"] [class~="text-zinc-100"],
+:root[data-theme="light"] [class~="text-zinc-200"],
+:root[data-theme="light"] [class~="text-zinc-300"],
+:root[data-theme="light"] [class~="text-zinc-400"],
+:root[data-theme="light"] [class~="text-neutral-100"],
+:root[data-theme="light"] [class~="text-neutral-200"] { color: var(--lurk-text) !important; }
+:root[data-theme="light"] [class~="text-zinc-500"],
+:root[data-theme="light"] [class~="text-zinc-600"],
+:root[data-theme="light"] [class~="text-neutral-400"],
+:root[data-theme="light"] [class~="text-neutral-500"] { color: var(--lurk-muted) !important; }
+:root[data-theme="light"] [class*="border-white/"],
+:root[data-theme="light"] [class*="border-zinc-800"],
+:root[data-theme="light"] [class*="border-zinc-700"],
+:root[data-theme="light"] [class*="border-neutral-800"] { border-color: var(--lurk-border) !important; }
+:root[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]),
+:root[data-theme="light"] textarea,
+:root[data-theme="light"] select { background-color: #fff !important; color: var(--lurk-text) !important; border-color: var(--lurk-border) !important; }
+:root[data-theme="light"] input::placeholder,
+:root[data-theme="light"] textarea::placeholder { color: #94a3b8 !important; }
+:root[data-theme="light"] [class*="hover:bg-white/"]:hover,
+:root[data-theme="light"] [class*="hover:bg-zinc-"]:hover { background-color: #e2e8f0 !important; }
+:root[data-theme="light"] .lurk-account-sheet { background: #fff !important; color: var(--lurk-text) !important; }
+:root[data-theme="light"] .lurk-account-sheet .sticky { background: rgba(255,255,255,.96) !important; }
+:root[data-theme="light"] .lurk-account-sheet input { background: #f8fafc !important; color: var(--lurk-text) !important; }
+:root[data-theme="light"] .lurk-account-sheet [class*="border-white/"] { border-color: var(--lurk-border) !important; }
+:root[data-theme="light"] .lurk-account-sheet [class~="bg-black/20"] { background: #f8fafc !important; }
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    --lurk-page: #f8fafc; --lurk-surface: #fff; --lurk-surface-muted: #f1f5f9;
+    --lurk-border: rgba(15,23,42,.12); --lurk-text: #18181b; --lurk-muted: #64748b;
+  }
+  :root[data-theme="system"] body,
+  :root[data-theme="system"] #root { background: var(--lurk-page) !important; color: var(--lurk-text) !important; }
+  :root[data-theme="system"] [class~="bg-black"],
+  :root[data-theme="system"] [class~="bg-black/20"],
+  :root[data-theme="system"] [class~="bg-black/30"],
+  :root[data-theme="system"] [class~="bg-zinc-950"],
+  :root[data-theme="system"] [class~="bg-zinc-900"],
+  :root[data-theme="system"] [class~="bg-zinc-800"],
+  :root[data-theme="system"] [class~="bg-neutral-950"],
+  :root[data-theme="system"] [class~="bg-neutral-900"] { background-color: var(--lurk-surface) !important; }
+  :root[data-theme="system"] [class~="text-white"],
+  :root[data-theme="system"] [class~="text-zinc-50"],
+  :root[data-theme="system"] [class~="text-zinc-100"],
+  :root[data-theme="system"] [class~="text-zinc-200"],
+  :root[data-theme="system"] [class~="text-zinc-300"],
+  :root[data-theme="system"] [class~="text-zinc-400"] { color: var(--lurk-text) !important; }
+  :root[data-theme="system"] [class~="text-zinc-500"],
+  :root[data-theme="system"] [class~="text-zinc-600"] { color: var(--lurk-muted) !important; }
+  :root[data-theme="system"] [class*="border-white/"],
+  :root[data-theme="system"] [class*="border-zinc-8"] { border-color: var(--lurk-border) !important; }
+  :root[data-theme="system"] input:not([type="checkbox"]):not([type="radio"]),
+  :root[data-theme="system"] textarea,
+  :root[data-theme="system"] select { background: #fff !important; color: var(--lurk-text) !important; border-color: var(--lurk-border) !important; }
+}
+
 /* Explicitly release the root canvas from the original dark-only base palette. */
 :root[data-theme="light"] {
   color-scheme: light !important;

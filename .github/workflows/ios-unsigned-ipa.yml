@@ -1,0 +1,70 @@
+name: Build Lurk unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/native-ios]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-unsigned-ipa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ios/package-lock.json
+      - name: Install app dependencies
+        working-directory: apps/ios
+        run: npm ci
+      - name: Generate native iOS project
+        working-directory: apps/ios
+        run: npx expo prebuild --platform ios --clean --no-install
+      - name: Install CocoaPods
+        working-directory: apps/ios/ios
+        run: pod install
+      - name: Show Xcode scheme
+        working-directory: apps/ios/ios
+        run: xcodebuild -list -workspace Lurk.xcworkspace
+      - name: Archive for physical iOS devices without Apple signing
+        working-directory: apps/ios/ios
+        run: |
+          xcodebuild \
+            -workspace Lurk.xcworkspace \
+            -scheme Lurk \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Lurk.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            archive
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/Lurk.xcarchive/Products/Applications/Lurk.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Lurk.app"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/Lurk-unsigned.ipa" Payload
+          test -s "$GITHUB_WORKSPACE/Lurk-unsigned.ipa"
+          unzip -l "$GITHUB_WORKSPACE/Lurk-unsigned.ipa" | head -25
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lurk-unsigned-IPA
+          path: Lurk-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7

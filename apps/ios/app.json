@@ -24,6 +24,12 @@
     "plugins": [
       "expo-secure-store"
     ],
+    "updates": {
+      "checkAutomatically": "ON_LOAD"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "extra": {
       "apiBaseUrl": "https://lurk-backend-od55.onrender.com"
     }

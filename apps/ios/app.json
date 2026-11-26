@@ -22,7 +22,8 @@
       }
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-updates"
     ],
     "extra": {
       "apiBaseUrl": "https://lurk-backend-od55.onrender.com",
@@ -30,6 +31,17 @@
         "projectId": "07e8230d-810a-4b6d-a3d5-e4797382a87f"
       }
     },
-    "owner": "dasgardiegoai"
+    "owner": "dasgardiegoai",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/07e8230d-810a-4b6d-a3d5-e4797382a87f",
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      },
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

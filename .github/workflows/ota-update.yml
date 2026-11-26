@@ -8,6 +8,10 @@ on:
       - 'apps/ios/**/*.ts'
       - 'apps/ios/**/*.tsx'
       - 'apps/ios/assets/**'
+      - 'apps/ios/app.json'
+      - 'apps/ios/package.json'
+      - 'apps/ios/package-lock.json'
+      - 'apps/ios/eas.json'
       - '.github/workflows/ota-update.yml'
   workflow_dispatch:
 

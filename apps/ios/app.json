@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Lurk",
-    "slug": "lurk-ios",
+    "slug": "lurk",
     "scheme": "lurk",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -25,7 +25,11 @@
       "expo-secure-store"
     ],
     "extra": {
-      "apiBaseUrl": "https://lurk-backend-od55.onrender.com"
-    }
+      "apiBaseUrl": "https://lurk-backend-od55.onrender.com",
+      "eas": {
+        "projectId": "07e8230d-810a-4b6d-a3d5-e4797382a87f"
+      }
+    },
+    "owner": "dasgardiegoai"
   }
 }

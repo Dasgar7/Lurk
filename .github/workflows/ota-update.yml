@@ -33,4 +33,5 @@ jobs:
         working-directory: apps/ios
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest update --channel preview --platform ios --environment preview --message "Automatic iOS update: $GITHUB_SHA" --non-interactive
+        run: >-
+          npx --yes eas-cli@latest update --channel preview --platform ios --environment preview --message "Automatic iOS update $GITHUB_SHA" --non-interactive

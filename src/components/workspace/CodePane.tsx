@@ -21,7 +21,7 @@ const ReactSandpackCodeEditorContent: React.FC<{
   activeFilePath?: string | null;
 }> = ({ project, onUpdateFile, isReadOnly, activeFilePath }) => {
   const { sandpack } = useSandpack();
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const initialSyncedRef = useRef<boolean>(false);
   const knownProjectFilesRef = useRef<Map<string, string>>(new Map());
 
@@ -148,7 +148,7 @@ const StaticCodeEditorContent: React.FC<{
   });
 
   const [localContent, setLocalContent] = useState<string>('');
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
 
   const currentFile = project.files.find((f) => f.path === selectedPath);
 

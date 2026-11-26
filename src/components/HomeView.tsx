@@ -267,7 +267,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div
           className="absolute inset-x-0 top-0 bottom-0 pointer-events-none"
           style={{
-            background: '#1A1A1A',
+            background: 'var(--lurk-home-hero, #1A1A1A)',
           }}
         />
 

@@ -395,6 +395,23 @@ iframe[class*="sp-preview-iframe"] {
 :root[data-theme="light"] #root > div { background-color: var(--lurk-page) !important; color: var(--lurk-text) !important; }
 :root[data-theme="light"] #root main > div { background-color: var(--lurk-page) !important; color: var(--lurk-text) !important; }
 :root[data-theme="light"] #root [class*="bg-[#1A1A1A]"] { background-color: var(--lurk-page) !important; }
+:root[data-theme="light"] .lurk-home-prompt {
+  background: #f1f5f9 !important;
+  border-color: rgba(15, 23, 42, .10) !important;
+  box-shadow: 0 14px 38px -28px rgba(15, 23, 42, .22) !important;
+}
+:root[data-theme="light"] .lurk-home-prompt:focus-within {
+  border-color: rgba(15, 23, 42, .22) !important;
+}
+:root[data-theme="light"] .lurk-home-prompt .lurk-home-prompt-input {
+  background: transparent !important;
+  color: #18181b !important;
+}
+:root[data-theme="light"] .lurk-home-prompt .lurk-home-prompt-input::placeholder {
+  color: #94a3b8 !important;
+}
+:root[data-theme="light"] #root button[aria-label="Open sidebar"] svg { color: #18181b !important; }
+
 :root[data-theme="light"] [class~="bg-black"],
 :root[data-theme="light"] [class~="bg-black/20"],
 :root[data-theme="light"] [class~="bg-black/30"],
@@ -451,6 +468,12 @@ iframe[class*="sp-preview-iframe"] {
   :root[data-theme="system"] #root > div { background-color: var(--lurk-page) !important; color: var(--lurk-text) !important; }
   :root[data-theme="system"] #root main > div { background-color: var(--lurk-page) !important; color: var(--lurk-text) !important; }
   :root[data-theme="system"] #root [class*="bg-[#1A1A1A]"] { background-color: var(--lurk-page) !important; }
+  :root[data-theme="system"] .lurk-home-prompt { background: #f1f5f9 !important; border-color: rgba(15,23,42,.10) !important; box-shadow: 0 14px 38px -28px rgba(15,23,42,.22) !important; }
+  :root[data-theme="system"] .lurk-home-prompt:focus-within { border-color: rgba(15,23,42,.22) !important; }
+  :root[data-theme="system"] .lurk-home-prompt .lurk-home-prompt-input { background: transparent !important; color: #18181b !important; }
+  :root[data-theme="system"] .lurk-home-prompt .lurk-home-prompt-input::placeholder { color: #94a3b8 !important; }
+  :root[data-theme="system"] #root button[aria-label="Open sidebar"] svg { color: #18181b !important; }
+
   :root[data-theme="system"] [class~="bg-black"],
   :root[data-theme="system"] [class~="bg-black/20"],
   :root[data-theme="system"] [class~="bg-black/30"],

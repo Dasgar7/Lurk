@@ -170,10 +170,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className="shrink-0 overflow-visible"
+            className="shrink-0 overflow-visible text-zinc-900"
           >
-            <rect x="2" y="2" width="20" height="20" rx="5" stroke="#FFFFFF" strokeWidth="1.5" />
-            <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="#FFFFFF" strokeWidth="1.5" />
+            <rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" strokeWidth="1.5" />
+            <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="currentColor" strokeWidth="1.5" />
             {sidebarOpen ? (
               <path
                 d="M14.5 9.5 L12 12 L14.5 14.5"
@@ -329,7 +329,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Main Prompt Input Card */}
           <form
             onSubmit={handleSubmit}
-            className="relative bg-[#1A1A1A] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
+            className="lurk-home-prompt relative bg-[#1A1A1A] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"
           >
             <textarea
               ref={textareaRef}
@@ -342,7 +342,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }
               }}
               placeholder="Describe what you want…"
-              className="w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[64px] leading-relaxed block"
+              className="lurk-home-prompt-input w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[64px] leading-relaxed block"
             />
 
             {isAgentBusy && currentActivityText && (

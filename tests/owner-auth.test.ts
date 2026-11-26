@@ -6,10 +6,33 @@ import {
   signAuthSession,
   verifyAuthSession,
   getUser,
+  signUid,
 } from '../server/auth';
 import { config } from '../server/config';
 
 describe('Owner Authorization & requireOwner Middleware', () => {
+  it('accepts a signed anonymous bearer token for native clients', () => {
+    const uid = 'native-test-user';
+    const req = {
+      headers: { authorization: `Bearer ${signUid(uid)}` },
+      ip: '127.0.0.1',
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as Request;
+    expect(getUser(req).id).toBe(uid);
+    expect(getUser(req).kind).toBe('anon');
+  });
+
+  it('accepts a signed authenticated bearer token for native clients', () => {
+    const token = signAuthSession({ uid: 'native-auth-user', exp: Date.now() + 60_000 });
+    const req = {
+      headers: { authorization: `Bearer auth.${token}` },
+      ip: '127.0.0.1',
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as Request;
+    expect(getUser(req).id).toBe('native-auth-user');
+    expect(getUser(req).kind).toBe('user');
+  });
+
   it('authenticates valid owner token using timing-safe comparison', () => {
     config.ownerToken = 'test-secret-token-12345';
 

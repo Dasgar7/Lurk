@@ -218,8 +218,12 @@ export function getUser(req: Request, res?: Response): LurkUser {
   const cookies = parseCookieHeader(req.headers.cookie);
   const ip = getEffectiveIp(req);
   const owner = isOwnerRequest(req);
+  const authorization = req.headers.authorization;
+  const bearer = typeof authorization === 'string' && /^Bearer\s+/i.test(authorization)
+    ? authorization.replace(/^Bearer\s+/i, '').trim()
+    : '';
 
-  const rawAuthCookie = cookies['lurk_auth'];
+  const rawAuthCookie = cookies['lurk_auth'] || (bearer && bearer.startsWith('auth.') ? bearer.slice(5) : '');
   if (rawAuthCookie) {
     const authSession = verifyAuthSession(rawAuthCookie);
     if (authSession) {
@@ -239,10 +243,10 @@ export function getUser(req: Request, res?: Response): LurkUser {
   }
 
   const rawCookie = cookies['lurk_uid'];
-  let uid: string | null = null;
+  let uid: string | null = bearer && !bearer.startsWith('auth.') ? verifyUid(bearer) : null;
   let isNewUid = false;
 
-  if (rawCookie) {
+  if (!uid && rawCookie) {
     uid = verifyUid(rawCookie);
   }
 

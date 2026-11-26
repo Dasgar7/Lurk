@@ -27,6 +27,8 @@ import {
   getUser,
   getEffectiveIp,
   parseCookieHeader,
+  signUid,
+  signAuthSession,
   type LurkUser,
 } from "./server/auth";
 import {
@@ -4696,6 +4698,11 @@ async function startServer() {
     });
   });
 
+  app.post("/api/auth/anonymous", (req: Request, res: Response) => {
+    const uid = crypto.randomUUID();
+    res.json({ token: signUid(uid), user: { uid, kind: "anon" } });
+  });
+
   app.get("/api/auth/me", (req: Request, res: Response) => {
     const user = getUser(req, res);
     if (user.kind === "user") {
@@ -4760,7 +4767,9 @@ async function startServer() {
         providerId,
       };
       attachAuthSessionCookie(req, res, sessionPayload);
+      const sessionToken = signAuthSession({ ...sessionPayload, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
       res.json({
+        token: `auth.${sessionToken}`,
         user: {
           uid: sessionPayload.uid,
           email: sessionPayload.email || null,
@@ -10533,10 +10542,11 @@ Output ONLY a single block:
       process.exit(0);
     });
 
-    setTimeout(() => {
+    const forceShutdownTimer = setTimeout(() => {
       console.warn("[Server] Forced shutdown after timeout.");
       process.exit(1);
-    }, 10000).unref();
+    }, 10000);
+    (forceShutdownTimer as any).unref?.();
   };
 
   process.on("SIGTERM", () => handleShutdown("SIGTERM"));

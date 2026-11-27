@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  PanResponder,
+  Dimensions,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -23,6 +26,7 @@ type Message = { id: string; role: 'user' | 'assistant'; content: string; create
 const API = 'https://lurk-backend-od55.onrender.com';
 const TOKEN_KEY = 'lurk.native.api-token.v1';
 const CHAT_KEY = 'lurk.native.chat.v1';
+const DRAWER_WIDTH = Dimensions.get('window').width;
 
 async function getToken(): Promise<string> {
   const saved = await SecureStore.getItemAsync(TOKEN_KEY);
@@ -57,8 +61,43 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [booting, setBooting] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [privateChat, setPrivateChat] = useState(false);
+  const drawerX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  const drawerOpacity = useRef(new Animated.Value(0)).current;
+  const normalMessages = useRef<Message[]>([]);
   const [status, setStatus] = useState('');
   const listRef = useRef<FlatList<Message>>(null);
+
+  const openDrawer = useCallback(() => {
+    setMenuOpen(true);
+    Animated.parallel([
+      Animated.spring(drawerX, { toValue: 0, damping: 28, stiffness: 260, mass: 0.9, useNativeDriver: true }),
+      Animated.timing(drawerOpacity, { toValue: 1, duration: 180, useNativeDriver: true }),
+    ]).start();
+  }, [drawerX, drawerOpacity]);
+
+  const closeDrawer = useCallback(() => {
+    Animated.parallel([
+      Animated.spring(drawerX, { toValue: -DRAWER_WIDTH, damping: 30, stiffness: 280, mass: 0.9, useNativeDriver: true }),
+      Animated.timing(drawerOpacity, { toValue: 0, duration: 160, useNativeDriver: true }),
+    ]).start(({ finished }) => { if (finished) setMenuOpen(false); });
+  }, [drawerX, drawerOpacity]);
+
+  const drawerPan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy),
+    onPanResponderMove: (_, g) => { drawerX.setValue(Math.max(-DRAWER_WIDTH, Math.min(0, g.dx))); drawerOpacity.setValue(Math.max(0, Math.min(1, 1 + g.dx / DRAWER_WIDTH))); },
+    onPanResponderRelease: (_, g) => { if (g.dx < -DRAWER_WIDTH * 0.22 || g.vx < -0.45) closeDrawer(); else openDrawer(); },
+    onPanResponderTerminate: () => openDrawer(),
+  })).current;
+
+  const edgePan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, g) => g.dx > 5 && Math.abs(g.dx) > Math.abs(g.dy),
+    onPanResponderMove: (_, g) => { drawerX.setValue(Math.max(-DRAWER_WIDTH, Math.min(0, -DRAWER_WIDTH + g.dx))); drawerOpacity.setValue(Math.max(0, Math.min(1, g.dx / DRAWER_WIDTH))); },
+    onPanResponderRelease: (_, g) => { if (g.dx > DRAWER_WIDTH * 0.22 || g.vx > 0.45) openDrawer(); else closeDrawer(); },
+    onPanResponderTerminate: () => closeDrawer(),
+  })).current;
 
   useEffect(() => {
     let alive = true;
@@ -78,16 +117,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!booting) AsyncStorage.setItem(CHAT_KEY, JSON.stringify(messages)).catch(() => undefined);
-  }, [messages, booting]);
+    if (!booting && !privateChat) AsyncStorage.setItem(CHAT_KEY, JSON.stringify(messages)).catch(() => undefined);
+  }, [messages, booting, privateChat]);
 
   const newChat = useCallback(async () => {
     await Haptics.selectionAsync();
     setMessages([]);
     setDraft('');
     setStatus('');
-    setMenuOpen(false);
-  }, []);
+    setPrivateChat(false);
+    closeDrawer();
+  }, [closeDrawer]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -142,11 +182,37 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
-        <Pressable onPress={() => setMenuOpen(v => !v)} style={({ pressed }) => [styles.headerButton, pressed && styles.controlPressed]} accessibilityLabel="Open navigation menu"><BlurView intensity={42} tint="dark" style={styles.headerButtonBlur}><SymbolView name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' }} tintColor="#F4F4F5" size={19} weight="medium" /></BlurView></Pressable>
-        <View style={styles.brand}><View style={styles.brandMark}><Text style={styles.brandMarkText}>L</Text></View><Text style={styles.brandName}>Lurk</Text><Text style={styles.nativeTag}>NATIVE</Text></View>
-        <Pressable onPress={newChat} style={({ pressed }) => [styles.headerButton, pressed && styles.controlPressed]} accessibilityLabel="New chat"><BlurView intensity={42} tint="dark" style={styles.headerButtonBlur}><SymbolView name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }} tintColor="#F4F4F5" size={18} weight="regular" /></BlurView></Pressable>
+        <Pressable onPress={openDrawer} style={({ pressed }) => [styles.headerButton, pressed && styles.headerPressed]} accessibilityLabel="Open chats sidebar">
+          <View style={styles.twoLineIcon}><View style={styles.twoLineTop}/><View style={styles.twoLineBottom}/></View>
+        </Pressable>
+        <View style={styles.brand}><View style={styles.brandMark}><Text style={styles.brandMarkText}>L</Text></View><Text style={styles.brandName}>Lurk</Text></View>
+        <Pressable onPress={() => { if (!privateChat) { normalMessages.current = messages; setMessages([]); setDraft(''); setPrivateChat(true); } else { setPrivateChat(false); setMessages(normalMessages.current); } }} style={({ pressed }) => [styles.privateButton, privateChat && styles.privateButtonActive, pressed && styles.headerPressed]} accessibilityLabel="Toggle private chat">
+          <SymbolView name={{ ios: 'lock.fill', android: 'lock', web: 'lock' }} tintColor={privateChat ? '#FFFFFF' : '#D5D5DC'} size={14} />
+          <Text style={[styles.privateButtonText, privateChat && styles.privateButtonTextActive]}>Private</Text>
+        </Pressable>
       </View>
-      {menuOpen && <View style={styles.menu}><Pressable style={({ pressed }) => [styles.menuItem, pressed && styles.controlPressed]} onPress={newChat}><Text style={styles.menuItemText}>＋   New chat</Text></Pressable><View style={styles.menuDivider}/><Text style={styles.menuHint}>Your conversations are saved on this device.</Text><Text style={styles.menuVersion}>Lurk iOS · Preview</Text></View>}
+      {menuOpen && <View style={[StyleSheet.absoluteFill, styles.drawerLayer]} pointerEvents="box-none">
+        <Pressable onPress={closeDrawer} style={StyleSheet.absoluteFill}><Animated.View style={[styles.drawerBackdrop, { opacity: drawerOpacity }]} /></Pressable>
+        <Animated.View style={[styles.fullDrawer, { transform: [{ translateX: drawerX }] }]} {...drawerPan.panHandlers}>
+          <SafeAreaView style={styles.drawerSafe}>
+            <View style={styles.drawerHeader}>
+              <Text style={styles.drawerTitle}>Chats</Text>
+              <Pressable onPress={closeDrawer} style={styles.drawerClose} accessibilityLabel="Close sidebar"><SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} tintColor="#E6E6EA" size={18}/></Pressable>
+            </View>
+            <Pressable onPress={() => { void newChat(); }} style={styles.drawerNewChat}>
+              <SymbolView name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }} tintColor="#F3F3F5" size={18}/><Text style={styles.drawerNewChatText}>New chat</Text>
+            </Pressable>
+            <View style={styles.drawerSection}><Text style={styles.drawerSectionTitle}>Your conversations</Text></View>
+            <View style={styles.historyEmpty}>
+              <View style={styles.historyIcon}><SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }} tintColor="#9B9BA5" size={21}/></View>
+              <Text style={styles.historyEmptyTitle}>Your web chats aren’t synced yet</Text>
+              <Text style={styles.historyEmptyText}>Lurk’s web history is currently stored in that browser. Account-wide chat sync needs to be connected before those conversations can appear here.</Text>
+            </View>
+            <View style={styles.drawerFooter}><Text style={styles.drawerFooterText}>Lurk · Native iOS</Text></View>
+          </SafeAreaView>
+        </Animated.View>
+      </View>}
+      {!menuOpen && <View style={styles.edgeGesture} {...edgePan.panHandlers} />}
       <KeyboardAvoidingView style={styles.content} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={8}>
         {messages.length === 0 ? (
           <View style={styles.welcome}>
@@ -187,9 +253,35 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#09090B' },
   boot: { flex: 1, backgroundColor: '#09090B', alignItems: 'center', justifyContent: 'center', gap: 14 },
   bootText: { color: '#A1A1AA', fontSize: 14 },
-  header: { height: 60, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.055)' },
+  header: { height: 62, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#09090B' },
   headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 21, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.055)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.085)' },
   headerButtonBlur: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', borderRadius: 21, overflow: 'hidden' },
+  headerPressed: { opacity: 0.72 },
+  twoLineIcon: { width: 21, height: 16, justifyContent: 'space-between', paddingVertical: 2 },
+  twoLineTop: { width: 20, height: 1.7, borderRadius: 2, backgroundColor: '#E9E9ED' },
+  twoLineBottom: { width: 14, height: 1.7, borderRadius: 2, backgroundColor: '#E9E9ED' },
+  privateButton: { height: 38, paddingHorizontal: 13, borderRadius: 19, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.055)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.10)' },
+  privateButtonActive: { backgroundColor: '#6550A6', borderColor: 'rgba(255,255,255,0.20)' },
+  privateButtonText: { color: '#D5D5DC', fontSize: 12, fontWeight: '600' },
+  privateButtonTextActive: { color: '#FFFFFF' },
+  drawerLayer: { zIndex: 50, elevation: 50 },
+  drawerBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.56)' },
+  fullDrawer: { position: 'absolute', top: 0, bottom: 0, left: 0, width: DRAWER_WIDTH, backgroundColor: '#101013', zIndex: 2, elevation: 2 },
+  drawerSafe: { flex: 1, paddingHorizontal: 22, paddingTop: 10 },
+  drawerHeader: { height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  drawerTitle: { color: '#F5F5F7', fontSize: 23, fontWeight: '600', letterSpacing: -0.5 },
+  drawerClose: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.07)' },
+  drawerNewChat: { height: 52, marginTop: 15, paddingHorizontal: 15, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: 'rgba(255,255,255,0.075)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)' },
+  drawerNewChatText: { color: '#F1F1F4', fontSize: 15, fontWeight: '500' },
+  drawerSection: { marginTop: 31, marginBottom: 14 },
+  drawerSectionTitle: { color: '#888891', fontSize: 12, fontWeight: '600', letterSpacing: 0.35 },
+  historyEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22, paddingBottom: 70 },
+  historyIcon: { width: 54, height: 54, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.055)', alignItems: 'center', justifyContent: 'center', marginBottom: 17 },
+  historyEmptyTitle: { color: '#E7E7EB', fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  historyEmptyText: { color: '#8D8D97', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 9 },
+  drawerFooter: { paddingVertical: 18, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.07)' },
+  drawerFooterText: { color: '#696972', fontSize: 11 },
+  edgeGesture: { position: 'absolute', left: 0, top: 70, bottom: 0, width: 18, zIndex: 4 },
   controlPressed: { opacity: 0.68, transform: [{ scale: 0.94 }] },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 }, brandMark: { width: 27, height: 27, borderRadius: 9, backgroundColor: '#7650D8', alignItems: 'center', justifyContent: 'center' }, brandMarkText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' }, brandName: { color: '#F7F7F8', fontSize: 18, fontWeight: '600', letterSpacing: -0.45 }, nativeTag: { color: '#A99AD2', fontSize: 9, fontWeight: '700', letterSpacing: 1.05, marginLeft: 2 },
   menu: { position: 'absolute', zIndex: 10, top: 64, left: 12, width: 260, backgroundColor: '#202024', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.12)', borderRadius: 20, padding: 12, shadowColor: '#000', shadowOpacity: 0.24, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }, menuItem: { padding: 13, borderRadius: 12 }, menuItemText: { color: '#F5F5F7', fontSize: 15, fontWeight: '500' }, menuDivider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.09)', marginVertical: 5 }, menuHint: { color: '#A1A1AA', fontSize: 12, lineHeight: 18, padding: 8 }, menuVersion: { color: '#77777F', fontSize: 11, padding: 8 },

@@ -21,12 +21,22 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { SymbolView } from 'expo-symbols';
+import { GoogleSignin, isSuccessResponse } from '@react-native-google-signin/google-signin';
+import { getApps, initializeApp } from 'firebase/app';
+import { getAuth, initializeAuth, onAuthStateChanged, GoogleAuthProvider, signInWithCredential, signOut as firebaseSignOut, type User } from 'firebase/auth';
+// Firebase exposes this persistence adapter through its React Native runtime entry.
+// @ts-ignore - RN-only export resolved by Metro for native builds.
+import { getReactNativePersistence } from 'firebase/auth';
 
 type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt: number };
 const API = 'https://lurk-backend-od55.onrender.com';
 const TOKEN_KEY = 'lurk.native.api-token.v1';
 const CHAT_KEY = 'lurk.native.chat.v1';
 const DRAWER_WIDTH = Dimensions.get('window').width;
+const firebaseConfig = { apiKey: 'AIzaSyB3x-c4R9AfJk43q6RviUnBn7nagLLvWZQ', authDomain: 'jovial-paratext-slsxp.firebaseapp.com', projectId: 'jovial-paratext-slsxp', storageBucket: 'jovial-paratext-slsxp.firebasestorage.app', messagingSenderId: '139560202933', appId: '1:139560202933:ios:ff3f365a53be7df70b44fc' };
+const firebaseApp = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+const firebaseAuth = (() => { try { return initializeAuth(firebaseApp, { persistence: getReactNativePersistence(AsyncStorage) }); } catch { return getAuth(firebaseApp); } })();
+GoogleSignin.configure({ webClientId: '139560202933-3glvdpj48vivhqo0p4ouor6m10tn30r6.apps.googleusercontent.com' });
 
 async function getToken(): Promise<string> {
   const saved = await SecureStore.getItemAsync(TOKEN_KEY);
@@ -56,6 +66,8 @@ async function api<T>(path: string, token: string, init: RequestInit = {}): Prom
 
 export default function App() {
   const [token, setToken] = useState('');
+  const [account, setAccount] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -100,6 +112,33 @@ export default function App() {
     onPanResponderRelease: (_, g) => { if (g.dx > DRAWER_WIDTH * 0.22 || g.vx > 0.45) openDrawer(); else closeDrawer(); },
     onPanResponderTerminate: () => closeDrawer(),
   })).current;
+
+  useEffect(() => onAuthStateChanged(firebaseAuth, setAccount), []);
+
+  const signInGoogle = useCallback(async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    try {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      const result = await GoogleSignin.signIn();
+      if (!isSuccessResponse(result)) return;
+      const idToken = result.data.idToken;
+      if (!idToken) throw new Error('Google did not return an ID token. Check the Firebase Google provider configuration.');
+      const credential = GoogleAuthProvider.credential(idToken);
+      const signedIn = await signInWithCredential(firebaseAuth, credential);
+      const firebaseIdToken = await signedIn.user.getIdToken();
+      const sessionResponse = await fetch(`${API}/api/auth/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: firebaseIdToken }) });
+      if (!sessionResponse.ok) { const sessionError = await sessionResponse.json().catch(() => ({})); throw new Error(sessionError.error || 'Lurk could not create your account session.'); }
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      Alert.alert('Google sign-in failed', error instanceof Error ? error.message : 'Please try again.');
+    } finally { setAuthBusy(false); }
+  }, [authBusy]);
+
+  const signOut = useCallback(async () => {
+    try { await firebaseSignOut(firebaseAuth); await GoogleSignin.signOut(); await fetch(`${API}/api/auth/logout`, { method: 'POST' }).catch(() => undefined); }
+    catch (error) { Alert.alert('Could not sign out', error instanceof Error ? error.message : 'Please try again.'); }
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -204,6 +243,20 @@ export default function App() {
             <Pressable onPress={() => { void newChat(); }} style={styles.drawerNewChat}>
               <SymbolView name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }} tintColor="#F3F3F5" size={18}/><Text style={styles.drawerNewChatText}>New chat</Text>
             </Pressable>
+            <View style={styles.accountPanel}>
+              {account ? (
+                <>
+                  <View style={styles.accountAvatar}><Text style={styles.accountAvatarText}>{(account.displayName || account.email || 'L').slice(0, 1).toUpperCase()}</Text></View>
+                  <View style={styles.accountDetails}><Text style={styles.accountName} numberOfLines={1}>{account.displayName || 'Lurk account'}</Text><Text style={styles.accountEmail} numberOfLines={1}>{account.email || 'Google account'}</Text></View>
+                  <Pressable onPress={() => void signOut()} style={styles.accountAction}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
+                </>
+              ) : (
+                <Pressable disabled={authBusy} onPress={() => void signInGoogle()} style={styles.signInButton}>
+                  {authBusy ? <ActivityIndicator size="small" color="#FFFFFF"/> : <SymbolView name={{ ios: 'person.crop.circle', android: 'account_circle', web: 'person' }} tintColor="#FFFFFF" size={18}/>}
+                  <Text style={styles.signInButtonText}>{authBusy ? 'Connecting…' : 'Continue with Google'}</Text>
+                </Pressable>
+              )}
+            </View>
             <View style={styles.drawerSection}><Text style={styles.drawerSectionTitle}>Your conversations</Text></View>
             <View style={styles.historyEmpty}>
               <View style={styles.historyIcon}><SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }} tintColor="#9B9BA5" size={21}/></View>
@@ -275,7 +328,17 @@ const styles = StyleSheet.create({
   drawerClose: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.07)' },
   drawerNewChat: { height: 52, marginTop: 15, paddingHorizontal: 15, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: 'rgba(255,255,255,0.075)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)' },
   drawerNewChatText: { color: '#F1F1F4', fontSize: 15, fontWeight: '500' },
-  drawerSection: { marginTop: 31, marginBottom: 14 },
+  accountPanel: { minHeight: 64, marginTop: 17, padding: 10, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.045)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)', flexDirection: 'row', alignItems: 'center', gap: 10 },
+  accountAvatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#7650D8', alignItems: 'center', justifyContent: 'center' },
+  accountAvatarText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+  accountDetails: { flex: 1, minWidth: 0 },
+  accountName: { color: '#F1F1F4', fontSize: 13, fontWeight: '600' },
+  accountEmail: { color: '#92929C', fontSize: 11, marginTop: 3 },
+  accountAction: { paddingHorizontal: 8, paddingVertical: 7 },
+  accountActionText: { color: '#B7A5EA', fontSize: 11, fontWeight: '600' },
+  signInButton: { flex: 1, minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  signInButtonText: { color: '#F4F4F6', fontSize: 13, fontWeight: '600' },
+  drawerSection: { marginTop: 25, marginBottom: 14 },
   drawerSectionTitle: { color: '#888891', fontSize: 12, fontWeight: '600', letterSpacing: 0.35 },
   historyEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22, paddingBottom: 70 },
   historyIcon: { width: 54, height: 54, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.055)', alignItems: 'center', justifyContent: 'center', marginBottom: 17 },

@@ -10,7 +10,8 @@
     "ios": {
       "bundleIdentifier": "com.dasgar.lurk",
       "supportsTablet": true,
-      "buildNumber": "1"
+      "buildNumber": "1",
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
       "package": "com.dasgar.lurk",
@@ -24,7 +25,8 @@
     "plugins": [
       "expo-secure-store",
       "expo-updates",
-      "expo-font"
+      "expo-font",
+      "@react-native-google-signin/google-signin"
     ],
     "extra": {
       "apiBaseUrl": "https://lurk-backend-od55.onrender.com",

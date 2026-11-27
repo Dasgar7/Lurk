@@ -86,6 +86,7 @@ export default function App() {
   const drawerPan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy),
+    onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy),
     onPanResponderMove: (_, g) => { drawerX.setValue(Math.max(-DRAWER_WIDTH, Math.min(0, g.dx))); drawerOpacity.setValue(Math.max(0, Math.min(1, 1 + g.dx / DRAWER_WIDTH))); },
     onPanResponderRelease: (_, g) => { if (g.dx < -DRAWER_WIDTH * 0.22 || g.vx < -0.45) closeDrawer(); else openDrawer(); },
     onPanResponderTerminate: () => openDrawer(),
@@ -94,6 +95,7 @@ export default function App() {
   const edgePan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_, g) => g.dx > 5 && Math.abs(g.dx) > Math.abs(g.dy),
+    onMoveShouldSetPanResponderCapture: (_, g) => g.dx > 5 && Math.abs(g.dx) > Math.abs(g.dy),
     onPanResponderMove: (_, g) => { drawerX.setValue(Math.max(-DRAWER_WIDTH, Math.min(0, -DRAWER_WIDTH + g.dx))); drawerOpacity.setValue(Math.max(0, Math.min(1, g.dx / DRAWER_WIDTH))); },
     onPanResponderRelease: (_, g) => { if (g.dx > DRAWER_WIDTH * 0.22 || g.vx > 0.45) openDrawer(); else closeDrawer(); },
     onPanResponderTerminate: () => closeDrawer(),
@@ -212,7 +214,6 @@ export default function App() {
           </SafeAreaView>
         </Animated.View>
       </View>}
-      {!menuOpen && <View style={styles.edgeGesture} {...edgePan.panHandlers} />}
       <KeyboardAvoidingView style={styles.content} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={8}>
         {messages.length === 0 ? (
           <View style={styles.welcome}>
@@ -245,6 +246,7 @@ export default function App() {
           </BlurView>
         </View>
       </KeyboardAvoidingView>
+      {!menuOpen && <View style={styles.edgeGesture} {...edgePan.panHandlers} />}
     </SafeAreaView>
   );
 }
@@ -281,7 +283,7 @@ const styles = StyleSheet.create({
   historyEmptyText: { color: '#8D8D97', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 9 },
   drawerFooter: { paddingVertical: 18, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.07)' },
   drawerFooterText: { color: '#696972', fontSize: 11 },
-  edgeGesture: { position: 'absolute', left: 0, top: 70, bottom: 0, width: 18, zIndex: 4 },
+  edgeGesture: { position: 'absolute', left: 0, top: 70, bottom: 0, width: 28, zIndex: 60, elevation: 60 },
   controlPressed: { opacity: 0.68, transform: [{ scale: 0.94 }] },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 }, brandMark: { width: 27, height: 27, borderRadius: 9, backgroundColor: '#7650D8', alignItems: 'center', justifyContent: 'center' }, brandMarkText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' }, brandName: { color: '#F7F7F8', fontSize: 18, fontWeight: '600', letterSpacing: -0.45 }, nativeTag: { color: '#A99AD2', fontSize: 9, fontWeight: '700', letterSpacing: 1.05, marginLeft: 2 },
   menu: { position: 'absolute', zIndex: 10, top: 64, left: 12, width: 260, backgroundColor: '#202024', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.12)', borderRadius: 20, padding: 12, shadowColor: '#000', shadowOpacity: 0.24, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }, menuItem: { padding: 13, borderRadius: 12 }, menuItemText: { color: '#F5F5F7', fontSize: 15, fontWeight: '500' }, menuDivider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.09)', marginVertical: 5 }, menuHint: { color: '#A1A1AA', fontSize: 12, lineHeight: 18, padding: 8 }, menuVersion: { color: '#77777F', fontSize: 11, padding: 8 },

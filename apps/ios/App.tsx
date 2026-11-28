@@ -5,6 +5,8 @@ import {
   PanResponder,
   Dimensions,
   FlatList,
+  Image,
+  Linking,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,6 +17,7 @@ import {
   TextInput,
   View,
   Alert,
+  Share,
 } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -28,7 +31,8 @@ import { getAuth, initializeAuth, onAuthStateChanged, GoogleAuthProvider, signIn
 // @ts-ignore - RN-only export resolved by Metro for native builds.
 import { getReactNativePersistence } from 'firebase/auth';
 
-type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt: number };
+type ProjectPreview = { name: string; summary: string; projectType: string; fileCount: number; previewUrl?: string; screenshotUri?: string };
+type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt: number; project?: ProjectPreview };
 const API = 'https://lurk-backend-od55.onrender.com';
 const TOKEN_KEY = 'lurk.native.api-token.v1';
 const CHAT_KEY = 'lurk.native.chat.v1';
@@ -78,6 +82,7 @@ export default function App() {
   const drawerOpacity = useRef(new Animated.Value(0)).current;
   const normalMessages = useRef<Message[]>([]);
   const [status, setStatus] = useState('');
+  const [processSteps, setProcessSteps] = useState<string[]>([]);
   const listRef = useRef<FlatList<Message>>(null);
 
   const openDrawer = useCallback(() => {
@@ -105,9 +110,12 @@ export default function App() {
   })).current;
 
   const edgePan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: (_, g) => g.dx > 5 && Math.abs(g.dx) > Math.abs(g.dy),
-    onMoveShouldSetPanResponderCapture: (_, g) => g.dx > 5 && Math.abs(g.dx) > Math.abs(g.dy),
+    // Do not claim touches at the edge: wait until a deliberate rightward
+    // horizontal drag is detected so vertical chat scrolling remains native.
+    onStartShouldSetPanResponder: () => false,
+    onStartShouldSetPanResponderCapture: () => false,
+    onMoveShouldSetPanResponder: (_, g) => g.dx > 9 && Math.abs(g.dx) > Math.abs(g.dy) * 1.25,
+    onMoveShouldSetPanResponderCapture: (_, g) => g.dx > 9 && Math.abs(g.dx) > Math.abs(g.dy) * 1.25,
     onPanResponderMove: (_, g) => { drawerX.setValue(Math.max(-DRAWER_WIDTH, Math.min(0, -DRAWER_WIDTH + g.dx))); drawerOpacity.setValue(Math.max(0, Math.min(1, g.dx / DRAWER_WIDTH))); },
     onPanResponderRelease: (_, g) => { if (g.dx > DRAWER_WIDTH * 0.22 || g.vx > 0.45) openDrawer(); else closeDrawer(); },
     onPanResponderTerminate: () => closeDrawer(),
@@ -178,39 +186,78 @@ export default function App() {
     const next = [...messages, userMessage];
     setMessages(next);
     setDraft('');
+    setProcessSteps([]);
     setBusy(true);
     setStatus('Thinking');
     try {
       const started = await api<{ jobId?: string; intent?: string; reply?: string }>('/api/agent/chat', token, {
         method: 'POST', body: JSON.stringify({ message: text, history: messages.slice(-16).map(({ role, content }) => ({ role, content })) }),
       });
-      if (!started.jobId) {
-        const reply = started.reply || (started.intent === 'build' ? 'I’ve got your build request. Open Lurk on the web workspace to continue this project while native build mode is being connected.' : 'I’m ready.');
+      let jobId = started.jobId;
+      let isBuild = started.intent === 'build';
+      if (isBuild) {
+        setStatus('Planning your website');
+        setProcessSteps(['Understanding your request']);
+        const generation = await api<{ jobId?: string; reply?: string }>('/api/agent/generate', token, {
+          method: 'POST', body: JSON.stringify({ prompt: text }),
+        });
+        jobId = generation.jobId;
+        if (!jobId) throw new Error(generation.reply || 'Lurk could not start the website build.');
+      }
+      if (!jobId) {
+        const reply = started.reply || 'I’m ready.';
         setMessages(current => [...current, { id: `${Date.now()}-a`, role: 'assistant', content: reply, createdAt: Date.now() }]);
         return;
       }
       let cursor = 0;
       let answer = '';
+      let project: ProjectPreview | undefined;
       let complete = false;
       const startedAt = Date.now();
       while (!complete && Date.now() - startedAt < 240000) {
-        const result = await api<{ events?: Array<Record<string, any>>; next?: number; done?: boolean }>(`/api/agent/jobs/${started.jobId}?after=${cursor}`, token);
+        const result = await api<{ events?: Array<Record<string, any>>; next?: number; done?: boolean }>(`/api/agent/jobs/${jobId}?after=${cursor}`, token);
         cursor = result.next ?? cursor;
         for (const event of result.events || []) {
-          if (event.type === 'status' && typeof event.message === 'string') setStatus(event.message);
+          if (event.type === 'status' && typeof event.message === 'string') {
+            setStatus(event.message);
+            setProcessSteps(current => [...current.slice(-7), event.message as string]);
+          }
           if (event.type === 'progress') setStatus(event.phase === 'waiting' ? 'Thinking' : 'Working');
-          if (event.type === 'result' && typeof event.data?.reply === 'string') answer = event.data.reply;
+          if (event.type === 'tool') {
+            const screenshot = typeof event.detail?.screenshot === 'string' ? event.detail.screenshot : undefined;
+            const mimeType = typeof event.detail?.mimeType === 'string' ? event.detail.mimeType : 'image/png';
+            if (screenshot) {
+              const screenshotUri = screenshot.startsWith('data:') ? screenshot : `data:${mimeType};base64,${screenshot}`;
+              project = { ...(project || { name: 'New website', summary: 'Generated website project', projectType: 'Website', fileCount: 0 }), screenshotUri };
+            }
+            const label = typeof event.detail?.message === 'string' ? event.detail.message : `${event.tool?.type || 'Tool'} ${event.status || ''}`;
+            setProcessSteps(current => [...current.slice(-7), label]);
+            setStatus(label);
+          }
+          if (event.type === 'result' && event.data) {
+            const data = event.data as Record<string, any>;
+            answer = typeof data.reply === 'string' ? data.reply : (typeof data.summary === 'string' ? data.summary : 'Your project files have been generated.');
+            if (isBuild) project = {
+              name: String(data.projectName || 'New website'),
+              summary: String(data.summary || 'Generated website project'),
+              projectType: String(data.projectType || data.kind || 'Website'),
+              fileCount: Array.isArray(data.files) ? data.files.length : 0,
+              ...(typeof data.previewUrl === 'string' ? { previewUrl: data.previewUrl } : {}),
+              ...(project?.screenshotUri ? { screenshotUri: project.screenshotUri } : {}),
+            };
+          }
           if (event.type === 'error') throw new Error(event.message || 'Lurk could not complete that response.');
         }
         complete = Boolean(result.done);
         if (!complete) await new Promise(resolve => setTimeout(resolve, 1100));
       }
       if (!complete) throw new Error('This response is taking longer than expected. Please try again.');
-      setMessages(current => [...current, { id: `${Date.now()}-a`, role: 'assistant', content: answer || 'I couldn’t produce a response. Please try again.', createdAt: Date.now() }]);
+      setMessages(current => [...current, { id: `${Date.now()}-a`, role: 'assistant', content: answer || 'I couldn’t produce a response. Please try again.', createdAt: Date.now(), ...(project ? { project } : {}) }]);
       setStatus('');
     } catch (error) {
       setMessages(current => [...current, { id: `${Date.now()}-e`, role: 'assistant', content: error instanceof Error ? error.message : 'Something went wrong. Please try again.', createdAt: Date.now() }]);
       setStatus('');
+      setProcessSteps([]);
     } finally {
       setBusy(false);
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
@@ -281,9 +328,25 @@ export default function App() {
           <FlatList ref={listRef} data={messages} keyExtractor={item => item.id} contentContainerStyle={styles.messageList} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })} renderItem={({ item }) => (
             <View style={[styles.messageRow, item.role === 'user' ? styles.userRow : styles.assistantRow]}>
               {item.role === 'assistant' && <View style={styles.avatar}><Text style={styles.avatarText}>L</Text></View>}
-              <View style={[styles.messageContent, item.role === 'user' && styles.userMessageBubble]}><Text style={[styles.messageText, item.role === 'user' && styles.userMessageText]}>{item.content}</Text></View>
+              <View style={[styles.messageContent, item.role === 'user' && styles.userMessageBubble]}>
+                <Text style={[styles.messageText, item.role === 'user' && styles.userMessageText]}>{item.content}</Text>
+                {item.project && <View style={styles.projectCard}>
+                  <View style={styles.projectThumbnail}>
+                    {item.project.screenshotUri ? <Image source={{ uri: item.project.screenshotUri }} style={styles.projectScreenshot} resizeMode="cover" /> : <View style={styles.projectThumbnailFallback}><SymbolView name={{ ios: 'globe', android: 'language', web: 'language' }} tintColor="#C8B7FF" size={34}/><Text style={styles.projectThumbnailLabel}>GENERATING PREVIEW</Text></View>}
+                  </View>
+                  <View style={styles.projectCardBody}>
+                    <Text style={styles.projectName}>{item.project.name}</Text>
+                    <Text style={styles.projectSummary} numberOfLines={2}>{item.project.summary}</Text>
+                    <View style={styles.projectMeta}><Text style={styles.projectMetaText}>{item.project.projectType} · {item.project.fileCount} files</Text><Text style={styles.projectMetaText}>{item.project.screenshotUri ? 'Screenshot captured' : 'Preview processing'}</Text></View>
+                    <View style={styles.projectActions}>
+                      <Pressable onPress={() => void Share.share({ message: `${item.project!.name} — ${item.project!.summary}${item.project!.previewUrl ? ` ${item.project!.previewUrl}` : ''}` })} style={styles.projectAction}><SymbolView name={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }} tintColor="#E8E4F3" size={16}/><Text style={styles.projectActionText}>Share</Text></Pressable>
+                      {item.project.previewUrl ? <Pressable onPress={() => void Linking.openURL(item.project!.previewUrl!)} style={styles.projectAction}><SymbolView name={{ ios: 'arrow.up.right.square', android: 'open_in_new', web: 'open_in_new' }} tintColor="#E8E4F3" size={16}/><Text style={styles.projectActionText}>Open website</Text></Pressable> : <View style={[styles.projectAction, styles.projectActionDisabled]}><SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} tintColor="#77727F" size={16}/><Text style={styles.projectActionDisabledText}>Live link not provided</Text></View>}
+                    </View>
+                  </View>
+                </View>}
+              </View>
             </View>
-          )} ListFooterComponent={busy ? <View style={styles.typing}><View style={styles.avatar}><Text style={styles.avatarText}>L</Text></View><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View> : undefined} />
+          )} ListFooterComponent={busy ? <View style={styles.processing}><View style={styles.typing}><View style={styles.avatar}><Text style={styles.avatarText}>L</Text></View><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View>{processSteps.slice(-4).map((step, index) => <View key={`${index}-${step}`} style={styles.processStep}><SymbolView name={{ ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }} tintColor="#8D83A8" size={13}/><Text style={styles.processStepText} numberOfLines={2}>{step}</Text></View>)}</View> : undefined} />
         )}
         <View style={styles.composerWrap}>
           <BlurView intensity={Platform.OS === 'ios' ? 42 : 18} tint="dark" style={styles.composerBlur}>
@@ -354,4 +417,6 @@ const styles = StyleSheet.create({
   suggestions: { gap: 9 }, suggestion: { minHeight: 54, paddingHorizontal: 16, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.075)', backgroundColor: 'rgba(255,255,255,0.035)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, suggestionText: { color: '#D5D5DA', fontSize: 13, flex: 1 }, suggestionArrow: { color: '#A99AD2', fontSize: 17, marginLeft: 10 },
   messageList: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18, gap: 20 }, messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 }, userRow: { justifyContent: 'flex-end' }, assistantRow: { justifyContent: 'flex-start' }, avatar: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#7650D8', alignItems: 'center', justifyContent: 'center', marginTop: 2 }, avatarText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' }, messageContent: { maxWidth: '100%', flexShrink: 1, paddingHorizontal: 0, paddingVertical: 0 }, userMessageBubble: { maxWidth: '86%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderTopRightRadius: 6, backgroundColor: '#25232B', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.10)' }, messageText: { color: '#F2F2F4', fontSize: 15, lineHeight: 23 }, userMessageText: { textAlign: 'left' }, typing: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 2, paddingTop: 12 }, typingText: { color: '#A1A1AA', fontSize: 13 },
   composerWrap: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 8 : 14 }, composerBlur: { borderRadius: 25, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.13)', backgroundColor: 'rgba(31,31,36,0.74)' }, composer: { backgroundColor: 'rgba(28,28,32,0.48)', borderRadius: 25, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 10 }, input: { color: '#F7F7F8', fontSize: 16, lineHeight: 23, minHeight: 34, maxHeight: 140, padding: 0, textAlignVertical: 'top' }, composerFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }, composerHint: { color: '#777780', fontSize: 10, flex: 1 }, sendButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F4F4F5', alignItems: 'center', justifyContent: 'center' }, sendPressed: { opacity: 0.78, transform: [{ scale: 0.93 }] }, sendDisabled: { backgroundColor: '#F4F4F5', opacity: 0.48 },
+  processing: { gap: 7, paddingTop: 8 }, processStep: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 39 }, processStepText: { color: '#92909A', fontSize: 11, flex: 1 },
+  projectCard: { marginTop: 13, borderRadius: 19, overflow: 'hidden', backgroundColor: '#1C1B20', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.13)' }, projectThumbnail: { height: 172, backgroundColor: '#25212F', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, projectScreenshot: { width: '100%', height: '100%' }, projectThumbnailFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 9 }, projectThumbnailLabel: { color: '#AFA4C9', fontSize: 9, letterSpacing: 1.6, fontWeight: '700' }, projectCardBody: { padding: 14 }, projectName: { color: '#F4F2F8', fontSize: 16, fontWeight: '700' }, projectSummary: { color: '#A7A3AE', fontSize: 12, lineHeight: 18, marginTop: 4 }, projectMeta: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }, projectMetaText: { color: '#85808E', fontSize: 10 }, projectActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 }, projectAction: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.07)' }, projectActionText: { color: '#E8E4F3', fontSize: 12, fontWeight: '600' }, projectActionDisabled: { opacity: 0.6 }, projectActionDisabledText: { color: '#918B9B', fontSize: 11 },
 });

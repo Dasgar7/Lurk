@@ -28,7 +28,7 @@ jobs:
           java-version: "17"
       - name: Install mobile dependencies
         working-directory: apps/ios
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Generate Android native project
         working-directory: apps/ios
         run: npx expo prebuild --platform android --no-install
@@ -54,7 +54,7 @@ jobs:
           cache-dependency-path: apps/ios/package-lock.json
       - name: Install mobile dependencies
         working-directory: apps/ios
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Generate iOS native project
         working-directory: apps/ios
         run: npx expo prebuild --platform ios --no-install

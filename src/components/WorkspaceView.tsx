@@ -215,24 +215,51 @@ const LurkDocumentActivity: React.FC<{ mode: 'reading' | 'writing' }> = ({ mode 
         @keyframes lurk-write-breathe{50%{transform:scale(1.15);opacity:.6}}
         @keyframes lurk-write-float{50%{transform:translateY(-2px)}}
         @keyframes lurk-write-scan{0%{transform:translateY(0);opacity:0}15%{opacity:.85}85%{opacity:.85}100%{transform:translateY(22px);opacity:0}}
+        .lurk-document-activity--reading svg{width:40px;height:36px}
+        .lurk-document-activity--reading .book-page{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.55}
+        .lurk-document-activity--reading .book-spine{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;opacity:.22}
+        .lurk-document-activity--reading .book-lines path{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;opacity:.16}
+        .lurk-document-activity--reading .book-reading-lines path{fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-dasharray:32 68;stroke-dashoffset:32;opacity:0;filter:drop-shadow(0 0 4px currentColor);animation:lurk-book-read 2.8s cubic-bezier(.4,0,.3,1) infinite;animation-delay:calc((var(--n) - 8) * .35s)}
+        .lurk-document-activity--reading .book-flip{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;opacity:0;transform-box:view-box;transform-origin:60px 50px;animation:lurk-book-flip 2.8s cubic-bezier(.5,0,.3,1) infinite}
+        @keyframes lurk-book-read{0%{stroke-dashoffset:32;opacity:1}12%{stroke-dashoffset:-68;opacity:1}13%,100%{stroke-dashoffset:-68;opacity:0}}
+        @keyframes lurk-book-flip{0%,84%{transform:scaleX(1);opacity:0}86%{transform:scaleX(1);opacity:.55}100%{transform:scaleX(-1);opacity:0}}
         @media(prefers-reduced-motion:reduce){.lurk-document-activity *{animation-duration:9s!important}}
       `}</style>
       <span className="halo" />
-      <svg ref={svgRef} viewBox="0 0 120 112" aria-hidden="true">
-        <rect className="paper" x="26" y="14" width="68" height="84" rx="8" />
-        <g>
-          <path className="ln" d="M38 42q4-10 8 0t8 0t8 0t8 0t8 0" />
-          <path className="ln" d="M38 58q4-8 8 0t8 0t8 0t8 0t8 0" />
-          <path className="ln" d="M38 74q4-10 8 0t8 0t8 0" />
-        </g>
-        <g className="writing-lines">
-          <path className="wr" d="M38 42q4-10 8 0t8 0t8 0t8 0t8 0" />
-          <path className="wr" d="M38 58q4-8 8 0t8 0t8 0t8 0t8 0" />
-          <path className="wr" d="M38 74q4-10 8 0t8 0t8 0" />
-        </g>
-        <path className="scan" d="M34 34H86" />
-        <g className="pen-follow"><g className="pen" transform="rotate(35)"><path d="M0 0L-3.5-9V-32H3.5V-9Z" /><path fill="none" d="M-3.5-9H3.5M-3.5-28H3.5" /></g></g>
-      </svg>
+      {mode === 'reading' ? (
+        <svg viewBox="0 0 120 100" aria-hidden="true">
+          <path className="book-page" d="M60 22C50 16 34 15 18 20V78C34 73 50 74 60 80Z" />
+          <path className="book-page" d="M60 22C70 16 86 15 102 20V78C86 73 70 74 60 80Z" />
+          <path className="book-spine" d="M60 22V80" />
+          <g className="book-lines">
+            <path d="M27 32H52"/><path d="M27 42H52"/><path d="M27 52H52"/><path d="M27 62H42"/>
+            <path d="M68 32H93"/><path d="M68 42H93"/><path d="M68 52H93"/><path d="M68 62H83"/>
+          </g>
+          <g className="book-reading-lines">
+            <path style={{'--n':0} as React.CSSProperties} d="M27 32H52"/><path style={{'--n':1} as React.CSSProperties} d="M27 42H52"/>
+            <path style={{'--n':2} as React.CSSProperties} d="M27 52H52"/><path style={{'--n':3} as React.CSSProperties} d="M27 62H42"/>
+            <path style={{'--n':4} as React.CSSProperties} d="M68 32H93"/><path style={{'--n':5} as React.CSSProperties} d="M68 42H93"/>
+            <path style={{'--n':6} as React.CSSProperties} d="M68 52H93"/><path style={{'--n':7} as React.CSSProperties} d="M68 62H83"/>
+          </g>
+          <path className="book-flip" d="M60 22C70 16 86 15 102 20V78C86 73 70 74 60 80Z" />
+        </svg>
+      ) : (
+        <svg ref={svgRef} viewBox="0 0 120 112" aria-hidden="true">
+          <rect className="paper" x="26" y="14" width="68" height="84" rx="8" />
+          <g>
+            <path className="ln" d="M38 42q4-10 8 0t8 0t8 0t8 0t8 0" />
+            <path className="ln" d="M38 58q4-8 8 0t8 0t8 0t8 0t8 0" />
+            <path className="ln" d="M38 74q4-10 8 0t8 0t8 0" />
+          </g>
+          <g className="writing-lines">
+            <path className="wr" d="M38 42q4-10 8 0t8 0t8 0t8 0t8 0" />
+            <path className="wr" d="M38 58q4-8 8 0t8 0t8 0t8 0t8 0" />
+            <path className="wr" d="M38 74q4-10 8 0t8 0t8 0" />
+          </g>
+          <path className="scan" d="M34 34H86" />
+          <g className="pen-follow"><g className="pen" transform="rotate(35)"><path d="M0 0L-3.5-9V-32H3.5V-9Z" /><path fill="none" d="M-3.5-9H3.5M-3.5-28H3.5" /></g></g>
+        </svg>
+      )}
     </span>
   );
 };
@@ -1286,7 +1313,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
                           const activityLabel = step.liveLabel || step.label;
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing|updating|implementing|coding)\b/i.test(activityLabel);
-                          const isReading = step.status === 'running' && /\b(reading|opening|inspecting|loading|analyzing|reviewing)\b/i.test(activityLabel);
+                          const isReading = step.status === 'running' && /\b(reading|searching|opening|inspecting|loading|analyzing|reviewing|fetching|browsing)\b/i.test(activityLabel);
                           const isDocumentActivity = isWriting || isReading;
                           const isThinking = step.toolType === 'thinking' || /thinking/i.test(activityLabel);
                           const isExpanded = expandedStepIds[step.id] ?? isThinking;

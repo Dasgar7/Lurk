@@ -4,6 +4,8 @@ import {
   FlatList,
   Image,
   Linking,
+  Keyboard,
+  LayoutAnimation,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -60,6 +62,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState('');
   const [buildPreview, setBuildPreview] = useState<BuildPreview | null>(null);
+  const [composerExpanded, setComposerExpanded] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
 
   useEffect(() => {
@@ -83,12 +86,21 @@ export default function App() {
     if (!booting) AsyncStorage.setItem(CHAT_KEY, JSON.stringify(messages)).catch(() => undefined);
   }, [messages, booting]);
 
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setComposerExpanded(false);
+    });
+    return () => subscription.remove();
+  }, []);
+
   const newChat = useCallback(async () => {
     await Haptics.selectionAsync();
     setMessages([]);
     setDraft('');
     setStatus('');
     setBuildPreview(null);
+    setComposerExpanded(false);
     setMenuOpen(false);
   }, []);
 
@@ -100,6 +112,7 @@ export default function App() {
     const next = [...messages, userMessage];
     setMessages(next);
     setDraft('');
+    setComposerExpanded(false);
     setBusy(true);
     setStatus('Thinking');
     try {
@@ -187,14 +200,29 @@ export default function App() {
           {buildPreview.url ? <Pressable onPress={() => Linking.openURL(buildPreview.url!).catch(() => Alert.alert('Could not open preview', 'Please try again.'))} style={styles.previewButton}><Text style={styles.previewButtonText}>Open live preview  ↗</Text></Pressable> : null}
         </View>}
         <View style={styles.composerWrap}>
-          <View style={styles.composer}>
-            <TextInput value={draft} onChangeText={setDraft} placeholder="Message Lurk…" placeholderTextColor="#A1A1AA" multiline maxLength={12000} style={styles.input} editable={!busy} returnKeyType="default" accessibilityLabel="Message Lurk" />
-            <View style={styles.composerFooter}>
+          <View style={[styles.composer, composerExpanded && styles.composerExpanded]}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              onFocus={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                setComposerExpanded(true);
+              }}
+              placeholder="Message Lurk"
+              placeholderTextColor="#A1A1AA"
+              multiline={composerExpanded}
+              maxLength={12000}
+              style={[styles.input, composerExpanded ? styles.inputExpanded : styles.inputCollapsed]}
+              editable={!busy}
+              returnKeyType="default"
+              blurOnSubmit={false}
+              accessibilityLabel="Message Lurk"
+            />
+            <View style={[styles.composerFooter, !composerExpanded && styles.composerFooterCollapsed]}>
               <Pressable onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} style={styles.composerPlus} accessibilityLabel="Add attachment"><Text style={styles.composerPlusGlyph}>＋</Text></Pressable>
-              <View style={styles.composerRight}>
-                <View style={styles.thinkingPill}><Text style={styles.thinkingText}>{busy ? (status || 'Thinking') : 'Thinking'}</Text></View>
-                <Pressable onPress={send} disabled={!draft.trim() || busy} style={[styles.sendButton, (!draft.trim() || busy) && styles.sendDisabled]} accessibilityLabel="Send message">{busy ? <ActivityIndicator color="#FFFFFF" size="small"/> : <Text style={styles.sendGlyph}>↑</Text>}</Pressable>
-              </View>
+              {composerExpanded && <View style={styles.thinkingPill}><Text style={styles.thinkingText}>{busy ? (status || 'Thinking') : 'Thinking'}</Text></View>}
+              <View style={styles.composerSpacer}/>
+              <Pressable onPress={send} disabled={!draft.trim() || busy} style={[styles.sendButton, (!draft.trim() || busy) && styles.sendDisabled]} accessibilityLabel="Send message">{busy ? <ActivityIndicator color="#FFFFFF" size="small"/> : <Text style={styles.sendGlyph}>↑</Text>}</Pressable>
             </View>
           </View>
         </View>
@@ -219,5 +247,20 @@ const styles = StyleSheet.create({
   content: { flex: 1 }, welcome: { flex: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 28 }, heroLogo: { width: 76, height: 76, borderRadius: 23, alignSelf: 'center', marginBottom: 25, shadowColor: '#8B5CF6', shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: { width: 0, height: 7 } }, title: { color: '#FAFAFA', fontSize: 29, fontWeight: '700', letterSpacing: -1, textAlign: 'center' }, subtitle: { color: '#A1A1AA', fontSize: 15, lineHeight: 23, textAlign: 'center', marginTop: 10, marginBottom: 30, paddingHorizontal: 8 },
   suggestions: { gap: 10 }, suggestion: { minHeight: 56, paddingHorizontal: 16, borderRadius: 18, borderWidth: 1, borderColor: '#383842', backgroundColor: '#1B1B22', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3 }, suggestionText: { color: '#D4D4D8', fontSize: 13, flex: 1 }, suggestionArrow: { color: '#A78BFA', fontSize: 18, marginLeft: 10 },
   messageList: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18, gap: 20 }, messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 }, userRow: { justifyContent: 'flex-end' }, assistantRow: { justifyContent: 'flex-start' }, avatar: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center', marginTop: 2 }, avatarLogo: { width: 28, height: 28, borderRadius: 10, marginTop: 2 }, bubble: { maxWidth: '86%', paddingHorizontal: 15, paddingVertical: 12, borderRadius: 18 }, userBubble: { backgroundColor: '#29252F', borderBottomRightRadius: 6 }, assistantBubble: { backgroundColor: '#151518', borderBottomLeftRadius: 6 }, messageText: { color: '#F4F4F5', fontSize: 15, lineHeight: 23 }, typing: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 2, paddingTop: 12 }, typingText: { color: '#A1A1AA', fontSize: 13 },
-  composerWrap: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 12 : 16, backgroundColor: 'transparent' }, composer: { backgroundColor: '#2B2B2D', borderWidth: 1, borderColor: '#48484B', borderRadius: 32, paddingHorizontal: 17, paddingTop: 16, paddingBottom: 12, shadowColor: '#FFFFFF', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 2 }, elevation: 5 }, input: { color: '#FAFAFA', fontSize: 17, lineHeight: 24, minHeight: 38, maxHeight: 140, padding: 0, textAlignVertical: 'top' }, composerFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 9 }, composerPlus: { width: 42, height: 42, borderRadius: 22, borderWidth: 1.5, borderColor: '#55555A', alignItems: 'center', justifyContent: 'center', backgroundColor: '#303033' }, composerPlusGlyph: { color: '#F4F4F5', fontSize: 29, lineHeight: 32, fontWeight: '300' }, composerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 }, thinkingPill: { minWidth: 112, height: 42, paddingHorizontal: 18, borderRadius: 24, borderWidth: 1.5, borderColor: '#55555A', alignItems: 'center', justifyContent: 'center', backgroundColor: '#303033' }, thinkingText: { color: '#F4F4F5', fontSize: 14, fontWeight: '600' }, sendButton: { width: 42, height: 42, borderRadius: 22, backgroundColor: '#55555A', alignItems: 'center', justifyContent: 'center' }, sendDisabled: { backgroundColor: '#4B4B50' }, sendGlyph: { color: '#B8B8BD', fontSize: 27, fontWeight: '500', lineHeight: 30 },
+  composerWrap: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 12 : 16, backgroundColor: 'transparent' },
+  composer: { minHeight: 66, flexDirection: 'row', alignItems: 'center', backgroundColor: '#252528', borderWidth: 1, borderColor: '#45454A', borderRadius: 34, paddingHorizontal: 10, paddingVertical: 9, shadowColor: '#FFFFFF', shadowOpacity: 0.07, shadowRadius: 18, shadowOffset: { width: 0, height: 2 }, elevation: 5 },
+  composerExpanded: { minHeight: 154, alignItems: 'stretch', flexDirection: 'column', borderRadius: 28, paddingHorizontal: 15, paddingTop: 15, paddingBottom: 11 },
+  input: { flex: 1, color: '#FAFAFA', fontSize: 17, lineHeight: 24, padding: 0, textAlignVertical: 'top' },
+  inputCollapsed: { minHeight: 42, maxHeight: 42, paddingHorizontal: 10, textAlignVertical: 'center' },
+  inputExpanded: { width: '100%', minHeight: 76, maxHeight: 150, paddingHorizontal: 2 },
+  composerFooter: { width: '100%', flexDirection: 'row', alignItems: 'center', marginTop: 9 },
+  composerFooterCollapsed: { marginTop: 0, width: 'auto', gap: 7 },
+  composerPlus: { width: 44, height: 44, borderRadius: 23, borderWidth: 1, borderColor: '#4C4C52', alignItems: 'center', justifyContent: 'center', backgroundColor: '#303034' },
+  composerPlusGlyph: { color: '#F4F4F5', fontSize: 29, lineHeight: 32, fontWeight: '300' },
+  composerSpacer: { flex: 1 },
+  thinkingPill: { minWidth: 112, height: 42, paddingHorizontal: 18, borderRadius: 24, borderWidth: 1, borderColor: '#4C4C52', alignItems: 'center', justifyContent: 'center', backgroundColor: '#303034', marginLeft: 10 },
+  thinkingText: { color: '#F4F4F5', fontSize: 14, fontWeight: '600' },
+  sendButton: { width: 44, height: 44, borderRadius: 23, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  sendDisabled: { backgroundColor: '#55555A' },
+  sendGlyph: { color: '#111114', fontSize: 27, fontWeight: '600', lineHeight: 30 },
 });

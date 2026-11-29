@@ -46,6 +46,7 @@ import { searchWebWithDuckDuckGo } from "./server/webSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
 import { paymentManager } from "./server/paymentAdapter";
+import { getBillingDb, getDodoClient, getDodoEnvironment, getProductId, isBillingConfigured, isTrialConfigured, type LurkPaidPlan } from "./server/billing";
 import { runAutonomousLoop } from "./server/autonomousAgent";
 import { answerWithGnxSmith, getGnxSmithSystemPrompt } from "./server/gnxSmith";
 import { createGitHubConnectorRouter } from "./server/githubConnector";
@@ -4660,6 +4661,91 @@ async function startServer() {
     message: { error: "Too many command requests. Please slow down.", status: 429 },
   });
 
+  // Dodo webhook must receive the exact raw body before the global JSON parser.
+  app.post("/api/webhooks/dodo", express.raw({ type: "application/json", limit: "1mb" }), async (req: Request, res: Response) => {
+    const client = getDodoClient();
+    const webhookKey = (process.env.DODO_PAYMENTS_WEBHOOK_KEY || "").trim();
+    const db = getBillingDb();
+    if (!client || !webhookKey || !db) {
+      res.status(503).json({ error: "Billing webhook is not configured." });
+      return;
+    }
+    try {
+      const rawBody = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
+      const event = client.webhooks.unwrap(rawBody, {
+        headers: {
+          "webhook-id": String(req.headers["webhook-id"] || ""),
+          "webhook-signature": String(req.headers["webhook-signature"] || ""),
+          "webhook-timestamp": String(req.headers["webhook-timestamp"] || ""),
+        },
+      }) as any;
+      const eventId = String(req.headers["webhook-id"] || event?.id || "");
+      if (!eventId) {
+        res.status(400).json({ error: "Missing webhook event ID." });
+        return;
+      }
+      const data = event?.data || {};
+      const metadata = data.metadata || data.subscription?.metadata || {};
+      const uid = typeof metadata.lurk_user_id === "string" ? metadata.lurk_user_id : "";
+      const eventType = String(event?.type || "");
+      if (!uid || !eventType.startsWith("subscription.")) {
+        res.status(204).end();
+        return;
+      }
+
+      const statusByEvent: Record<string, string> = {
+        "subscription.active": "active",
+        "subscription.renewed": "active",
+        "subscription.plan_changed": "active",
+        "subscription.cancelled": "cancelled",
+        "subscription.expired": "expired",
+        "subscription.failed": "past_due",
+        "subscription.past_due": "past_due",
+        "subscription.on_hold": "on_hold",
+        "subscription.paused": "paused",
+        "subscription.unpaused": "active",
+      };
+      const nextStatus = statusByEvent[eventType];
+      if (!nextStatus) {
+        res.status(204).end();
+        return;
+      }
+
+      const eventRef = db.collection("lurk_billing_webhook_events").doc(eventId);
+      const billingRef = db.doc("users/" + uid + "/private/billing");
+      await db.runTransaction(async (transaction) => {
+        const seen = await transaction.get(eventRef);
+        if (seen.exists) return;
+        const patch: Record<string, any> = {
+          status: nextStatus,
+          subscriptionId: String(data.subscription_id || data.id || ""),
+          customerId: String(data.customer?.customer_id || data.customer_id || ""),
+          productId: String(data.product_id || ""),
+          plan: String(metadata.lurk_plan || ""),
+          environment: getDodoEnvironment(),
+          updatedAt: new Date().toISOString(),
+          lastWebhookEvent: eventType,
+        };
+        if (metadata.lurk_trial === "true" || metadata.lurk_trial === true) {
+          patch.trialClaimedAt = new Date().toISOString();
+        }
+        if (data.next_billing_date) patch.nextBillingDate = String(data.next_billing_date);
+        if (data.cancel_at_next_billing_date !== undefined) {
+          patch.cancelAtNextBillingDate = Boolean(data.cancel_at_next_billing_date);
+        }
+        transaction.set(billingRef, patch, { merge: true });
+        transaction.create(eventRef, {
+          type: eventType,
+          receivedAt: new Date().toISOString(),
+        });
+      });
+      res.status(204).end();
+    } catch (error) {
+      console.warn("[Billing] Rejected Dodo webhook:", error instanceof Error ? error.message : "verification failed");
+      res.status(401).json({ error: "Invalid webhook signature or payload." });
+    }
+  });
+
   // 5. Body Size Limits (2MB default, 16MB for workspace file sync & export)
   const defaultJsonParser = express.json({ limit: "2mb" });
   const largeJsonParser = express.json({ limit: "16mb" });
@@ -4682,6 +4768,149 @@ async function startServer() {
   });
 
   app.use("/api/connectors", createGitHubConnectorRouter(process.env.CONNECTOR_FRONTEND_URL || "https://lurk-vibe.vercel.app"));
+
+  // Billing status is read from the server-owned Firestore record, never from browser storage.
+  app.get("/api/billing/config", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      configured: isBillingConfigured(),
+      trialConfigured: isTrialConfigured(),
+      environment: getDodoEnvironment(),
+      plans: {
+        free: { monthly: 0, yearly: 0 },
+        pro: { monthly: 799, yearly: 5999 },
+        premium: { monthly: 1499, yearly: 11999 },
+      },
+    });
+  });
+
+  app.get("/api/billing/status", async (req: Request, res: Response) => {
+    const user = getUser(req, res);
+    if (user.kind !== "user") {
+      res.status(401).json({ error: "Sign in to view billing details." });
+      return;
+    }
+    const db = getBillingDb();
+    if (!db) {
+      res.json({ plan: "free", status: "inactive", setupRequired: true });
+      return;
+    }
+    try {
+      const snap = await db.doc("users/" + user.id + "/private/billing").get();
+      const billing = snap.exists ? snap.data() || {} : {};
+      const active = billing.status === "active" || billing.status === "on_hold" || billing.status === "past_due";
+      res.json({
+        plan: active ? billing.plan || "free" : "free",
+        status: billing.status || "inactive",
+        nextBillingDate: billing.nextBillingDate || null,
+        cancelAtNextBillingDate: Boolean(billing.cancelAtNextBillingDate),
+        trialClaimed: Boolean(billing.trialClaimedAt),
+        setupRequired: false,
+      });
+    } catch {
+      res.status(503).json({ error: "Unable to read billing status right now." });
+    }
+  });
+
+  app.post("/api/billing/checkout", async (req: Request, res: Response) => {
+    const user = getUser(req, res);
+    if (user.kind !== "user" || !user.email) {
+      res.status(401).json({ error: "Sign in with an email account before starting a subscription." });
+      return;
+    }
+    const plan = String(req.body?.plan || "") as LurkPaidPlan;
+    const validPlans = new Set<LurkPaidPlan>(["pro-monthly", "pro-yearly", "premium-monthly", "premium-yearly"]);
+    if (!validPlans.has(plan)) {
+      res.status(400).json({ error: "Choose a valid Lurk subscription plan." });
+      return;
+    }
+    const client = getDodoClient();
+    const db = getBillingDb();
+    if (!client || !db || !process.env.DODO_PAYMENTS_WEBHOOK_KEY) {
+      res.status(503).json({ error: "Billing is not activated yet. Merchant verification and server configuration are still required." });
+      return;
+    }
+
+    const trialRequested = req.body?.startTrial === true;
+    const acceptRecurringTerms = req.body?.acceptRecurringTerms === true;
+    if (!acceptRecurringTerms) {
+      res.status(400).json({ error: "Confirm the recurring billing terms before continuing." });
+      return;
+    }
+    if (trialRequested && plan !== "pro-monthly") {
+      res.status(400).json({ error: "The introductory trial is available only with Pro monthly." });
+      return;
+    }
+
+    const billingRef = db.doc("users/" + user.id + "/private/billing");
+    let useTrial = false;
+    if (trialRequested) {
+      if (!isTrialConfigured()) {
+        res.status(503).json({ error: "The 30-day trial product has not been configured yet." });
+        return;
+      }
+      try {
+        useTrial = await db.runTransaction(async (transaction) => {
+          const snap = await transaction.get(billingRef);
+          const current = snap.exists ? snap.data() || {} : {};
+          const pendingUntil = Number(current.trialCheckoutPendingUntil || 0);
+          if (current.trialClaimedAt || pendingUntil > Date.now()) return false;
+          transaction.set(billingRef, {
+            trialCheckoutPendingUntil: Date.now() + 24 * 60 * 60 * 1000,
+            updatedAt: new Date().toISOString(),
+          }, { merge: true });
+          return true;
+        });
+      } catch {
+        res.status(503).json({ error: "Unable to validate trial eligibility." });
+        return;
+      }
+      if (!useTrial) {
+        res.status(409).json({ error: "The Pro trial has already been used or a trial checkout is pending." });
+        return;
+      }
+    }
+
+    const productId = useTrial
+      ? (process.env.DODO_PRO_TRIAL_PRODUCT_ID || "").trim()
+      : getProductId(plan);
+    if (!productId) {
+      res.status(503).json({ error: "This subscription product is not configured yet." });
+      return;
+    }
+
+    try {
+      const origin = (config.appUrl || "https://lurk-vibe.vercel.app").replace(/\/$/, "");
+      const session = await client.checkoutSessions.create({
+        product_cart: [{ product_id: productId, quantity: 1 }],
+        customer: {
+          email: user.email,
+          ...(user.displayName ? { name: user.displayName } : {}),
+        },
+        return_url: origin + "/?billing=return",
+        metadata: {
+          lurk_user_id: user.id,
+          lurk_plan: plan,
+          lurk_trial: useTrial ? "true" : "false",
+        },
+      });
+      if (!session.checkout_url) throw new Error("The checkout provider did not return a checkout URL.");
+      if (useTrial) {
+        await billingRef.set({
+          trialCheckoutSessionId: session.session_id,
+          trialCheckoutPendingUntil: Date.now() + 24 * 60 * 60 * 1000,
+        }, { merge: true });
+      }
+      res.json({ checkoutUrl: session.checkout_url });
+    } catch (error) {
+      if (useTrial) {
+        await billingRef.set({ trialCheckoutPendingUntil: 0 }, { merge: true }).catch(() => {});
+      }
+      console.warn("[Billing] Checkout session creation failed:", error instanceof Error ? error.message : "unknown error");
+      res.status(502).json({ error: "Unable to create a secure checkout session. Please try again later." });
+    }
+  });
+
 
   app.get("/api/me/credits", (req: Request, res: Response) => {
     const user = getUser(req, res);

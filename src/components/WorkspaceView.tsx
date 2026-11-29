@@ -1852,38 +1852,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             <button type="button" onClick={() => { setChatInput('Show me the available skills for this project.'); setIsPlusMenuOpen(false); chatInputRef.current?.focus(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
                               <Sparkles className="w-3.5 h-3.5 text-violet-400" /><span>Skills</span>
                             </button>
-                            <button type="button" onClick={() => { setIsPlusMenuOpen(false); onOpenConnectors?.(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
-                              <Globe className="w-3.5 h-3.5 text-zinc-400" /><span>Connect</span>
-                            </button>
                             <button type="button" onClick={() => { setActiveSubTab('integrations'); setActivePanel('preview'); setIsPlusMenuOpen(false); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
                               <Wrench className="w-3.5 h-3.5 text-zinc-400" /><span>Tools</span>
                             </button>
-                            <div className="my-1 border-t border-zinc-800" />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleReviewAndClean();
-                                setIsPlusMenuOpen(false);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer"
-                            >
-                              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-                              <span>Review & Clean up</span>
-                            </button>
-                            {hasCodeErrors && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleFixErrorsInCode();
-                                  setIsPlusMenuOpen(false);
-                                }}
-                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-red-300 hover:bg-red-950/60 cursor-pointer"
-                              >
-                                <Wrench className="w-3.5 h-3.5 text-red-400" />
-                                <span>Fix errors in code</span>
-                              </button>
-                            )}
-                            {project.suggestions.length > 0 && (
+                          </div>
+                        )}                            {project.suggestions.length > 0 && (
                               <>
                                 <div className="text-[10px] text-zinc-500 font-medium px-2.5 pt-1 uppercase tracking-wider">
                                   Quick Ideas

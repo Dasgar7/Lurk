@@ -44,7 +44,7 @@ jobs:
 
   ios:
     name: iOS unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,6 +61,10 @@ jobs:
       - name: Install CocoaPods dependencies
         working-directory: apps/ios
         run: npx pod-install
+      - name: Verify Xcode and Swift toolchain
+        run: |
+          xcodebuild -version
+          swift --version
       - name: Build unsigned iOS app
         working-directory: apps/ios
         run: |

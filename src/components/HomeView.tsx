@@ -170,7 +170,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className="shrink-0 overflow-visible text-zinc-200"
+            className="shrink-0 overflow-visible text-zinc-900 dark:text-zinc-200"
           >
             <rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" strokeWidth="1.5" />
             <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="currentColor" strokeWidth="1.5" />
@@ -186,7 +186,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             ) : (
               <path
                 d="M11.5 9 L14.5 12 L11.5 15"
-                stroke="#FFFFFF"
+                stroke="currentColor"
                 strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"

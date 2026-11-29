@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Check, Plus, Sparkles, X, FolderOpen, UserRound, Plug } from 'lucide-react';
+import { Check, Plus, Sparkles, X, FolderOpen, UserRound, Plug, FileUp, Wrench } from 'lucide-react';
 import { Project } from '../types/lurk';
 import { EffortControl, EffortStep } from './EffortControl';
 import { DEFAULT_MODEL_ID, findModel, getAllProviders } from '../data/modelCatalog';
@@ -42,6 +42,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const recognitionRef = useRef<any>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleHomeFileUpload = async (file?: File) => {
+    if (!file) return;
+    const isText = file.type.startsWith('text/') || /\\.(txt|md|json|js|jsx|ts|tsx|css|html|xml|yaml|yml|py|java|c|cpp|sh)$/i.test(file.name);
+    if (!isText) {
+      setPrompt((prev) => `${prev}${prev ? '\\n\\n' : ''}[Selected file: ${file.name}. Please ask me to inspect this file.]`);
+      setOpenPopover(null);
+      return;
+    }
+    try {
+      const contents = await file.text();
+      setPrompt((prev) => `${prev}${prev ? '\\n\\n' : ''}[File: ${file.name}]\\n${contents}`);
+      setOpenPopover(null);
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    } catch {
+      setPrompt((prev) => `${prev}${prev ? '\\n\\n' : ''}[Could not read file: ${file.name}]`);
+    }
+  };
 
   const [catalogVersion, setCatalogVersion] = useState(0);
   const availableModels = useMemo(
@@ -371,18 +390,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
 
                 {openPopover === 'add' && (
-                  <div className="absolute bottom-full left-0 mb-2 z-30 w-[min(260px,calc(100vw-2rem))] bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5">
-                    <div
-                      aria-disabled="true"
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg opacity-60 cursor-not-allowed flex items-center justify-between gap-2"
-                    >
-                      <span className="text-xs text-zinc-200 font-medium">
-                        Add files &amp; images
-                      </span>
-                      <span className="text-[11px] text-zinc-500 whitespace-nowrap">
-                        Coming soon
-                      </span>
-                    </div>
+                  <div className="absolute bottom-full left-0 mb-2 z-30 w-[min(240px,calc(100vw-2rem))] rounded-xl border border-white/10 bg-[#242424] shadow-2xl p-1.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="hidden"
+                      accept=".txt,.md,.json,.js,.jsx,.ts,.tsx,.css,.html,.xml,.yaml,.yml,.py,.java,.c,.cpp,.sh,image/*,application/pdf"
+                      onChange={(event) => {
+                        void handleHomeFileUpload(event.target.files?.[0]);
+                        event.currentTarget.value = '';
+                      }}
+                    />
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-zinc-200 hover:bg-white/[0.08] active:bg-white/[0.12]">
+                      <FileUp className="h-4 w-4 shrink-0 text-zinc-400" /> Upload file
+                    </button>
+                    <button type="button" onClick={() => { setOpenPopover(null); onChatMessage('Show me the available skills and help me choose one for this project.'); }} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-zinc-200 hover:bg-white/[0.08] active:bg-white/[0.12]">
+                      <Sparkles className="h-4 w-4 shrink-0 text-zinc-400" /> Skills
+                    </button>
+                    <button type="button" onClick={() => { setOpenPopover(null); onOpenConnectors(); }} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-zinc-200 hover:bg-white/[0.08] active:bg-white/[0.12]">
+                      <Wrench className="h-4 w-4 shrink-0 text-zinc-400" /> Tools
+                    </button>
                   </div>
                 )}
               </div>

@@ -58,6 +58,9 @@ jobs:
       - name: Generate iOS native project
         working-directory: apps/ios
         run: npx expo prebuild --platform ios --no-install
+      - name: Install CocoaPods dependencies
+        working-directory: apps/ios
+        run: npx pod-install
       - name: Build unsigned iOS app
         working-directory: apps/ios
         run: |

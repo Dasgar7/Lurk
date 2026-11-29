@@ -28,6 +28,7 @@ import {
 import { ProviderLogo } from './ModelLogos';
 import { useAuth } from '../contexts/AuthContext';
 import { GoogleLogo, GitHubLogo } from './AuthModal';
+import { BillingSection } from './BillingSection';
 
 interface SettingsViewProps {
   settings: WorkspaceSettings;
@@ -458,6 +459,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
         </section>
+
+        <BillingSection />
 
         {/* 1. AI PROVIDER CONFIGURATION (KIMI K3) */}
         <section className="bg-[#121216] border border-zinc-800/90 rounded-xl p-5 space-y-4">

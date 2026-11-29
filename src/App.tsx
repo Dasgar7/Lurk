@@ -2286,9 +2286,7 @@ export default function App() {
               instruction,
               projectName,
               modelId: selectedModelId,
-              files: baseFiles.map((f) =>
-                isBinaryAssetFile(f) ? { ...f, content: '' } : f
-              ),
+              files: baseFiles,
               resumeFrom: opts?.resumeFrom,
               plan: opts?.resumePlan,
               writtenFiles: opts?.writtenFiles?.map((f) =>
@@ -3814,24 +3812,32 @@ export default function App() {
                 ],
               }));
             }}
-            onAddFile={(path, content) => {
+            onAddFile={(path, content, mimeType) => {
               const ext = path.split('.').pop()?.toLowerCase();
-              const language: ProjectFile['language'] =
-                ext === 'css'
-                  ? 'css'
-                  : ext === 'html'
-                  ? 'html'
-                  : ext === 'json'
-                  ? 'json'
-                  : ext === 'md'
-                  ? 'markdown'
-                  : 'javascript';
+              const isMediaAsset = Boolean(mimeType?.startsWith('image/') || mimeType?.startsWith('video/'));
+              const language: ProjectFile['language'] = isMediaAsset
+                ? 'asset'
+                : ext === 'css'
+                ? 'css'
+                : ext === 'html'
+                ? 'html'
+                : ext === 'json'
+                ? 'json'
+                : ext === 'md'
+                ? 'markdown'
+                : 'javascript';
               mutateProject(currentProject.id, (p) => ({
                 ...p,
                 updatedAt: Date.now(),
                 files: [
-                  ...p.files,
-                  { path, language, content, updatedAt: Date.now() },
+                  ...p.files.filter((file) => file.path !== path),
+                  {
+                    path,
+                    language,
+                    content,
+                    ...(isMediaAsset ? { encoding: 'base64' as const, mimeType } : {}),
+                    updatedAt: Date.now(),
+                  },
                 ],
                 activities: [
                   ...p.activities,

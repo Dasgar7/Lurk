@@ -68,7 +68,7 @@ interface WorkspaceViewProps {
   project: Project;
   settings: WorkspaceSettings;
   onUpdateFile: (path: string, newContent: string) => void;
-  onAddFile: (path: string, content: string) => void;
+  onAddFile: (path: string, content: string, mimeType?: string) => void;
   onDeleteFile: (path: string) => void;
   onRenameFile: (oldPath: string, newPath: string) => void;
   onRenameProject: (newName: string) => void;

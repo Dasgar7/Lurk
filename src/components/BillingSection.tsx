@@ -21,8 +21,8 @@ type Plan = "pro-monthly" | "pro-yearly" | "premium-monthly" | "premium-yearly";
 
 const plans = [
   { id: "free", name: "Free", monthly: "$0", yearly: "$0", description: "For trying Lurk", features: ["Core Lurk workspace", "Daily free credits"] },
-  { id: "pro", name: "Pro", monthly: "$7.99", yearly: "$59.99", description: "For regular building", features: ["More room to build", "Pro account access"] },
-  { id: "premium", name: "Premium", monthly: "$14.99", yearly: "$119.99", description: "For intensive projects", features: ["Highest plan tier", "Premium account access"] },
+  { id: "pro", name: "Pro", monthly: "$7.99", yearly: "$59.99", description: "For regular building", features: ["1,500 daily credits", "Pro account access"] },
+  { id: "premium", name: "Premium", monthly: "$14.99", yearly: "$119.99", description: "For intensive projects", features: ["3,000 daily credits", "Premium account access"] },
 ];
 
 export const BillingSection: React.FC = () => {

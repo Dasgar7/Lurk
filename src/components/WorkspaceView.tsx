@@ -91,6 +91,7 @@ interface WorkspaceViewProps {
   selectedModelId?: string;
   onSelectModelId?: (modelId: string) => void;
   onUpdateSettings?: (settings: WorkspaceSettings) => void;
+  onOpenConnectors?: () => void;
 }
 
 const EFFORT_STEPS: Array<{ id: 'low' | 'medium' | 'high' | 'max'; label: string; desc: string }> = [
@@ -317,6 +318,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   selectedModelId,
   onSelectModelId,
   onUpdateSettings,
+  onOpenConnectors,
 }) => {
   const isDesktop = useIsDesktop();
   const isReact = project.kind === 'react';
@@ -446,6 +448,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const effortMenuRef = useRef<HTMLDivElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const prevProjectIdRef = useRef<string>(project.id);
 
@@ -1767,8 +1770,36 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           <Plus className="w-5 h-5" strokeWidth={2} />
                         </button>
 
+                        <input
+                          ref={uploadInputRef}
+                          type="file"
+                          className="hidden"
+                          accept=".txt,.md,.json,.html,.css,.js,.jsx,.ts,.tsx,.csv,.xml,.yaml,.yml,.svg"
+                          onChange={async (event) => {
+                            const file = event.target.files?.[0];
+                            if (!file) return;
+                            const content = await file.text();
+                            const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '-');
+                            onAddFile(safeName, content);
+                            setIsPlusMenuOpen(false);
+                            event.target.value = '';
+                          }}
+                        />
                         {isPlusMenuOpen && (
                           <div className="absolute bottom-full left-0 mb-2 z-50 w-64 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
+                            <button type="button" onClick={() => uploadInputRef.current?.click()} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
+                              <FolderTree className="w-3.5 h-3.5 text-zinc-400" /><span>Upload file</span>
+                            </button>
+                            <button type="button" onClick={() => { setChatInput('Show me the available skills for this project.'); setIsPlusMenuOpen(false); chatInputRef.current?.focus(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
+                              <Sparkles className="w-3.5 h-3.5 text-violet-400" /><span>Skills</span>
+                            </button>
+                            <button type="button" onClick={() => { setIsPlusMenuOpen(false); onOpenConnectors?.(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
+                              <Globe className="w-3.5 h-3.5 text-zinc-400" /><span>Connect</span>
+                            </button>
+                            <button type="button" onClick={() => { setActiveSubTab('integrations'); setActivePanel('preview'); setIsPlusMenuOpen(false); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
+                              <Wrench className="w-3.5 h-3.5 text-zinc-400" /><span>Tools</span>
+                            </button>
+                            <div className="my-1 border-t border-zinc-800" />
                             <button
                               type="button"
                               onClick={() => {

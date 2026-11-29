@@ -1856,27 +1856,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               <Wrench className="w-3.5 h-3.5 text-zinc-400" /><span>Tools</span>
                             </button>
                           </div>
-                        )}                            {project.suggestions.length > 0 && (
-                              <>
-                                <div className="text-[10px] text-zinc-500 font-medium px-2.5 pt-1 uppercase tracking-wider">
-                                  Quick Ideas
-                                </div>
-                                {project.suggestions.slice(0, 3).map((sug) => (
-                                  <button
-                                    key={sug}
-                                    type="button"
-                                    onClick={() => {
-                                      onIterateProject(sug);
-                                      setIsPlusMenuOpen(false);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 truncate cursor-pointer"
-                                  >
-                                    {sug}
-                                  </button>
-                                ))}
-                              </>
-                            )}
-                          </div>
                         )}
                       </div>
                     </div>

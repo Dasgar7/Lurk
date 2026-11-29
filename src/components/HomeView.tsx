@@ -170,18 +170,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className="shrink-0 overflow-visible text-zinc-900"
+            className="shrink-0 overflow-visible text-zinc-200"
           >
             <rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" strokeWidth="1.5" />
             <line x1="8.5" y1="2" x2="8.5" y2="22" stroke="currentColor" strokeWidth="1.5" />
             {sidebarOpen ? (
               <path
                 d="M14.5 9.5 L12 12 L14.5 14.5"
-                stroke="#FFFFFF"
+                stroke="currentColor"
                 strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="origin-center transition-transform duration-300 ease-out group-hover:-translate-x-1 group-hover:stroke-white"
+                className="origin-center transition-transform duration-300 ease-out group-hover:-translate-x-1"
               />
             ) : (
               <path
@@ -190,7 +190,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="origin-center transition-transform duration-300 ease-out group-hover:translate-x-1 group-hover:stroke-white"
+                className="origin-center transition-transform duration-300 ease-out group-hover:translate-x-1"
               />
             )}
           </svg>

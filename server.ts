@@ -8051,7 +8051,7 @@ complete repaired code
   // ============================================================================
   // 1. POST /api/agent/generate (Step-by-Step: PLAN -> WRITE -> CHECK -> DONE)
   // ============================================================================
-  app.post("/api/agent/generate", agentLimiter, (req: Request, res: Response) => {
+  app.post("/api/agent/generate", agentLimiter, async (req: Request, res: Response) => {
     const {
       prompt,
       modelId,

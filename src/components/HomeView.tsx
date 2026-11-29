@@ -245,7 +245,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <Plus className="w-4 h-4 shrink-0 text-zinc-500" /> New project
             </button>
             <button type="button" onClick={() => { setSidebarOpen(false); onOpenConnectors(); }} className="w-full min-h-10 rounded-lg px-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.07] hover:text-white flex items-center gap-2.5">
-              <Plug className="w-4 h-4 shrink-0 text-zinc-500" /> Connectors
+              <Plug className="w-4 h-4 shrink-0 text-zinc-500" /> Tools
             </button>
             <div className="mt-7 mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Recent projects</div>
             <div className="flex-1 min-h-0 overflow-y-auto space-y-1">

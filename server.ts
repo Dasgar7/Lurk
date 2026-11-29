@@ -46,7 +46,7 @@ import { searchWebWithDuckDuckGo } from "./server/webSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
 import { paymentManager } from "./server/paymentAdapter";
-import { getBillingDb, getDodoClient, getDodoEnvironment, getProductId, isBillingConfigured, isTrialConfigured, type LurkPaidPlan } from "./server/billing";
+import { getBillingDb, getDodoClient, getDodoEnvironment, getProductId, getDailyCreditLimit, isBillingConfigured, isTrialConfigured, type LurkPaidPlan } from "./server/billing";
 import { runAutonomousLoop } from "./server/autonomousAgent";
 import { answerWithGnxSmith, getGnxSmithSystemPrompt } from "./server/gnxSmith";
 import { createGitHubConnectorRouter } from "./server/githubConnector";
@@ -4912,11 +4912,11 @@ async function startServer() {
   });
 
 
-  app.get("/api/me/credits", (req: Request, res: Response) => {
+  app.get("/api/me/credits", async (req: Request, res: Response) => {
     const user = getUser(req, res);
     const day = getUtcDayKey();
-    const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
-    const limit = DAILY_CREDITS;
+    const limit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
+    const usage = usageStore.getCombinedUsage(user.id, user.ip, day, limit);
     const remaining = user.owner ? limit : usage.remaining;
     res.json({
       used: usage.effectiveUsage,
@@ -8096,8 +8096,9 @@ complete repaired code
     }
 
     const day = getUtcDayKey();
-    const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
-    const remaining = user.owner ? DAILY_CREDITS : usage.remaining;
+    const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
+    const usage = usageStore.getCombinedUsage(user.id, user.ip, day, dailyCreditLimit);
+    const remaining = user.owner ? dailyCreditLimit : usage.remaining;
     if (!user.owner && remaining < MIN_START_CREDITS) {
       res.status(429).json({
         error: "OUT_OF_CREDITS",
@@ -8817,8 +8818,8 @@ complete repaired code
         const day = getUtcDayKey();
         const usedTotal = usageStore.get(user.id, day);
         const creditsRemaining = user.owner
-          ? DAILY_CREDITS
-          : Math.max(0, DAILY_CREDITS - usedTotal);
+          ? dailyCreditLimit
+          : Math.max(0, dailyCreditLimit - usedTotal);
 
         const resultData = {
           projectName: planData.projectName,
@@ -8901,8 +8902,9 @@ complete repaired code
     }
 
     const day = getUtcDayKey();
-    const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
-    const remaining = user.owner ? DAILY_CREDITS : usage.remaining;
+    const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
+    const usage = usageStore.getCombinedUsage(user.id, user.ip, day, dailyCreditLimit);
+    const remaining = user.owner ? dailyCreditLimit : usage.remaining;
     if (!user.owner && remaining < MIN_START_CREDITS) {
       res.status(429).json({
         error: "OUT_OF_CREDITS",
@@ -9827,8 +9829,8 @@ Output ONLY a single block:
         const day = getUtcDayKey();
         const usedTotal = usageStore.get(user.id, day);
         const creditsRemaining = user.owner
-          ? DAILY_CREDITS
-          : Math.max(0, DAILY_CREDITS - usedTotal);
+          ? dailyCreditLimit
+          : Math.max(0, dailyCreditLimit - usedTotal);
 
         writeEvent({
           type: "result",
@@ -9907,8 +9909,9 @@ Output ONLY a single block:
     const routeId = resolved.routeId;
     const user = getUser(req);
     const day = getUtcDayKey();
-    const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
-    const remaining = user.owner ? DAILY_CREDITS : usage.remaining;
+    const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
+    const usage = usageStore.getCombinedUsage(user.id, user.ip, day, dailyCreditLimit);
+    const remaining = user.owner ? dailyCreditLimit : usage.remaining;
     if (!user.owner && remaining < MIN_START_CREDITS) {
       res.status(429).json({
         error: "OUT_OF_CREDITS",
@@ -10180,7 +10183,8 @@ Output ONLY a single block:
       const imageSize = quality === "ultra" ? "ultra" : quality === "standard" ? "standard" : "high";
       const creditCost = imageSize === "ultra" ? 250 : imageSize === "high" ? 150 : 80;
       const day = getUtcDayKey();
-      const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
+      const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
+      const usage = usageStore.getCombinedUsage(user.id, user.ip, day, dailyCreditLimit);
       if (!user.owner && usage.remaining < creditCost) {
         res.status(429).json({ error: "Not enough daily Lurk credits for this image quality. Try again after your daily reset." });
         return;
@@ -10346,8 +10350,9 @@ Output ONLY a single block:
       return;
     }
     const day = getUtcDayKey();
-    const usage = usageStore.getCombinedUsage(user.id, user.ip, day);
-    const remaining = user.owner ? DAILY_CREDITS : usage.remaining;
+    const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
+    const usage = usageStore.getCombinedUsage(user.id, user.ip, day, dailyCreditLimit);
+    const remaining = user.owner ? dailyCreditLimit : usage.remaining;
     if (!user.owner && remaining < MIN_START_CREDITS) {
       res.status(429).json({
         error: "OUT_OF_CREDITS",

@@ -157,7 +157,7 @@ export default function App() {
         <Pressable onPress={() => setMenuOpen(v => !v)} style={styles.headerGlassButton} accessibilityLabel="Open navigation menu"><Text style={styles.menuGlyph}>☰</Text></Pressable>
         <View style={styles.brand}><Image source={require("./assets/icon.png")} style={styles.brandLogo} resizeMode="contain" /><Text style={styles.brandName}>Lurk</Text></View>
         <View style={styles.headerActions}>
-          <Pressable onPress={newChat} style={styles.headerActionButton} accessibilityLabel="New chat"><Text style={styles.newChatGlyph}>↗</Text></Pressable>
+          <Pressable onPress={newChat} style={styles.headerActionButton} accessibilityLabel="New chat"><Text style={styles.newChatGlyph}>✎</Text></Pressable>
           <Pressable onPress={() => Alert.alert('Lurk', 'More options')} style={styles.headerActionButton} accessibilityLabel="More options"><Text style={styles.moreGlyph}>•••</Text></Pressable>
         </View>
       </View>

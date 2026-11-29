@@ -265,6 +265,42 @@ const LurkDocumentActivity: React.FC<{ mode: 'reading' | 'writing' }> = ({ mode 
   );
 };
 
+const LurkWebSearchActivity: React.FC = () => (
+  <span className="lurk-web-search-activity" role="img" aria-label="Searching the web">
+    <style>{`
+      .lurk-web-search-activity{position:relative;display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;flex:0 0 42px;color:currentColor}
+      .lurk-web-search-activity .halo{position:absolute;inset:3px;border-radius:50%;background:radial-gradient(circle,currentColor,transparent 68%);opacity:.08;animation:lurk-web-halo 3s ease-in-out infinite}
+      .lurk-web-search-activity svg{position:relative;width:42px;height:42px;overflow:visible;animation:lurk-web-float 3s ease-in-out infinite}
+      .lurk-web-search-activity .gl{fill:none;stroke:currentColor;stroke-width:2.2;opacity:.5}
+      .lurk-web-search-activity .gr{fill:none;stroke:currentColor;stroke-width:1.5;opacity:.18}
+      .lurk-web-search-activity .tr{fill:none;stroke:currentColor;stroke-width:2.2;stroke-dasharray:24 76;stroke-dashoffset:24;opacity:0;filter:drop-shadow(0 0 4px currentColor);animation:lurk-web-trace 3.3s cubic-bezier(.4,0,.3,1) infinite;animation-delay:calc(var(--n) * 1.1s)}
+      .lurk-web-search-activity .nd{fill:currentColor;opacity:0;animation:lurk-web-dot 3.3s ease-out infinite;animation-delay:calc(var(--n) * 1.1s)}
+      .lurk-web-search-activity .rg{fill:none;stroke:currentColor;opacity:0;animation:lurk-web-ring 3.3s ease-out infinite;animation-delay:calc(var(--n) * 1.1s)}
+      .lurk-web-search-activity .mag{animation:lurk-web-scan 3.3s cubic-bezier(.55,.05,.25,1) infinite}
+      .lurk-web-search-activity .lens{fill:#18181b;fill-opacity:.72;stroke:currentColor;stroke-width:2.4}
+      .lurk-web-search-activity .hdl{fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round}
+      .lurk-web-search-activity .glint{fill:none;stroke:currentColor;stroke-width:1.4;opacity:.45}
+      @keyframes lurk-web-scan{0%,16%,100%{transform:translate(45px,38px)}33.3%,49.3%{transform:translate(71px,49px)}66.6%,82.6%{transform:translate(51px,61px)}}
+      @keyframes lurk-web-trace{0%{stroke-dashoffset:24;opacity:0}6%{opacity:.95}24%{stroke-dashoffset:-76;opacity:.95}28%,100%{stroke-dashoffset:-76;opacity:0}}
+      @keyframes lurk-web-dot{0%,22%,100%{opacity:0;transform:scale(.6)}5%,15%{opacity:1;transform:scale(1)}}
+      @keyframes lurk-web-ring{0%{opacity:0;transform:scale(.7)}5%{opacity:.55}24%,100%{opacity:0;transform:scale(2.8)}}
+      @keyframes lurk-web-halo{50%{transform:scale(1.15);opacity:.14}}
+      @keyframes lurk-web-float{50%{transform:translateY(-2px)}}
+      @media(prefers-reduced-motion:reduce){.lurk-web-search-activity *{animation-duration:6.6s!important}}
+    `}</style>
+    <span className="halo" />
+    <svg viewBox="0 0 120 100" aria-hidden="true">
+      <circle className="gl" cx="58" cy="49" r="28"/>
+      <g><ellipse className="gr" cx="58" cy="49" rx="13" ry="28"/><path className="gr" d="M34 35Q58 40 82 35"/><path className="gr" d="M30 49H86"/><path className="gr" d="M34 63Q58 58 82 63"/></g>
+      <g><path className="tr" pathLength="100" style={{'--n':0} as React.CSSProperties} d="M34 35Q58 40 82 35"/><path className="tr" pathLength="100" style={{'--n':1} as React.CSSProperties} d="M30 49H86"/><path className="tr" pathLength="100" style={{'--n':2} as React.CSSProperties} d="M34 63Q58 58 82 63"/></g>
+      <g transform="translate(45 38)"><circle className="rg" r="3" style={{'--n':0} as React.CSSProperties}/><circle className="nd" r="2.2" style={{'--n':0} as React.CSSProperties}/></g>
+      <g transform="translate(71 49)"><circle className="rg" r="3" style={{'--n':1} as React.CSSProperties}/><circle className="nd" r="2.2" style={{'--n':1} as React.CSSProperties}/></g>
+      <g transform="translate(51 61)"><circle className="rg" r="3" style={{'--n':2} as React.CSSProperties}/><circle className="nd" r="2.2" style={{'--n':2} as React.CSSProperties}/></g>
+      <g className="mag"><circle className="lens" cx="0" cy="0" r="11.5"/><path className="glint" d="M-5.5 -4.2A7 7 0 0 1 1.2 -6.8"/><path className="hdl" d="M8.3 8.3L16.5 16.5"/></g>
+    </svg>
+  </span>
+);
+
 const LurkThinkingIndicator: React.FC = () => (
   <span className="lurk-thinking-indicator" role="img" aria-label="Thinking">
     <style>{`
@@ -1313,11 +1349,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
-                        {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' : step.status !== 'pending').map((step) => {
+                        {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' || step.toolType === 'web_search' || /\b(web search|searching (the )?web)\b/i.test(step.liveLabel || step.label) : step.status !== 'pending').map((step) => {
                           const activityLabel = step.liveLabel || step.label;
+                          const isWebSearch = step.toolType === 'web_search' || /\b(web search|searching (the )?web)\b/i.test(activityLabel);
                           const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing|updating|implementing|coding)\b/i.test(activityLabel);
-                          const isReading = step.status === 'running' && /\b(reading|searching|opening|inspecting|loading|analyzing|reviewing|fetching|browsing)\b/i.test(activityLabel);
-                          const isDocumentActivity = isWriting || isReading;
+                          const isReading = step.status === 'running' && !isWebSearch && /\b(reading|opening|inspecting|loading|analyzing|reviewing|fetching|browsing)\b/i.test(activityLabel);
+                          const isDocumentActivity = isWriting || isReading || isWebSearch;
                           const isThinking = step.toolType === 'thinking' || /thinking/i.test(activityLabel);
                           const isExpanded = expandedStepIds[step.id] ?? isThinking;
                           const displayLabel =
@@ -1349,7 +1386,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 className={project.summary === "Chat conversation" && !isThinking ? "flex items-start gap-2" : "flex items-start gap-2 cursor-pointer select-none"}
                               >
                                 {step.status === 'running' ? (
-                                  isThinking ? <LurkThinkingIndicator /> : isDocumentActivity ? <LurkDocumentActivity mode={isReading ? 'reading' : 'writing'} /> : <LurkTypingIndicator />
+                                  isWebSearch ? <LurkWebSearchActivity /> : isThinking ? <LurkThinkingIndicator /> : isDocumentActivity ? <LurkDocumentActivity mode={isReading ? 'reading' : 'writing'} /> : <LurkTypingIndicator />
                                 ) : step.status === 'done' ? (
                                   <span className="text-zinc-600 shrink-0 text-xs leading-none mt-0.5">✓</span>
                                 ) : step.status === 'error' ? (

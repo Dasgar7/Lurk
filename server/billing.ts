@@ -75,3 +75,23 @@ export function isTrialConfigured(): boolean {
     (process.env.DODO_PRO_TRIAL_PRODUCT_ID || "").trim()
   );
 }
+
+export async function getDailyCreditLimit(uid: string, fallback: number): Promise<number> {
+  const db = getBillingDb();
+  if (!db) return Math.max(1, Number(process.env.FREE_DAILY_CREDITS) || fallback);
+  try {
+    const snap = await db.doc("users/" + uid + "/private/billing").get();
+    const billing = snap.exists ? snap.data() || {} : {};
+    const active = billing.status === "active";
+    const plan = active ? String(billing.plan || "") : "";
+    if (plan.startsWith("premium-")) {
+      return Math.max(1, Number(process.env.PREMIUM_DAILY_CREDITS) || 3000);
+    }
+    if (plan.startsWith("pro-")) {
+      return Math.max(1, Number(process.env.PRO_DAILY_CREDITS) || 1500);
+    }
+  } catch (error) {
+    console.warn("[Billing] Could not read subscription entitlement; applying Free limits.");
+  }
+  return Math.max(1, Number(process.env.FREE_DAILY_CREDITS) || fallback);
+}

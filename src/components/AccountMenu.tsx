@@ -4,6 +4,7 @@ import {
   ShieldCheck, LogOut, Trash2, Check, ExternalLink, Link2, Loader2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { BillingSection } from './BillingSection';
 
 const SUPPORT_EMAIL = 'dasgari769@gmail.com';
 const CONTACTS = [
@@ -12,7 +13,7 @@ const CONTACTS = [
   { label: 'YouTube', href: 'https://www.youtube.com/@Dasgar_gaming7' },
 ];
 
-type Section = 'main' | 'profile' | 'appearance' | 'language' | 'notifications' | 'about' | 'support' | 'account' | 'delete';
+type Section = 'main' | 'profile' | 'appearance' | 'language' | 'notifications' | 'about' | 'support' | 'account' | 'delete' | 'billing';
 
 const Row = ({ icon: Icon, label, detail, onClick, danger = false }: any) => (
   <button type="button" onClick={onClick} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-white/[0.07] ${danger ? 'text-red-300' : 'text-zinc-100'}`}>
@@ -49,7 +50,7 @@ export const AccountMenu: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const title: Record<Section, string> = {
     main: 'Account', profile: 'Edit profile', appearance: 'Theme', language: 'Language',
     notifications: 'Notifications', about: 'About Lurk', support: 'Support',
-    account: 'Manage account', delete: 'Delete account'
+    account: 'Manage account', delete: 'Delete account', billing: 'Plan & billing'
   };
   const providerIds = user?.providerIds || [];
 
@@ -73,7 +74,7 @@ export const AccountMenu: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-zinc-800">{user?.photoURL ? <img src={user.photoURL} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-6 w-6 text-zinc-300" />}</div>
             <div className="min-w-0"><p className="truncate text-sm font-semibold">{user?.displayName || 'Lurk user'}</p><p className="truncate text-xs text-zinc-500">{user?.email || 'Signed in'}</p></div>
           </div>
-          <div className="px-4 pb-3"><button type="button" onClick={() => { setNotice(''); window.location.href = 'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent('Lurk subscription upgrade'); }} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-500"><Crown className="h-4 w-4" /> Upgrade subscription</button></div>
+          <div className="px-4 pb-3"><button type="button" onClick={() => { setNotice(''); setSection('billing'); }} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-500"><Crown className="h-4 w-4" /> Upgrade subscription</button></div>
           <div className="px-3 pb-3">
             <Row icon={UserRound} label="Edit profile" detail="Display name and avatar URL" onClick={() => setSection('profile')} />
             <Row icon={Palette} label="Theme" detail={theme === 'system' ? 'System default' : theme[0].toUpperCase()+theme.slice(1)} onClick={() => setSection('appearance')} />
@@ -87,6 +88,8 @@ export const AccountMenu: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             <Row icon={Trash2} label="Delete account" danger onClick={() => setSection('delete')} />
           </div>
         </>}
+
+        {section === 'billing' && <div className="p-4"><BillingSection /></div>}
 
         {section === 'profile' && <div className="space-y-4 p-5">
           <label className="block text-xs font-medium text-zinc-400">Display name<input value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={100} className="mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-white outline-none focus:border-violet-400" /></label>

@@ -12,9 +12,22 @@
     "test": "vitest run",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "cap:sync": "npm run build:client && cap sync",
+    "cap:open:android": "cap open android",
+    "cap:open:ios": "cap open ios",
+    "android:debug": "npm run build:client && (test -d android || cap add android) && cap sync android && cd android && ./gradlew assembleDebug",
+    "ios:sync": "npm run build:client && (test -d ios || cap add ios) && cap sync ios",
+    "native:init": "npm run build:client && cap add android && cap add ios && cap sync"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.10",
+    "@capacitor/cli": "^7.6.10",
+    "@capacitor/core": "^7.6.10",
+    "@capacitor/ios": "^7.6.10",
+    "@capacitor/keyboard": "^7.0.6",
+    "@capacitor/splash-screen": "^7.0.5",
+    "@capacitor/status-bar": "^7.0.6",
     "@codesandbox/sandpack-react": "^2.20.0",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^2.4.0",

@@ -12,9 +12,39 @@
     background-color: #202124 !important;
     height: 100%;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overflow-x: clip;
+  }
+
+  /* Keep the Lurk shell fixed to the viewport; only designated panes may scroll. */
+  .workspace-fixed-layout,
+  .workspace-fixed-layout * {
+    box-sizing: border-box;
+  }
+
+  .workspace-fixed-layout {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
+  .workspace-fixed-layout img,
+  .workspace-fixed-layout video,
+  .workspace-fixed-layout iframe,
+  .workspace-fixed-layout pre,
+  .workspace-fixed-layout table {
+    max-width: 100%;
+  }
+
+  .workspace-fixed-layout pre,
+  .workspace-fixed-layout code {
+    overflow-wrap: anywhere;
   }
 
   body {
@@ -88,46 +118,50 @@
   background: #3F3F46;
 }
 
-/* Sandpack Full-Height Preview & Container Fix */
-.sp-wrapper,
-[class*="sp-wrapper"],
-.sp-stack,
-[class*="sp-stack"],
-.sp-preview,
-[class*="sp-preview"],
-.sp-preview-container,
-[class*="sp-preview-container"],
-.sp-editor,
-[class*="sp-editor"] {
-  height: 100% !important;
-  min-height: 100% !important;
-  max-height: none !important;
+/* Sandpack sizing: constrain the host without rewriting its internal layout.
+   Broad [class*="sp-*"] flex/overflow rules break the iframe's own touch + scroll behavior. */
+.sp-wrapper {
   width: 100% !important;
   max-width: 100% !important;
-  flex: 1 1 0% !important;
-  display: flex !important;
-  flex-direction: column !important;
-  background-color: transparent !important;
+  height: 100% !important;
+  min-height: 0 !important;
   box-sizing: border-box !important;
-  overflow: hidden !important;
+  background: transparent !important;
+}
+
+.sp-stack {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.sp-preview,
+.sp-preview-container {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 iframe.sp-preview-iframe,
-iframe[class*="sp-preview-iframe"] {
-  height: 100% !important;
-  min-height: 100% !important;
-  max-height: none !important;
+.sp-preview iframe {
+  display: block !important;
   width: 100% !important;
   max-width: 100% !important;
-  flex: 1 1 0% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
   border: 0 !important;
-  display: block !important;
+  pointer-events: auto !important;
+  touch-action: auto !important;
 }
 
 .sp-code-editor,
 .cm-editor {
-  height: 100% !important;
-  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  max-width: 100% !important;
 }
 
 

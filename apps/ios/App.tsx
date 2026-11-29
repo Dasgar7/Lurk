@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
+  Linking,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,6 +20,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 
 type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt: number };
+type BuildPreview = { title?: string; description?: string; url?: string; screenshotUrl?: string };
 const API = 'https://lurk-backend-od55.onrender.com';
 const TOKEN_KEY = 'lurk.native.api-token.v1';
 const CHAT_KEY = 'lurk.native.chat.v1';
@@ -56,6 +59,7 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState('');
+  const [buildPreview, setBuildPreview] = useState<BuildPreview | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
 
   useEffect(() => {
@@ -84,6 +88,7 @@ export default function App() {
     setMessages([]);
     setDraft('');
     setStatus('');
+    setBuildPreview(null);
     setMenuOpen(false);
   }, []);
 
@@ -117,6 +122,15 @@ export default function App() {
           if (event.type === 'status' && typeof event.message === 'string') setStatus(event.message);
           if (event.type === 'progress') setStatus(event.phase === 'waiting' ? 'Thinking' : 'Working');
           if (event.type === 'result' && typeof event.data?.reply === 'string') answer = event.data.reply;
+          if (event.type === 'result' || event.type === 'artifact' || event.type === 'preview') {
+            const data = event.data || event;
+            const candidate = data.preview && typeof data.preview === 'object' ? data.preview : data;
+            const url = candidate.url || candidate.previewUrl || data.previewUrl;
+            const screenshotUrl = candidate.screenshotUrl || candidate.screenshot_url || candidate.thumbnailUrl || data.screenshotUrl;
+            if (typeof url === 'string' || typeof screenshotUrl === 'string') {
+              setBuildPreview({ title: candidate.title || candidate.name || data.projectName || 'Your project is ready', description: candidate.description || 'Open the live project preview.', url: typeof url === 'string' ? url : undefined, screenshotUrl: typeof screenshotUrl === 'string' ? screenshotUrl : undefined });
+            }
+          }
           if (event.type === 'error') throw new Error(event.message || 'Lurk could not complete that response.');
         }
         complete = Boolean(result.done);
@@ -163,6 +177,12 @@ export default function App() {
             </View>
           )} ListFooterComponent={busy ? <View style={styles.typing}><View style={styles.avatar}><Text style={styles.avatarText}>L</Text></View><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View> : undefined} />
         )}
+        {buildPreview && <View style={styles.previewCard}>
+          <View style={styles.previewTop}><View style={styles.previewStatus}><View style={styles.previewDot}/><Text style={styles.previewStatusText}>BUILD PREVIEW</Text></View><Text style={styles.previewTitle}>{buildPreview.title}</Text>
+          {buildPreview.description ? <Text style={styles.previewDescription}>{buildPreview.description}</Text> : null}</View>
+          {buildPreview.screenshotUrl ? <Image source={{ uri: buildPreview.screenshotUrl }} style={styles.previewImage} resizeMode="cover" /> : null}
+          {buildPreview.url ? <Pressable onPress={() => Linking.openURL(buildPreview.url!).catch(() => Alert.alert('Could not open preview', 'Please try again.'))} style={styles.previewButton}><Text style={styles.previewButtonText}>Open live preview  ↗</Text></Pressable> : null}
+        </View>}
         <View style={styles.composerWrap}>
           <View style={styles.composer}>
             <TextInput value={draft} onChangeText={setDraft} placeholder="Message Lurk…" placeholderTextColor="#71717A" multiline maxLength={12000} style={styles.input} editable={!busy} returnKeyType="default" accessibilityLabel="Message Lurk" />
@@ -179,12 +199,12 @@ const styles = StyleSheet.create({
   boot: { flex: 1, backgroundColor: '#09090B', alignItems: 'center', justifyContent: 'center', gap: 14 },
   bootText: { color: '#A1A1AA', fontSize: 14 },
   header: { height: 58, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#27272A' },
-  headerButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: '#18181B' },
+  headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: '#202024', borderWidth: 1, borderColor: '#34343A' },
   menuGlyph: { color: '#E4E4E7', fontSize: 19 }, plus: { color: '#E4E4E7', fontSize: 27, lineHeight: 30 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 }, brandMark: { width: 27, height: 27, borderRadius: 9, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' }, brandMarkText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' }, brandName: { color: '#FAFAFA', fontSize: 18, fontWeight: '700', letterSpacing: -0.4 }, nativeTag: { color: '#A78BFA', fontSize: 9, fontWeight: '800', letterSpacing: 1.1, marginLeft: 2 },
-  menu: { position: 'absolute', zIndex: 10, top: 64, left: 12, width: 260, backgroundColor: '#18181B', borderWidth: 1, borderColor: '#3F3F46', borderRadius: 18, padding: 12 }, menuItem: { padding: 13 }, menuItemText: { color: '#FAFAFA', fontSize: 15, fontWeight: '600' }, menuDivider: { height: 1, backgroundColor: '#3F3F46', marginVertical: 5 }, menuHint: { color: '#A1A1AA', fontSize: 12, lineHeight: 18, padding: 8 }, menuVersion: { color: '#71717A', fontSize: 11, padding: 8 },
+  menu: { position: 'absolute', zIndex: 10, top: 64, left: 12, width: 260, backgroundColor: '#202024', borderWidth: 1, borderColor: '#45454D', borderRadius: 22, padding: 12 }, menuItem: { padding: 13 }, menuItemText: { color: '#FAFAFA', fontSize: 15, fontWeight: '600' }, menuDivider: { height: 1, backgroundColor: '#3F3F46', marginVertical: 5 }, menuHint: { color: '#A1A1AA', fontSize: 12, lineHeight: 18, padding: 8 }, menuVersion: { color: '#71717A', fontSize: 11, padding: 8 },
   content: { flex: 1 }, welcome: { flex: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 28 }, heroMark: { width: 62, height: 62, borderRadius: 21, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginBottom: 25, shadowColor: '#8B5CF6', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 8 } }, heroMarkText: { color: '#FFFFFF', fontSize: 39, fontWeight: '800' }, title: { color: '#FAFAFA', fontSize: 29, fontWeight: '700', letterSpacing: -1, textAlign: 'center' }, subtitle: { color: '#A1A1AA', fontSize: 15, lineHeight: 23, textAlign: 'center', marginTop: 10, marginBottom: 30, paddingHorizontal: 8 },
   suggestions: { gap: 10 }, suggestion: { minHeight: 54, paddingHorizontal: 15, borderRadius: 15, borderWidth: 1, borderColor: '#27272A', backgroundColor: '#111113', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, suggestionText: { color: '#D4D4D8', fontSize: 13, flex: 1 }, suggestionArrow: { color: '#A78BFA', fontSize: 18, marginLeft: 10 },
   messageList: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18, gap: 20 }, messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 }, userRow: { justifyContent: 'flex-end' }, assistantRow: { justifyContent: 'flex-start' }, avatar: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center', marginTop: 2 }, avatarText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' }, bubble: { maxWidth: '86%', paddingHorizontal: 15, paddingVertical: 12, borderRadius: 18 }, userBubble: { backgroundColor: '#29252F', borderBottomRightRadius: 6 }, assistantBubble: { backgroundColor: '#151518', borderBottomLeftRadius: 6 }, messageText: { color: '#F4F4F5', fontSize: 15, lineHeight: 23 }, typing: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 2, paddingTop: 12 }, typingText: { color: '#A1A1AA', fontSize: 13 },
-  composerWrap: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 8 : 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#27272A' }, composer: { backgroundColor: '#18181B', borderWidth: 1, borderColor: '#3F3F46', borderRadius: 22, paddingHorizontal: 15, paddingTop: 13, paddingBottom: 10 }, input: { color: '#FAFAFA', fontSize: 16, lineHeight: 23, minHeight: 34, maxHeight: 140, padding: 0, textAlignVertical: 'top' }, composerFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }, composerHint: { color: '#71717A', fontSize: 10, flex: 1 }, sendButton: { width: 36, height: 36, borderRadius: 13, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' }, sendDisabled: { backgroundColor: '#3F3F46' }, sendGlyph: { color: '#FFFFFF', fontSize: 23, fontWeight: '700', lineHeight: 27 },
+  composerWrap: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 8 : 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#303036' }, composer: { backgroundColor: '#1C1C21', borderWidth: 1, borderColor: '#414149', borderRadius: 27, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 11 }, input: { color: '#FAFAFA', fontSize: 16, lineHeight: 23, minHeight: 34, maxHeight: 140, padding: 0, textAlignVertical: 'top' }, composerFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }, composerHint: { color: '#71717A', fontSize: 10, flex: 1 }, sendButton: { width: 36, height: 36, borderRadius: 13, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' }, sendDisabled: { backgroundColor: '#3F3F46' }, sendGlyph: { color: '#FFFFFF', fontSize: 23, fontWeight: '700', lineHeight: 27 },
 });

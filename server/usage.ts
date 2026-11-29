@@ -9,10 +9,11 @@ export interface UsageStore {
   getCombinedUsage(
     uid: string,
     ip: string,
-    day: string
+    day: string,
+    limit?: number
   ): { uidUsage: number; ipUsage: number; effectiveUsage: number; remaining: number };
   recordUsage(user: LurkUser, day: string, amount: number): Promise<number>;
-  hasAvailableCredits(user: LurkUser, day: string, required?: number): boolean;
+  hasAvailableCredits(user: LurkUser, day: string, required?: number, limit?: number): boolean;
   flush(): Promise<void>;
 }
 
@@ -91,12 +92,13 @@ export class ConcurrentJsonUsageStore implements UsageStore {
   public getCombinedUsage(
     uid: string,
     ip: string,
-    day: string
+    day: string,
+    limit = config.dailyCredits
   ): { uidUsage: number; ipUsage: number; effectiveUsage: number; remaining: number } {
     const uidUsage = this.get(`uid:${uid}`, day);
     const ipUsage = this.get(`ip:${ip}`, day);
     const effectiveUsage = Math.max(uidUsage, ipUsage);
-    const remaining = Math.max(0, config.dailyCredits - effectiveUsage);
+    const remaining = Math.max(0, limit - effectiveUsage);
     return { uidUsage, ipUsage, effectiveUsage, remaining };
   }
 
@@ -127,10 +129,10 @@ export class ConcurrentJsonUsageStore implements UsageStore {
     return nextUid;
   }
 
-  public hasAvailableCredits(user: LurkUser, day: string, required = config.minStartCredits): boolean {
+  public hasAvailableCredits(user: LurkUser, day: string, required = config.minStartCredits, limit = config.dailyCredits): boolean {
     if (user.owner) return true;
-    const { effectiveUsage } = this.getCombinedUsage(user.id, user.ip, day);
-    return config.dailyCredits - effectiveUsage >= required;
+    const { effectiveUsage } = this.getCombinedUsage(user.id, user.ip, day, limit);
+    return limit - effectiveUsage >= required;
   }
 
   private scheduleSave(): void {

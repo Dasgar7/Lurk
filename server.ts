@@ -8859,7 +8859,7 @@ complete repaired code
   // ============================================================================
   // 2. POST /api/agent/iterate (Step-by-Step: PLAN -> WRITE -> CHECK -> DONE)
   // ============================================================================
-  app.post("/api/agent/iterate", agentLimiter, (req: Request, res: Response) => {
+  app.post("/api/agent/iterate", agentLimiter, async (req: Request, res: Response) => {
     const {
       instruction,
       modelId,

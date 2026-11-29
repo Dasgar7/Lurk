@@ -1811,21 +1811,43 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           ref={uploadInputRef}
                           type="file"
                           className="hidden"
-                          accept=".txt,.md,.json,.html,.css,.js,.jsx,.ts,.tsx,.csv,.xml,.yaml,.yml,.svg"
+                          accept="image/*,video/*,.txt,.md,.json,.html,.css,.js,.jsx,.ts,.tsx,.csv,.xml,.yaml,.yml,.svg"
                           onChange={async (event) => {
                             const file = event.target.files?.[0];
                             if (!file) return;
-                            const content = await file.text();
                             const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '-');
-                            onAddFile(safeName, content);
-                            setIsPlusMenuOpen(false);
-                            event.target.value = '';
+                            const isMedia = file.type.startsWith('image/') || file.type.startsWith('video/');
+                            if (isMedia) {
+                              if (file.size > 8 * 1024 * 1024) {
+                                window.alert('Please choose an image or video smaller than 8 MB.');
+                                event.target.value = '';
+                                return;
+                              }
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                                const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+                                if (base64) onAddFile(`assets/${safeName}`, base64, file.type);
+                                setIsPlusMenuOpen(false);
+                                event.target.value = '';
+                              };
+                              reader.onerror = () => {
+                                window.alert('Could not read that media file. Please try again.');
+                                event.target.value = '';
+                              };
+                              reader.readAsDataURL(file);
+                            } else {
+                              const content = await file.text();
+                              onAddFile(safeName, content);
+                              setIsPlusMenuOpen(false);
+                              event.target.value = '';
+                            }
                           }}
                         />
                         {isPlusMenuOpen && (
-                          <div className="absolute bottom-full left-0 mb-2 z-50 w-64 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
+                          <div className="absolute bottom-full left-0 mb-2 z-30 w-64 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
                             <button type="button" onClick={() => uploadInputRef.current?.click()} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
-                              <FolderTree className="w-3.5 h-3.5 text-zinc-400" /><span>Upload file</span>
+                              <FolderTree className="w-3.5 h-3.5 text-zinc-400" /><span>Upload images &amp; videos</span>
                             </button>
                             <button type="button" onClick={() => { setChatInput('Show me the available skills for this project.'); setIsPlusMenuOpen(false); chatInputRef.current?.focus(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
                               <Sparkles className="w-3.5 h-3.5 text-violet-400" /><span>Skills</span>

@@ -1845,15 +1845,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           }}
                         />
                         {isPlusMenuOpen && (
-                          <div className="absolute bottom-full left-0 mb-2 z-30 w-64 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
-                            <button type="button" onClick={() => uploadInputRef.current?.click()} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
-                              <FolderTree className="w-3.5 h-3.5 text-zinc-400" /><span>Upload images &amp; videos</span>
+                          <div className="absolute bottom-full left-0 mb-2 z-30 w-64 bg-[#2F2F2F] border border-[#484848] rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
+                            <button type="button" onClick={() => uploadInputRef.current?.click()} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[#F0F0F0] hover:text-white hover:bg-[#454545] cursor-pointer transition-colors">
+                              <FolderTree className="w-3.5 h-3.5 text-[#C4C4C4]" /><span>Upload images &amp; videos</span>
                             </button>
-                            <button type="button" onClick={() => { setChatInput('Show me the available skills for this project.'); setIsPlusMenuOpen(false); chatInputRef.current?.focus(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
-                              <Sparkles className="w-3.5 h-3.5 text-violet-400" /><span>Skills</span>
+                            <button type="button" onClick={() => { setChatInput('Show me the available skills for this project.'); setIsPlusMenuOpen(false); chatInputRef.current?.focus(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[#F0F0F0] hover:text-white hover:bg-[#454545] cursor-pointer transition-colors">
+                              <Sparkles className="w-3.5 h-3.5 text-[#C4C4C4]" /><span>Skills</span>
                             </button>
-                            <button type="button" onClick={() => { setActiveSubTab('integrations'); setActivePanel('preview'); setIsPlusMenuOpen(false); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
-                              <Wrench className="w-3.5 h-3.5 text-zinc-400" /><span>Tools</span>
+                            <button type="button" onClick={() => { setActiveSubTab('integrations'); setActivePanel('preview'); setIsPlusMenuOpen(false); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[#F0F0F0] hover:text-white hover:bg-[#454545] cursor-pointer transition-colors">
+                              <Wrench className="w-3.5 h-3.5 text-[#C4C4C4]" /><span>Tools</span>
                             </button>
                           </div>
                         )}

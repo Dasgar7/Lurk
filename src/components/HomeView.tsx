@@ -395,7 +395,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ref={fileInputRef}
                       type="file"
                       className="hidden"
-                      accept=".txt,.md,.json,.js,.jsx,.ts,.tsx,.css,.html,.xml,.yaml,.yml,.py,.java,.c,.cpp,.sh,image/*,application/pdf"
+                      accept=".txt,.md,.json,.js,.jsx,.ts,.tsx,.css,.html,.xml,.yaml,.yml,.py,.java,.c,.cpp,.sh"
                       onChange={(event) => {
                         void handleHomeFileUpload(event.target.files?.[0]);
                         event.currentTarget.value = '';

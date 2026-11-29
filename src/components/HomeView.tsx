@@ -46,7 +46,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleHomeFileUpload = async (file?: File) => {
     if (!file) return;
-    const isText = file.type.startsWith('text/') || /\\.(txt|md|json|js|jsx|ts|tsx|css|html|xml|yaml|yml|py|java|c|cpp|sh)$/i.test(file.name);
+    const isText = file.type.startsWith('text/') || /\.(txt|md|json|js|jsx|ts|tsx|css|html|xml|yaml|yml|py|java|c|cpp|sh)$/i.test(file.name);
     if (!isText) {
       setPrompt((prev) => `${prev}${prev ? '\\n\\n' : ''}[Selected file: ${file.name}. Please ask me to inspect this file.]`);
       setOpenPopover(null);
@@ -390,7 +390,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
 
                 {openPopover === 'add' && (
-                  <div className="absolute bottom-full left-0 mb-2 z-30 w-[min(240px,calc(100vw-2rem))] rounded-xl border border-white/10 bg-[#242424] shadow-2xl p-1.5">
+                  <div className="absolute bottom-full left-0 mb-2 z-30 w-64 bg-[#181822] border border-zinc-800 rounded-xl shadow-xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -401,14 +401,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         event.currentTarget.value = '';
                       }}
                     />
-                    <button type="button" onClick={() => fileInputRef.current?.click()} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-zinc-200 hover:bg-white/[0.08] active:bg-white/[0.12]">
-                      <FileUp className="h-4 w-4 shrink-0 text-zinc-400" /> Upload file
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/80 cursor-pointer">
+                      <FileUp className="w-3.5 h-3.5 text-zinc-400" /> Upload file
                     </button>
                     <button type="button" onClick={() => { setOpenPopover(null); onChatMessage('Show me the available skills and help me choose one for this project.'); }} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-zinc-200 hover:bg-white/[0.08] active:bg-white/[0.12]">
-                      <Sparkles className="h-4 w-4 shrink-0 text-zinc-400" /> Skills
+                      <Sparkles className="w-3.5 h-3.5 text-violet-400" /> Skills
                     </button>
                     <button type="button" onClick={() => { setOpenPopover(null); onOpenConnectors(); }} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-zinc-200 hover:bg-white/[0.08] active:bg-white/[0.12]">
-                      <Wrench className="h-4 w-4 shrink-0 text-zinc-400" /> Tools
+                      <Wrench className="w-3.5 h-3.5 text-zinc-400" /> Tools
                     </button>
                   </div>
                 )}

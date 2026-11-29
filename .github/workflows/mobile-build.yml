@@ -1,0 +1,77 @@
+name: Lurk Mobile Builds
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "apps/ios/**"
+      - ".github/workflows/mobile-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ios/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install mobile dependencies
+        working-directory: apps/ios
+        run: npm ci
+      - name: Generate Android native project
+        working-directory: apps/ios
+        run: npx expo prebuild --platform android --no-install
+      - name: Build installable debug APK
+        working-directory: apps/ios/android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lurk-Android-APK
+          path: apps/ios/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ios/package-lock.json
+      - name: Install mobile dependencies
+        working-directory: apps/ios
+        run: npm ci
+      - name: Generate iOS native project
+        working-directory: apps/ios
+        run: npx expo prebuild --platform ios --no-install
+      - name: Build unsigned iOS app
+        working-directory: apps/ios
+        run: |
+          xcodebuild -workspace ios/Lurk.xcworkspace -scheme Lurk -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA for external signing
+        working-directory: apps/ios
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/Lurk.app ipa/Payload/Lurk.app
+          cd ipa
+          zip -r ../Lurk-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lurk-iOS-Unsigned-IPA
+          path: apps/ios/Lurk-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

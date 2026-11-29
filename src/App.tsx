@@ -3790,6 +3790,7 @@ export default function App() {
             selectedModelId={selectedModelId}
             onSelectModelId={handleSelectModelId}
             onUpdateSettings={setSettings}
+            onOpenConnectors={() => setActiveTab('connectors')}
             isAgentBusy={isAgentBusy}
             onUpdateFile={(path, newContent) => {
               mutateProject(currentProject.id, (p) => ({

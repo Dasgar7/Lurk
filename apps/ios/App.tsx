@@ -232,6 +232,16 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  previewCard: { marginHorizontal: 16, marginBottom: 10, borderRadius: 22, backgroundColor: '#18181B', borderWidth: 1, borderColor: '#2E2E33', overflow: 'hidden' },
+  previewTop: { padding: 14, gap: 6 },
+  previewStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  previewDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#A78BFA' },
+  previewStatusText: { color: '#A78BFA', fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
+  previewTitle: { color: '#FAFAFA', fontSize: 16, fontWeight: '600' },
+  previewDescription: { color: '#A1A1AA', fontSize: 13, lineHeight: 18 },
+  previewImage: { width: '100%', aspectRatio: 16 / 10, backgroundColor: '#0F0F12' },
+  previewButton: { margin: 12, height: 44, borderRadius: 22, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' },
+  previewButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
   safe: { flex: 1, backgroundColor: '#09090B' },
   boot: { flex: 1, backgroundColor: '#09090B', alignItems: 'center', justifyContent: 'center', gap: 14 },
   bootText: { color: '#A1A1AA', fontSize: 14 },

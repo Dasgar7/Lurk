@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   SafeAreaView,
   StatusBar,
   StyleSheet,
@@ -18,6 +19,7 @@ import {
   Alert,
 } from 'react-native';
 import { GlassIconButton, GlassMenu, GlassSurface, GlassTextButton, ModeMenu, type ChatMode } from './NativeControls';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
@@ -55,6 +57,11 @@ async function api<T>(path: string, token: string, init: RequestInit = {}): Prom
 }
 
 export default function App() {
+  return <SafeAreaProvider><LurkApp /></SafeAreaProvider>;
+}
+
+function LurkApp() {
+  const insets = useSafeAreaInsets();
   const [token, setToken] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [mode, setMode] = useState<ChatMode>('thinking');
@@ -171,24 +178,25 @@ export default function App() {
       <View style={styles.header}>
         <GlassIconButton systemImage="line.3.horizontal" label="Open navigation menu" onPress={() => setMenuOpen(v => !v)} fallback={{ style: styles.headerGlassButton, glyph: '☰', glyphStyle: styles.menuGlyph }} />
         <View style={styles.brand}><Image source={require("./assets/icon.png")} style={styles.brandLogo} resizeMode="contain" /><Text style={styles.brandName}>Lurk</Text></View>
-        <View style={styles.headerActions}>
+        <View style={Platform.OS === 'ios' ? styles.headerActionsIOS : styles.headerActions}>
           <GlassIconButton systemImage="square.and.pencil" label="New chat" onPress={newChat} fallback={{ style: styles.headerActionButton, glyph: '✎', glyphStyle: styles.newChatGlyph }} />
           <GlassMenu items={[{ label: 'New chat', systemImage: 'square.and.pencil', onPress: newChat }, { label: 'About Lurk', systemImage: 'info.circle', onPress: () => Alert.alert('Lurk', 'Lurk iOS · Preview') }]} fallback={{ style: styles.headerActionButton, glyph: '•••', glyphStyle: styles.moreGlyph, onPress: () => Alert.alert('Lurk', 'More options') }} />
         </View>
       </View>
+      {menuOpen && <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)} accessibilityLabel="Close menu" />}
       {menuOpen && <View style={styles.menu}><Pressable style={styles.menuItem} onPress={newChat}><Text style={styles.menuItemText}>＋   New chat</Text></Pressable><View style={styles.menuDivider}/><Text style={styles.menuHint}>Your conversations are saved on this device.</Text><Text style={styles.menuVersion}>Lurk iOS · Preview</Text></View>}
-      <KeyboardAvoidingView style={styles.content} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={8}>
+      <KeyboardAvoidingView style={styles.content} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
         {messages.length === 0 ? (
-          <View style={styles.welcome}>
+          <ScrollView style={styles.content} contentContainerStyle={styles.welcome} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}>
             <Image source={require("./assets/icon.png")} style={styles.heroLogo} resizeMode="contain" />
             <Text style={styles.title}>What can I help you build?</Text>
             <Text style={styles.subtitle}>Ask Lurk anything, or describe the app or game you want to create.</Text>
             <View style={styles.suggestions}>
               {['Build a beautiful 3D exploration game', 'Design a polished mobile app', 'Help me debug my code'].map((item) => <Pressable key={item} style={styles.suggestion} onPress={() => setDraft(item)}><Text style={styles.suggestionText}>{item}</Text><Text style={styles.suggestionArrow}>↗</Text></Pressable>)}
             </View>
-          </View>
+          </ScrollView>
         ) : (
-          <FlatList ref={listRef} data={messages} keyExtractor={item => item.id} contentContainerStyle={styles.messageList} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })} renderItem={({ item }) => (
+          <FlatList ref={listRef} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" data={messages} keyExtractor={item => item.id} contentContainerStyle={styles.messageList} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })} renderItem={({ item }) => (
             <View style={[styles.messageRow, item.role === 'user' ? styles.userRow : styles.assistantRow]}>
               {item.role === 'assistant' && <Image source={require("./assets/icon.png")} style={styles.avatarLogo} resizeMode="cover" />}
               <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}><Text style={styles.messageText}>{item.content}</Text></View>
@@ -234,6 +242,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  headerActionsIOS: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  menuBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9 },
   composerGlass: { backgroundColor: 'transparent', borderColor: 'rgba(255,255,255,0.14)', shadowOpacity: 0 },
   modeWrap: { marginLeft: 10, justifyContent: 'center' },
   previewButtonWrap: { margin: 12, alignItems: 'center' },
@@ -258,8 +268,8 @@ const styles = StyleSheet.create({
   newChatGlyph: { color: '#F4F4F5', fontSize: 27, fontWeight: '500' },
   moreGlyph: { color: '#F4F4F5', fontSize: 19, letterSpacing: 2, fontWeight: '800' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 }, brandLogo: { width: 29, height: 29, borderRadius: 9 }, brandName: { color: '#FAFAFA', fontSize: 19, fontWeight: '700', letterSpacing: -0.4 },
-  menu: { position: 'absolute', zIndex: 10, top: 64, left: 12, width: 260, backgroundColor: '#202024', borderWidth: 1, borderColor: '#45454D', borderRadius: 22, padding: 12 }, menuItem: { padding: 13 }, menuItemText: { color: '#FAFAFA', fontSize: 15, fontWeight: '600' }, menuDivider: { height: 1, backgroundColor: '#3F3F46', marginVertical: 5 }, menuHint: { color: '#A1A1AA', fontSize: 12, lineHeight: 18, padding: 8 }, menuVersion: { color: '#71717A', fontSize: 11, padding: 8 },
-  content: { flex: 1 }, welcome: { flex: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 28 }, heroLogo: { width: 76, height: 76, borderRadius: 23, alignSelf: 'center', marginBottom: 25, shadowColor: '#8B5CF6', shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: { width: 0, height: 7 } }, title: { color: '#FAFAFA', fontSize: 29, fontWeight: '700', letterSpacing: -1, textAlign: 'center' }, subtitle: { color: '#A1A1AA', fontSize: 15, lineHeight: 23, textAlign: 'center', marginTop: 10, marginBottom: 30, paddingHorizontal: 8 },
+  menu: { position: 'absolute', zIndex: 10, top: 76, left: 12, width: 260, backgroundColor: '#202024', borderWidth: 1, borderColor: '#45454D', borderRadius: 22, padding: 12 }, menuItem: { padding: 13 }, menuItemText: { color: '#FAFAFA', fontSize: 15, fontWeight: '600' }, menuDivider: { height: 1, backgroundColor: '#3F3F46', marginVertical: 5 }, menuHint: { color: '#A1A1AA', fontSize: 12, lineHeight: 18, padding: 8 }, menuVersion: { color: '#71717A', fontSize: 11, padding: 8 },
+  content: { flex: 1 }, welcome: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 28 }, heroLogo: { width: 76, height: 76, borderRadius: 23, alignSelf: 'center', marginBottom: 25, shadowColor: '#8B5CF6', shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: { width: 0, height: 7 } }, title: { color: '#FAFAFA', fontSize: 29, fontWeight: '700', letterSpacing: -1, textAlign: 'center' }, subtitle: { color: '#A1A1AA', fontSize: 15, lineHeight: 23, textAlign: 'center', marginTop: 10, marginBottom: 30, paddingHorizontal: 8 },
   suggestions: { gap: 10 }, suggestion: { minHeight: 56, paddingHorizontal: 16, borderRadius: 18, borderWidth: 1, borderColor: '#383842', backgroundColor: '#1B1B22', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3 }, suggestionText: { color: '#D4D4D8', fontSize: 13, flex: 1 }, suggestionArrow: { color: '#A78BFA', fontSize: 18, marginLeft: 10 },
   messageList: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18, gap: 20 }, messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 }, userRow: { justifyContent: 'flex-end' }, assistantRow: { justifyContent: 'flex-start' }, avatar: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center', marginTop: 2 }, avatarLogo: { width: 28, height: 28, borderRadius: 10, marginTop: 2 }, bubble: { maxWidth: '86%', paddingHorizontal: 15, paddingVertical: 12, borderRadius: 18 }, userBubble: { backgroundColor: '#29252F', borderBottomRightRadius: 6 }, assistantBubble: { backgroundColor: '#151518', borderBottomLeftRadius: 6 }, messageText: { color: '#F4F4F5', fontSize: 15, lineHeight: 23 }, typing: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 2, paddingTop: 12 }, typingText: { color: '#A1A1AA', fontSize: 13 },
   composerWrap: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 12 : 16, backgroundColor: 'transparent' },

@@ -2,7 +2,8 @@ import React from 'react';
 import { Platform, Pressable, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Host, Button, Menu } from '@expo/ui/swift-ui';
 import { buttonStyle, controlSize, labelStyle, tint, disabled as disabledMod } from '@expo/ui/swift-ui/modifiers';
-import { isLiquidGlassAvailable } from 'expo-glass-effect';
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
 const isIOS = Platform.OS === 'ios';
@@ -59,6 +60,35 @@ export function GlassMenu({ items, fallback }: {
       <Menu label="More options" systemImage="ellipsis" modifiers={[buttonStyle(glass ? 'glass' : 'bordered'), labelStyle('iconOnly'), controlSize('large'), tint('#FFFFFF')]}>
         {items.map(item => (
           <Button key={item.label} label={item.label} systemImage={item.systemImage as any} role={item.destructive ? 'destructive' : 'default'} onPress={() => { tap(); item.onPress(); }} />
+        ))}
+      </Menu>
+    </Host>
+  );
+}
+
+/** Message bar surface: real Liquid Glass on iOS 26+, existing soft style elsewhere. */
+export function GlassSurface({ style, glassStyle, children }: { style: StyleProp<ViewStyle>; glassStyle?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  if (glass) return <GlassView glassEffectStyle="regular" colorScheme="dark" isInteractive style={[style, glassStyle]}>{children}</GlassView>;
+  return <View style={style}>{children}</View>;
+}
+
+export type ChatMode = 'thinking' | 'fast';
+const MODE_LABEL: Record<ChatMode, string> = { thinking: 'Thinking', fast: 'Fast' };
+const MODE_ICON: Record<ChatMode, string> = { thinking: 'brain', fast: 'bolt' };
+
+/** Native mode picker pill (Thinking / Fast) in the message bar. */
+export function ModeMenu({ mode, onChange, busyLabel, fallback }: {
+  mode: ChatMode; onChange: (m: ChatMode) => void; busyLabel?: string; fallback: { style?: StyleProp<ViewStyle>; textStyle?: StyleProp<TextStyle> };
+}) {
+  const label = busyLabel || MODE_LABEL[mode];
+  if (!isIOS) {
+    return <Pressable onPress={() => onChange(mode === 'thinking' ? 'fast' : 'thinking')} style={fallback.style} accessibilityLabel="Change mode"><Text style={fallback.textStyle}>{label}</Text></Pressable>;
+  }
+  return (
+    <Host matchContents colorScheme="dark">
+      <Menu label={label} systemImage={MODE_ICON[mode]} modifiers={[buttonStyle(glass ? 'glass' : 'bordered'), controlSize('regular'), tint('#FFFFFF')]}>
+        {(['thinking', 'fast'] as ChatMode[]).map(m => (
+          <Button key={m} label={MODE_LABEL[m] + (m === mode ? '  ✓' : '')} systemImage={MODE_ICON[m] as any} onPress={() => { tap(); onChange(m); }} />
         ))}
       </Menu>
     </Host>

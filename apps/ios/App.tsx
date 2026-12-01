@@ -17,7 +17,7 @@ import {
   View,
   Alert,
 } from 'react-native';
-import { GlassIconButton, GlassMenu, GlassTextButton } from './NativeControls';
+import { GlassIconButton, GlassMenu, GlassSurface, GlassTextButton, ModeMenu, type ChatMode } from './NativeControls';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
@@ -57,6 +57,7 @@ async function api<T>(path: string, token: string, init: RequestInit = {}): Prom
 export default function App() {
   const [token, setToken] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
+  const [mode, setMode] = useState<ChatMode>('thinking');
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -118,7 +119,7 @@ export default function App() {
     setStatus('Thinking');
     try {
       const started = await api<{ jobId?: string; intent?: string; reply?: string }>('/api/agent/chat', token, {
-        method: 'POST', body: JSON.stringify({ message: text, history: messages.slice(-16).map(({ role, content }) => ({ role, content })) }),
+        method: 'POST', body: JSON.stringify({ message: text, mode, history: messages.slice(-16).map(({ role, content }) => ({ role, content })) }),
       });
       if (!started.jobId) {
         const reply = started.reply || (started.intent === 'build' ? 'I’ve got your build request. Open Lurk on the web workspace to continue this project while native build mode is being connected.' : 'I’m ready.');
@@ -160,7 +161,7 @@ export default function App() {
       setBusy(false);
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
     }
-  }, [draft, busy, token, messages]);
+  }, [draft, busy, token, messages, mode]);
 
   if (booting) return <SafeAreaView style={styles.boot}><StatusBar barStyle="light-content" /><ActivityIndicator color="#A78BFA" size="large" /><Text style={styles.bootText}>Starting Lurk…</Text></SafeAreaView>;
 
@@ -201,7 +202,7 @@ export default function App() {
           {buildPreview.url ? <View style={styles.previewButtonWrap}><GlassTextButton label="Open live preview" systemImage="arrow.up.right" onPress={() => { Linking.openURL(buildPreview.url!).catch(() => Alert.alert('Could not open preview', 'Please try again.')); }} fallback={{ style: styles.previewButton, glyph: 'Open live preview  ↗', glyphStyle: styles.previewButtonText }} /></View> : null}
         </View>}
         <View style={styles.composerWrap}>
-          <View style={[styles.composer, composerExpanded && styles.composerExpanded]}>
+          <GlassSurface style={[styles.composer, composerExpanded && styles.composerExpanded]} glassStyle={styles.composerGlass}>
             <TextInput
               value={draft}
               onChangeText={setDraft}
@@ -221,11 +222,11 @@ export default function App() {
             />
             <View style={[styles.composerFooter, !composerExpanded && styles.composerFooterCollapsed]}>
               <GlassIconButton systemImage="plus" label="Add attachment" size="regular" onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} fallback={{ style: styles.composerPlus, glyph: '＋', glyphStyle: styles.composerPlusGlyph }} />
-              {composerExpanded && <View style={styles.thinkingPill}><Text style={styles.thinkingText}>{busy ? (status || 'Thinking') : 'Thinking'}</Text></View>}
+              {composerExpanded && <View style={styles.modeWrap}><ModeMenu mode={mode} onChange={setMode} busyLabel={busy ? status : undefined} fallback={{ style: styles.thinkingPill, textStyle: styles.thinkingText }} /></View>}
               <View style={styles.composerSpacer}/>
               {busy ? <View style={[styles.sendButton, styles.sendDisabled]}><ActivityIndicator color="#FFFFFF" size="small"/></View> : <GlassIconButton systemImage="arrow.up" label="Send message" prominent isDisabled={!draft.trim()} size="regular" onPress={send} fallback={{ style: [styles.sendButton, !draft.trim() && styles.sendDisabled], glyph: '↑', glyphStyle: styles.sendGlyph }} />}
             </View>
-          </View>
+          </GlassSurface>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -233,6 +234,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  composerGlass: { backgroundColor: 'transparent', borderColor: 'rgba(255,255,255,0.14)', shadowOpacity: 0 },
+  modeWrap: { marginLeft: 10, justifyContent: 'center' },
   previewButtonWrap: { margin: 12, alignItems: 'center' },
   previewCard: { marginHorizontal: 16, marginBottom: 10, borderRadius: 22, backgroundColor: '#18181B', borderWidth: 1, borderColor: '#2E2E33', overflow: 'hidden' },
   previewTop: { padding: 14, gap: 6 },

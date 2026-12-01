@@ -7,7 +7,7 @@ import { View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
 const isIOS = Platform.OS === 'ios';
-const glass = isIOS && isLiquidGlassAvailable();
+const glass = isIOS && (() => { try { return isLiquidGlassAvailable(); } catch { return false; } })();
 const tap = () => { Haptics.selectionAsync().catch(() => {}); };
 
 type Fallback = { style?: StyleProp<ViewStyle>; glyph: string; glyphStyle?: StyleProp<TextStyle> };
@@ -68,7 +68,7 @@ export function GlassMenu({ items, fallback }: {
 
 /** Message bar surface: real Liquid Glass on iOS 26+, existing soft style elsewhere. */
 export function GlassSurface({ style, glassStyle, children }: { style: StyleProp<ViewStyle>; glassStyle?: StyleProp<ViewStyle>; children: React.ReactNode }) {
-  if (glass) return <GlassView glassEffectStyle="regular" colorScheme="dark" isInteractive style={[style, glassStyle]}>{children}</GlassView>;
+  if (glass) return <GlassView glassEffectStyle="regular" colorScheme="dark" style={[style, glassStyle]}>{children}</GlassView>;
   return <View style={style}>{children}</View>;
 }
 

@@ -71,7 +71,6 @@ function LurkApp() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState('');
   const [buildPreview, setBuildPreview] = useState<BuildPreview | null>(null);
-  const [composerExpanded, setComposerExpanded] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
 
   useEffect(() => {
@@ -95,21 +94,12 @@ function LurkApp() {
     if (!booting) AsyncStorage.setItem(CHAT_KEY, JSON.stringify(messages)).catch(() => undefined);
   }, [messages, booting]);
 
-  useEffect(() => {
-    const subscription = Keyboard.addListener('keyboardDidHide', () => {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setComposerExpanded(false);
-    });
-    return () => subscription.remove();
-  }, []);
-
   const newChat = useCallback(async () => {
     await Haptics.selectionAsync();
     setMessages([]);
     setDraft('');
     setStatus('');
     setBuildPreview(null);
-    setComposerExpanded(false);
     setMenuOpen(false);
   }, []);
 
@@ -121,7 +111,6 @@ function LurkApp() {
     const next = [...messages, userMessage];
     setMessages(next);
     setDraft('');
-    setComposerExpanded(false);
     setBusy(true);
     setStatus('Thinking');
     try {
@@ -177,7 +166,7 @@ function LurkApp() {
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
         <GlassIconButton systemImage="line.3.horizontal" label="Open navigation menu" onPress={() => setMenuOpen(v => !v)} fallback={{ style: styles.headerGlassButton, glyph: '☰', glyphStyle: styles.menuGlyph }} />
-        <View style={styles.brand}><Image source={require("./assets/icon.png")} style={styles.brandLogo} resizeMode="contain" /><Text style={styles.brandName}>Lurk</Text></View>
+        <View style={styles.brand}><Image source={require("./assets/logo.png")} style={styles.brandLogo} resizeMode="contain" /><Text style={styles.brandName}>Lurk</Text></View>
         <View style={Platform.OS === 'ios' ? styles.headerActionsIOS : styles.headerActions}>
           <GlassIconButton systemImage="square.and.pencil" label="New chat" onPress={newChat} fallback={{ style: styles.headerActionButton, glyph: '✎', glyphStyle: styles.newChatGlyph }} />
           <GlassMenu items={[{ label: 'New chat', systemImage: 'square.and.pencil', onPress: newChat }, { label: 'About Lurk', systemImage: 'info.circle', onPress: () => Alert.alert('Lurk', 'Lurk iOS · Preview') }]} fallback={{ style: styles.headerActionButton, glyph: '•••', glyphStyle: styles.moreGlyph, onPress: () => Alert.alert('Lurk', 'More options') }} />
@@ -188,7 +177,7 @@ function LurkApp() {
       <KeyboardAvoidingView style={styles.content} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
         {messages.length === 0 ? (
           <ScrollView style={styles.content} contentContainerStyle={styles.welcome} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}>
-            <Image source={require("./assets/icon.png")} style={styles.heroLogo} resizeMode="contain" />
+            <Image source={require("./assets/logo.png")} style={styles.heroLogo} resizeMode="contain" />
             <Text style={styles.title}>What can I help you build?</Text>
             <Text style={styles.subtitle}>Ask Lurk anything, or describe the app or game you want to create.</Text>
             <View style={styles.suggestions}>
@@ -198,10 +187,10 @@ function LurkApp() {
         ) : (
           <FlatList ref={listRef} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" data={messages} keyExtractor={item => item.id} contentContainerStyle={styles.messageList} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })} renderItem={({ item }) => (
             <View style={[styles.messageRow, item.role === 'user' ? styles.userRow : styles.assistantRow]}>
-              {item.role === 'assistant' && <Image source={require("./assets/icon.png")} style={styles.avatarLogo} resizeMode="cover" />}
+              {item.role === 'assistant' && <Image source={require("./assets/logo.png")} style={styles.avatarLogo} resizeMode="cover" />}
               <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}><Text style={styles.messageText}>{item.content}</Text></View>
             </View>
-          )} ListFooterComponent={busy ? <View style={styles.typing}><Image source={require("./assets/icon.png")} style={styles.avatarLogo} resizeMode="cover" /><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View> : undefined} />
+          )} ListFooterComponent={busy ? <View style={styles.typing}><Image source={require("./assets/logo.png")} style={styles.avatarLogo} resizeMode="cover" /><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View> : undefined} />
         )}
         {buildPreview && <View style={styles.previewCard}>
           <View style={styles.previewTop}><View style={styles.previewStatus}><View style={styles.previewDot}/><Text style={styles.previewStatusText}>BUILD PREVIEW</Text></View><Text style={styles.previewTitle}>{buildPreview.title}</Text>
@@ -210,27 +199,23 @@ function LurkApp() {
           {buildPreview.url ? <View style={styles.previewButtonWrap}><GlassTextButton label="Open live preview" systemImage="arrow.up.right" onPress={() => { Linking.openURL(buildPreview.url!).catch(() => Alert.alert('Could not open preview', 'Please try again.')); }} fallback={{ style: styles.previewButton, glyph: 'Open live preview  ↗', glyphStyle: styles.previewButtonText }} /></View> : null}
         </View>}
         <View style={styles.composerWrap}>
-          <GlassSurface style={[styles.composer, composerExpanded && styles.composerExpanded]} glassStyle={styles.composerGlass}>
+          <GlassSurface style={styles.composerCard} glassStyle={styles.composerGlass}>
             <TextInput
               value={draft}
               onChangeText={setDraft}
-              onFocus={() => {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                setComposerExpanded(true);
-              }}
               placeholder="Message Lurk"
-              placeholderTextColor="#A1A1AA"
-              multiline={composerExpanded}
+              placeholderTextColor="#8E8E93"
+              multiline
+              scrollEnabled
               maxLength={12000}
-              style={[styles.input, composerExpanded ? styles.inputExpanded : styles.inputCollapsed]}
+              style={styles.composerInput}
               editable={!busy}
-              returnKeyType="default"
-              blurOnSubmit={false}
+              keyboardAppearance="dark"
               accessibilityLabel="Message Lurk"
             />
-            <View style={[styles.composerFooter, !composerExpanded && styles.composerFooterCollapsed]}>
+            <View style={styles.composerRow}>
               <GlassIconButton systemImage="plus" label="Add attachment" size="regular" onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} fallback={{ style: styles.composerPlus, glyph: '＋', glyphStyle: styles.composerPlusGlyph }} />
-              {composerExpanded && <View style={styles.modeWrap}><ModeMenu mode={mode} onChange={setMode} busyLabel={busy ? status : undefined} fallback={{ style: styles.thinkingPill, textStyle: styles.thinkingText }} /></View>}
+              <ModeMenu mode={mode} onChange={setMode} busyLabel={busy ? status : undefined} fallback={{ style: styles.thinkingPill, textStyle: styles.thinkingText }} />
               <View style={styles.composerSpacer}/>
               {busy ? <View style={[styles.sendButton, styles.sendDisabled]}><ActivityIndicator color="#FFFFFF" size="small"/></View> : <GlassIconButton systemImage="arrow.up" label="Send message" prominent isDisabled={!draft.trim()} size="regular" onPress={send} fallback={{ style: [styles.sendButton, !draft.trim() && styles.sendDisabled], glyph: '↑', glyphStyle: styles.sendGlyph }} />}
             </View>
@@ -242,6 +227,9 @@ function LurkApp() {
 }
 
 const styles = StyleSheet.create({
+  composerCard: { borderRadius: 26, borderWidth: 1, borderColor: '#3A3A40', backgroundColor: '#1C1C1F', paddingHorizontal: 12, paddingTop: 12, paddingBottom: 9 },
+  composerInput: { color: '#FAFAFA', fontSize: 17, lineHeight: 22, minHeight: 26, maxHeight: 132, paddingTop: 2, paddingBottom: 2, paddingHorizontal: 6, textAlignVertical: 'top' },
+  composerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   headerActionsIOS: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   menuBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9 },
   composerGlass: { backgroundColor: 'transparent', borderColor: 'rgba(255,255,255,0.14)', shadowOpacity: 0 },

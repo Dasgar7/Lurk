@@ -22,7 +22,16 @@
       }
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#09090B"
+        }
+      ]
     ],
     "updates": {
       "checkAutomatically": "ON_LOAD"
@@ -32,6 +41,9 @@
     },
     "extra": {
       "apiBaseUrl": "https://lurk-backend-od55.onrender.com"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
     }
   }
 }

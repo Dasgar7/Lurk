@@ -82,3 +82,52 @@ jobs:
           path: apps/ios/Lurk-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+  ios-simulator-test:
+    name: iOS simulator smoke test (iPhone 17 Pro)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ios/package-lock.json
+      - name: Install mobile dependencies
+        working-directory: apps/ios
+        run: npm install --no-audit --no-fund
+      - name: Generate iOS native project
+        working-directory: apps/ios
+        run: npx expo prebuild --platform ios --no-install
+      - name: Install CocoaPods dependencies
+        working-directory: apps/ios
+        run: npx pod-install
+      - name: Build Release app for simulator
+        working-directory: apps/ios
+        run: |
+          xcodebuild -version
+          xcodebuild -workspace ios/Lurk.xcworkspace -scheme Lurk -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | tail -20
+      - name: Boot simulator, launch app, capture screenshots
+        working-directory: apps/ios
+        run: |
+          set -x
+          mkdir -p shots
+          xcrun simctl list devices available > shots/devices.txt
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 17 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          if [ -z "$UDID" ]; then UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]" | head -1 | grep -oE "[0-9A-F-]{36}"); fi
+          echo "Using $UDID"; xcrun simctl list devices | grep "$UDID" > shots/device-used.txt
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark || true
+          xcrun simctl install "$UDID" simbuild/Build/Products/Release-iphonesimulator/Lurk.app
+          xcrun simctl launch "$UDID" com.dasgar.lurk
+          sleep 6;  xcrun simctl io "$UDID" screenshot shots/01-launch.png
+          sleep 20; xcrun simctl io "$UDID" screenshot shots/02-after-25s.png
+          xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "Lurk"' --style compact > shots/app-log.txt 2>&1 || true
+          if xcrun simctl spawn "$UDID" launchctl list | grep -q "com.dasgar.lurk"; then echo "APP_ALIVE=yes" | tee shots/result.txt; else echo "APP_ALIVE=no (crashed)" | tee shots/result.txt; ls ~/Library/Logs/DiagnosticReports/ > shots/crash-reports.txt 2>&1; cp ~/Library/Logs/DiagnosticReports/Lurk* shots/ 2>/dev/null || true; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lurk-iOS-Simulator-Test
+          path: apps/ios/shots
+          retention-days: 14

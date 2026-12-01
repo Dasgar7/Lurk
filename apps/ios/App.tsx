@@ -17,6 +17,7 @@ import {
   View,
   Alert,
 } from 'react-native';
+import { GlassIconButton, GlassMenu, GlassTextButton } from './NativeControls';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
@@ -167,11 +168,11 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
-        <Pressable onPress={() => setMenuOpen(v => !v)} style={styles.headerGlassButton} accessibilityLabel="Open navigation menu"><Text style={styles.menuGlyph}>☰</Text></Pressable>
+        <GlassIconButton systemImage="line.3.horizontal" label="Open navigation menu" onPress={() => setMenuOpen(v => !v)} fallback={{ style: styles.headerGlassButton, glyph: '☰', glyphStyle: styles.menuGlyph }} />
         <View style={styles.brand}><Image source={require("./assets/icon.png")} style={styles.brandLogo} resizeMode="contain" /><Text style={styles.brandName}>Lurk</Text></View>
         <View style={styles.headerActions}>
-          <Pressable onPress={newChat} style={styles.headerActionButton} accessibilityLabel="New chat"><Text style={styles.newChatGlyph}>✎</Text></Pressable>
-          <Pressable onPress={() => Alert.alert('Lurk', 'More options')} style={styles.headerActionButton} accessibilityLabel="More options"><Text style={styles.moreGlyph}>•••</Text></Pressable>
+          <GlassIconButton systemImage="square.and.pencil" label="New chat" onPress={newChat} fallback={{ style: styles.headerActionButton, glyph: '✎', glyphStyle: styles.newChatGlyph }} />
+          <GlassMenu items={[{ label: 'New chat', systemImage: 'square.and.pencil', onPress: newChat }, { label: 'About Lurk', systemImage: 'info.circle', onPress: () => Alert.alert('Lurk', 'Lurk iOS · Preview') }]} fallback={{ style: styles.headerActionButton, glyph: '•••', glyphStyle: styles.moreGlyph, onPress: () => Alert.alert('Lurk', 'More options') }} />
         </View>
       </View>
       {menuOpen && <View style={styles.menu}><Pressable style={styles.menuItem} onPress={newChat}><Text style={styles.menuItemText}>＋   New chat</Text></Pressable><View style={styles.menuDivider}/><Text style={styles.menuHint}>Your conversations are saved on this device.</Text><Text style={styles.menuVersion}>Lurk iOS · Preview</Text></View>}
@@ -197,7 +198,7 @@ export default function App() {
           <View style={styles.previewTop}><View style={styles.previewStatus}><View style={styles.previewDot}/><Text style={styles.previewStatusText}>BUILD PREVIEW</Text></View><Text style={styles.previewTitle}>{buildPreview.title}</Text>
           {buildPreview.description ? <Text style={styles.previewDescription}>{buildPreview.description}</Text> : null}</View>
           {buildPreview.screenshotUrl ? <Image source={{ uri: buildPreview.screenshotUrl }} style={styles.previewImage} resizeMode="cover" /> : null}
-          {buildPreview.url ? <Pressable onPress={() => Linking.openURL(buildPreview.url!).catch(() => Alert.alert('Could not open preview', 'Please try again.'))} style={styles.previewButton}><Text style={styles.previewButtonText}>Open live preview  ↗</Text></Pressable> : null}
+          {buildPreview.url ? <View style={styles.previewButtonWrap}><GlassTextButton label="Open live preview" systemImage="arrow.up.right" onPress={() => { Linking.openURL(buildPreview.url!).catch(() => Alert.alert('Could not open preview', 'Please try again.')); }} fallback={{ style: styles.previewButton, glyph: 'Open live preview  ↗', glyphStyle: styles.previewButtonText }} /></View> : null}
         </View>}
         <View style={styles.composerWrap}>
           <View style={[styles.composer, composerExpanded && styles.composerExpanded]}>
@@ -219,10 +220,10 @@ export default function App() {
               accessibilityLabel="Message Lurk"
             />
             <View style={[styles.composerFooter, !composerExpanded && styles.composerFooterCollapsed]}>
-              <Pressable onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} style={styles.composerPlus} accessibilityLabel="Add attachment"><Text style={styles.composerPlusGlyph}>＋</Text></Pressable>
+              <GlassIconButton systemImage="plus" label="Add attachment" size="regular" onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} fallback={{ style: styles.composerPlus, glyph: '＋', glyphStyle: styles.composerPlusGlyph }} />
               {composerExpanded && <View style={styles.thinkingPill}><Text style={styles.thinkingText}>{busy ? (status || 'Thinking') : 'Thinking'}</Text></View>}
               <View style={styles.composerSpacer}/>
-              <Pressable onPress={send} disabled={!draft.trim() || busy} style={[styles.sendButton, (!draft.trim() || busy) && styles.sendDisabled]} accessibilityLabel="Send message">{busy ? <ActivityIndicator color="#FFFFFF" size="small"/> : <Text style={styles.sendGlyph}>↑</Text>}</Pressable>
+              {busy ? <View style={[styles.sendButton, styles.sendDisabled]}><ActivityIndicator color="#FFFFFF" size="small"/></View> : <GlassIconButton systemImage="arrow.up" label="Send message" prominent isDisabled={!draft.trim()} size="regular" onPress={send} fallback={{ style: [styles.sendButton, !draft.trim() && styles.sendDisabled], glyph: '↑', glyphStyle: styles.sendGlyph }} />}
             </View>
           </View>
         </View>
@@ -232,6 +233,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  previewButtonWrap: { margin: 12, alignItems: 'center' },
   previewCard: { marginHorizontal: 16, marginBottom: 10, borderRadius: 22, backgroundColor: '#18181B', borderWidth: 1, borderColor: '#2E2E33', overflow: 'hidden' },
   previewTop: { padding: 14, gap: 6 },
   previewStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },

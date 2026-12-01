@@ -1,0 +1,66 @@
+import React from 'react';
+import { Platform, Pressable, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Host, Button, Menu } from '@expo/ui/swift-ui';
+import { buttonStyle, controlSize, labelStyle, tint, disabled as disabledMod } from '@expo/ui/swift-ui/modifiers';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
+import * as Haptics from 'expo-haptics';
+
+const isIOS = Platform.OS === 'ios';
+const glass = isIOS && isLiquidGlassAvailable();
+const tap = () => { Haptics.selectionAsync().catch(() => {}); };
+
+type Fallback = { style?: StyleProp<ViewStyle>; glyph: string; glyphStyle?: StyleProp<TextStyle> };
+
+/** Native SwiftUI icon button (Liquid Glass on iOS 26+, bordered on older iOS). */
+export function GlassIconButton({ systemImage, label, onPress, prominent, accent = '#7C3AED', isDisabled, size = 'large', fallback }: {
+  systemImage: string; label: string; onPress: () => void; prominent?: boolean; accent?: string; isDisabled?: boolean;
+  size?: 'small' | 'regular' | 'large'; fallback: Fallback;
+}) {
+  if (!isIOS) {
+    return <Pressable onPress={onPress} disabled={isDisabled} style={fallback.style} accessibilityLabel={label}><Text style={fallback.glyphStyle}>{fallback.glyph}</Text></Pressable>;
+  }
+  const style = prominent ? (glass ? 'glassProminent' : 'borderedProminent') : (glass ? 'glass' : 'bordered');
+  return (
+    <Host matchContents colorScheme="dark">
+      <Button
+        systemImage={systemImage as any}
+        label={label}
+        onPress={() => { tap(); onPress(); }}
+        modifiers={[buttonStyle(style), labelStyle('iconOnly'), controlSize(size), ...(prominent ? [tint(accent)] : [tint('#FFFFFF')]), ...(isDisabled ? [disabledMod(true)] : [])]}
+      />
+    </Host>
+  );
+}
+
+/** Native SwiftUI text button (e.g. "Open live preview"). */
+export function GlassTextButton({ label, systemImage, onPress, accent = '#7C3AED', fallback }: {
+  label: string; systemImage?: string; onPress: () => void; accent?: string; fallback: Fallback;
+}) {
+  if (!isIOS) {
+    return <Pressable onPress={onPress} style={fallback.style} accessibilityLabel={label}><Text style={fallback.glyphStyle}>{fallback.glyph}</Text></Pressable>;
+  }
+  return (
+    <Host matchContents colorScheme="dark">
+      <Button systemImage={systemImage as any} label={label} onPress={() => { tap(); onPress(); }}
+        modifiers={[buttonStyle(glass ? 'glassProminent' : 'borderedProminent'), controlSize('large'), tint(accent)]} />
+    </Host>
+  );
+}
+
+/** Native iOS pull-down menu behind a glass "•••" button. */
+export function GlassMenu({ items, fallback }: {
+  items: { label: string; systemImage: string; onPress: () => void; destructive?: boolean }[]; fallback: Fallback & { onPress: () => void };
+}) {
+  if (!isIOS) {
+    return <Pressable onPress={fallback.onPress} style={fallback.style} accessibilityLabel="More options"><Text style={fallback.glyphStyle}>{fallback.glyph}</Text></Pressable>;
+  }
+  return (
+    <Host matchContents colorScheme="dark">
+      <Menu label="More options" systemImage="ellipsis" modifiers={[buttonStyle(glass ? 'glass' : 'bordered'), labelStyle('iconOnly'), controlSize('large'), tint('#FFFFFF')]}>
+        {items.map(item => (
+          <Button key={item.label} label={item.label} systemImage={item.systemImage as any} role={item.destructive ? 'destructive' : 'default'} onPress={() => { tap(); item.onPress(); }} />
+        ))}
+      </Menu>
+    </Host>
+  );
+}

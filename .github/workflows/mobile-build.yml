@@ -44,9 +44,15 @@ jobs:
 
   ios:
     name: iOS unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Select newest Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+          swift --version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -85,9 +91,15 @@ jobs:
 
   ios-simulator-test:
     name: iOS simulator smoke test (iPhone 17 Pro)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Select newest Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+          swift --version
       - uses: actions/setup-node@v4
         with:
           node-version: 22

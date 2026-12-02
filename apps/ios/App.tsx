@@ -1,6 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  PanResponder,
+  useWindowDimensions,
   FlatList,
   Image,
   Linking,
@@ -23,12 +26,23 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
 
 type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt: number };
 type BuildPreview = { title?: string; description?: string; url?: string; screenshotUrl?: string; status?: string };
 const API = 'https://lurk-backend-od55.onrender.com';
 const TOKEN_KEY = 'lurk.native.api-token.v1';
 const CHAT_KEY = 'lurk.native.chat.v1';
+const CHATS_KEY = 'lurk.native.chats.v2';
+type Chat = { id: string; title: string; messages: Message[]; updatedAt: number };
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const titleFrom = (text: string) => { const t = text.replace(/\s+/g, ' ').trim(); return t.length > 42 ? `${t.slice(0, 42).trim()}…` : t || 'New chat'; };
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+function Icon({ name, glyph, size = 20, color = '#F4F4F5' }: { name: string; glyph: string; size?: number; color?: string }) {
+  if (Platform.OS === 'ios') return <SymbolView name={name as any} size={size} tintColor={color} />;
+  return <Text style={{ color, fontSize: size - 2, width: size, textAlign: 'center' }}>{glyph}</Text>;
+}
 
 async function getToken(): Promise<string> {
   const saved = await SecureStore.getItemAsync(TOKEN_KEY);
@@ -63,12 +77,20 @@ export default function App() {
 function LurkApp() {
   const insets = useSafeAreaInsets();
   const [token, setToken] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [busyChatId, setBusyChatId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [searching, setSearching] = useState(false);
+  const current = chats.find(c => c.id === currentId) || null;
+  const messages = current?.messages ?? [];
+  const appendMessage = useCallback((chatId: string, message: Message) => {
+    setChats(list => list.map(c => c.id === chatId ? { ...c, messages: [...c.messages, message], updatedAt: Date.now() } : c));
+  }, []);
   const [mode, setMode] = useState<ChatMode>('thinking');
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [booting, setBooting] = useState(true);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [status, setStatus] = useState('');
   const [buildPreview, setBuildPreview] = useState<BuildPreview | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
@@ -77,10 +99,24 @@ function LurkApp() {
     let alive = true;
     (async () => {
       try {
-        const [session, saved] = await Promise.all([getToken(), AsyncStorage.getItem(CHAT_KEY)]);
+        const [savedChats, legacy] = await Promise.all([AsyncStorage.getItem(CHATS_KEY), AsyncStorage.getItem(CHAT_KEY)]);
+        let list: Chat[] = [];
+        try { list = savedChats ? JSON.parse(savedChats) : []; } catch { list = []; }
+        if (!Array.isArray(list)) list = [];
+        if (list.length === 0 && legacy) {
+          try {
+            const old: Message[] = JSON.parse(legacy);
+            if (Array.isArray(old) && old.length) {
+              const first = old.find(m => m.role === 'user');
+              list = [{ id: newId(), title: titleFrom(first?.content || 'Earlier chat'), messages: old, updatedAt: old[old.length - 1]?.createdAt || Date.now() }];
+            }
+          } catch { /* ignore broken legacy data */ }
+        }
+        if (!alive) return;
+        setChats(list);
+        const session = await getToken();
         if (!alive) return;
         setToken(session);
-        if (saved) setMessages(JSON.parse(saved));
       } catch (error) {
         Alert.alert('Lurk couldn’t start', error instanceof Error ? error.message : 'Please try again.');
       } finally {
@@ -91,35 +127,98 @@ function LurkApp() {
   }, []);
 
   useEffect(() => {
-    if (!booting) AsyncStorage.setItem(CHAT_KEY, JSON.stringify(messages)).catch(() => undefined);
-  }, [messages, booting]);
+    if (!booting) AsyncStorage.setItem(CHATS_KEY, JSON.stringify(chats.filter(c => c.messages.length > 0))).catch(() => undefined);
+  }, [chats, booting]);
 
-  const newChat = useCallback(async () => {
-    await Haptics.selectionAsync();
-    setMessages([]);
+  // ---- Swipeable sidebar (ChatGPT-style: content slides right, drawer underneath) ----
+  const { width: screenW } = useWindowDimensions();
+  const drawerW = Math.round(Math.min(screenW * 0.8, 360));
+  const drawerX = useRef(new Animated.Value(0)).current;
+  const openRef = useRef(false);
+  const dragStart = useRef(0);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const setDrawer = useCallback((open: boolean, velocity = 0) => {
+    if (open !== openRef.current) Haptics.selectionAsync().catch(() => undefined);
+    openRef.current = open;
+    setDrawerOpen(open);
+    if (open) Keyboard.dismiss(); else { setSearching(false); setSearch(''); }
+    Animated.spring(drawerX, { toValue: open ? drawerW : 0, velocity, useNativeDriver: true, damping: 30, stiffness: 280, mass: 0.9, overshootClamping: true }).start();
+  }, [drawerW, drawerX]);
+  const pan = useMemo(() => {
+    const finish = (dx: number, vx: number) => {
+      const pos = clamp(dragStart.current + dx, 0, drawerW);
+      const open = vx > 0.3 ? true : vx < -0.3 ? false : pos > drawerW / 2;
+      setDrawer(open, vx);
+    };
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        if (Math.abs(g.dx) < 12 || Math.abs(g.dx) < Math.abs(g.dy) * 1.5) return false;
+        return openRef.current ? g.dx < 0 : g.dx > 0;
+      },
+      onPanResponderGrant: () => { drawerX.stopAnimation(v => { dragStart.current = v; }); },
+      onPanResponderMove: (_, g) => { drawerX.setValue(clamp(dragStart.current + g.dx, 0, drawerW)); },
+      onPanResponderRelease: (_, g) => finish(g.dx, g.vx),
+      onPanResponderTerminate: (_, g) => finish(g.dx, g.vx),
+      onPanResponderTerminationRequest: () => false,
+    });
+  }, [drawerW, drawerX, setDrawer]);
+
+  const openChat = useCallback((id: string) => {
+    setCurrentId(id);
     setDraft('');
     setStatus('');
     setBuildPreview(null);
-    setMenuOpen(false);
+    setDrawer(false);
+  }, [setDrawer]);
+
+  const deleteChat = useCallback((chat: Chat) => {
+    Alert.alert('Delete chat?', `“${chat.title}” will be removed from this device.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => { setChats(list => list.filter(c => c.id !== chat.id)); setCurrentId(id => id === chat.id ? null : id); } },
+    ]);
   }, []);
+
+  const savedChats = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return chats.filter(c => c.messages.length > 0 && (!q || c.title.toLowerCase().includes(q) || c.messages.some(m => m.content.toLowerCase().includes(q)))).sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [chats, search]);
+
+  const newChat = useCallback(async () => {
+    Haptics.selectionAsync().catch(() => undefined);
+    setCurrentId(null);
+    setDraft('');
+    setStatus('');
+    setBuildPreview(null);
+    if (openRef.current) setDrawer(false);
+  }, [setDrawer]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
     if (!text || busy || !token) return;
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const userMessage: Message = { id: `${Date.now()}-u`, role: 'user', content: text, createdAt: Date.now() };
-    const next = [...messages, userMessage];
-    setMessages(next);
+    const history = messages;
+    let chatId = currentId;
+    if (!chatId) {
+      chatId = newId();
+      const created: Chat = { id: chatId, title: titleFrom(text), messages: [userMessage], updatedAt: Date.now() };
+      setChats(list => [created, ...list]);
+      setCurrentId(chatId);
+    } else {
+      appendMessage(chatId, userMessage);
+    }
+    const targetId = chatId;
     setDraft('');
     setBusy(true);
+    setBusyChatId(targetId);
     setStatus('Thinking');
     try {
       const started = await api<{ jobId?: string; intent?: string; reply?: string }>('/api/agent/chat', token, {
-        method: 'POST', body: JSON.stringify({ message: text, mode, history: messages.slice(-16).map(({ role, content }) => ({ role, content })) }),
+        method: 'POST', body: JSON.stringify({ message: text, mode, history: history.slice(-16).map(({ role, content }) => ({ role, content })) }),
       });
       if (!started.jobId) {
         const reply = started.reply || (started.intent === 'build' ? 'I’ve got your build request. Open Lurk on the web workspace to continue this project while native build mode is being connected.' : 'I’m ready.');
-        setMessages(current => [...current, { id: `${Date.now()}-a`, role: 'assistant', content: reply, createdAt: Date.now() }]);
+        appendMessage(targetId, { id: `${Date.now()}-a`, role: 'assistant', content: reply, createdAt: Date.now() });
         return;
       }
       let cursor = 0;
@@ -148,32 +247,76 @@ function LurkApp() {
         if (!complete) await new Promise(resolve => setTimeout(resolve, 1100));
       }
       if (!complete) throw new Error('This response is taking longer than expected. Please try again.');
-      setMessages(current => [...current, { id: `${Date.now()}-a`, role: 'assistant', content: answer || 'I couldn’t produce a response. Please try again.', createdAt: Date.now() }]);
+      appendMessage(targetId, { id: `${Date.now()}-a`, role: 'assistant', content: answer || 'I couldn’t produce a response. Please try again.', createdAt: Date.now() });
       setStatus('');
     } catch (error) {
-      setMessages(current => [...current, { id: `${Date.now()}-e`, role: 'assistant', content: error instanceof Error ? error.message : 'Something went wrong. Please try again.', createdAt: Date.now() }]);
+      appendMessage(targetId, { id: `${Date.now()}-e`, role: 'assistant', content: error instanceof Error ? error.message : 'Something went wrong. Please try again.', createdAt: Date.now() });
       setStatus('');
     } finally {
       setBusy(false);
+      setBusyChatId(null);
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
     }
-  }, [draft, busy, token, messages, mode]);
+  }, [draft, busy, token, messages, mode, currentId, appendMessage]);
 
   if (booting) return <SafeAreaView style={styles.boot}><StatusBar barStyle="light-content" /><ActivityIndicator color="#A78BFA" size="large" /><Text style={styles.bootText}>Starting Lurk…</Text></SafeAreaView>;
 
+  const drawerShift = drawerX.interpolate({ inputRange: [0, drawerW], outputRange: [-drawerW * 0.25, 0], extrapolate: 'clamp' });
+  const drawerFade = drawerX.interpolate({ inputRange: [0, drawerW], outputRange: [0.4, 1], extrapolate: 'clamp' });
+  const dimOpacity = drawerX.interpolate({ inputRange: [0, drawerW], outputRange: [0, 0.45], extrapolate: 'clamp' });
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root} {...pan.panHandlers}>
       <StatusBar barStyle="light-content" />
-      <View style={styles.header}>
-        <GlassIconButton systemImage="line.3.horizontal" label="Open navigation menu" onPress={() => setMenuOpen(v => !v)} fallback={{ style: styles.headerGlassButton, glyph: '☰', glyphStyle: styles.menuGlyph }} />
-        <View style={styles.brand}><Image source={require("./assets/logo.png")} style={styles.brandLogo} resizeMode="contain" /><Text style={styles.brandName}>Lurk</Text></View>
-        <View style={Platform.OS === 'ios' ? styles.headerActionsIOS : styles.headerActions}>
-          <GlassIconButton systemImage="square.and.pencil" label="New chat" onPress={newChat} fallback={{ style: styles.headerActionButton, glyph: '✎', glyphStyle: styles.newChatGlyph }} />
-          <GlassMenu items={[{ label: 'New chat', systemImage: 'square.and.pencil', onPress: newChat }, { label: 'About Lurk', systemImage: 'info.circle', onPress: () => Alert.alert('Lurk', 'Lurk iOS · Preview') }]} fallback={{ style: styles.headerActionButton, glyph: '•••', glyphStyle: styles.moreGlyph, onPress: () => Alert.alert('Lurk', 'More options') }} />
+      <Animated.View style={[styles.drawer, { width: drawerW, paddingTop: insets.top + 10, paddingBottom: insets.bottom, opacity: drawerFade, transform: [{ translateX: drawerShift }] }]} pointerEvents={drawerOpen ? 'auto' : 'none'}>
+        <View style={styles.drawerHeader}>
+          {searching ? (
+            <View style={styles.searchField}>
+              <Icon name="magnifyingglass" glyph="⌕" size={17} color="#A1A1AA" />
+              <TextInput autoFocus value={search} onChangeText={setSearch} placeholder="Search chats" placeholderTextColor="#71717A" style={styles.searchInput} keyboardAppearance="dark" returnKeyType="search" />
+              <Pressable onPress={() => { setSearching(false); setSearch(''); }} hitSlop={10} accessibilityLabel="Close search"><Icon name="xmark.circle.fill" glyph="✕" size={18} color="#71717A" /></Pressable>
+            </View>
+          ) : (
+            <>
+              <View style={styles.drawerBrand}><Image source={require('./assets/logo.png')} style={styles.drawerLogo} resizeMode="contain" /><Text style={styles.drawerTitle}>Lurk</Text></View>
+              <GlassIconButton systemImage="magnifyingglass" label="Search chats" onPress={() => setSearching(true)} fallback={{ style: styles.headerGlassButton, glyph: '⌕', glyphStyle: styles.menuGlyph }} />
+            </>
+          )}
         </View>
+        <Text style={styles.drawerSection}>Chats</Text>
+        <FlatList
+          data={savedChats}
+          keyExtractor={c => c.id}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={styles.drawerList}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={<Text style={styles.drawerEmpty}>{search ? 'No chats match your search.' : 'Your saved chats will appear here.'}</Text>}
+          renderItem={({ item }) => (
+            <Pressable onPress={() => openChat(item.id)} onLongPress={() => deleteChat(item)} delayLongPress={350} style={({ pressed }) => [styles.chatRow, item.id === currentId && styles.chatRowActive, pressed && styles.chatRowPressed]}>
+              <Icon name="bubble.left" glyph="◯" size={19} color="#D4D4D8" />
+              <Text style={styles.chatRowText} numberOfLines={1}>{item.title}</Text>
+            </Pressable>
+          )}
+        />
+        <View style={styles.drawerFooter}>
+          <Pressable onPress={newChat} style={({ pressed }) => [styles.newChatPill, pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] }]} accessibilityLabel="New chat">
+            <Icon name="square.and.pencil" glyph="✎" size={19} color="#FFFFFF" />
+            <Text style={styles.newChatPillText}>New chat</Text>
+          </Pressable>
+        </View>
+      </Animated.View>
+
+      <Animated.View style={[styles.main, { transform: [{ translateX: drawerX }] }]}>
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.header}>
+        <GlassIconButton systemImage="line.3.horizontal" label="Open chats" onPress={() => setDrawer(!openRef.current)} fallback={{ style: styles.headerGlassButton, glyph: '☰', glyphStyle: styles.menuGlyph }} />
+        <View style={styles.headerSpacer} />
+        <GlassSurface style={styles.headerPill} glassStyle={styles.headerPillGlass}>
+          <GlassIconButton plain systemImage="square.and.pencil" label="New chat" onPress={newChat} fallback={{ style: styles.headerActionButton, glyph: '✎', glyphStyle: styles.newChatGlyph }} />
+          <GlassMenu plain items={[{ label: 'New chat', systemImage: 'square.and.pencil', onPress: newChat }, ...(current ? [{ label: 'Delete chat', systemImage: 'trash', destructive: true, onPress: () => deleteChat(current) }] : []), { label: 'About Lurk', systemImage: 'info.circle', onPress: () => Alert.alert('Lurk', 'Lurk iOS · Preview') }]} fallback={{ style: styles.headerActionButton, glyph: '•••', glyphStyle: styles.moreGlyph, onPress: () => Alert.alert('Lurk', 'More options') }} />
+        </GlassSurface>
       </View>
-      {menuOpen && <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)} accessibilityLabel="Close menu" />}
-      {menuOpen && <View style={styles.menu}><Pressable style={styles.menuItem} onPress={newChat}><Text style={styles.menuItemText}>＋   New chat</Text></Pressable><View style={styles.menuDivider}/><Text style={styles.menuHint}>Your conversations are saved on this device.</Text><Text style={styles.menuVersion}>Lurk iOS · Preview</Text></View>}
       <KeyboardAvoidingView style={styles.content} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
         {messages.length === 0 ? (
           <ScrollView style={styles.content} contentContainerStyle={styles.welcome} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}>
@@ -190,7 +333,7 @@ function LurkApp() {
               {item.role === 'assistant' && <Image source={require("./assets/logo.png")} style={styles.avatarLogo} resizeMode="cover" />}
               <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}><Text style={styles.messageText}>{item.content}</Text></View>
             </View>
-          )} ListFooterComponent={busy ? <View style={styles.typing}><Image source={require("./assets/logo.png")} style={styles.avatarLogo} resizeMode="cover" /><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View> : undefined} />
+          )} ListFooterComponent={busy && busyChatId === currentId ? <View style={styles.typing}><Image source={require("./assets/logo.png")} style={styles.avatarLogo} resizeMode="cover" /><ActivityIndicator size="small" color="#A78BFA"/><Text style={styles.typingText}>{status || 'Thinking'}</Text></View> : undefined} />
         )}
         {buildPreview && <View style={styles.previewCard}>
           <View style={styles.previewTop}><View style={styles.previewStatus}><View style={styles.previewDot}/><Text style={styles.previewStatusText}>BUILD PREVIEW</Text></View><Text style={styles.previewTitle}>{buildPreview.title}</Text>
@@ -223,10 +366,38 @@ function LurkApp() {
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+        <Animated.View pointerEvents={drawerOpen ? 'auto' : 'none'} style={[styles.dim, { opacity: dimOpacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDrawer(false)} accessibilityLabel="Close chats" />
+        </Animated.View>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#000000' },
+  main: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#09090B', shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: -4, height: 0 } },
+  dim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000000' },
+  drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: '#000000', paddingHorizontal: 14 },
+  drawerHeader: { height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 6 },
+  drawerBrand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  drawerLogo: { width: 30, height: 30 },
+  drawerTitle: { color: '#FAFAFA', fontSize: 26, fontWeight: '700', letterSpacing: -0.6 },
+  searchField: { flex: 1, height: 46, borderRadius: 23, backgroundColor: '#1C1C1F', borderWidth: 1, borderColor: '#2E2E33', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8 },
+  searchInput: { flex: 1, color: '#FAFAFA', fontSize: 16, paddingVertical: 0 },
+  drawerSection: { color: '#FAFAFA', fontSize: 17, fontWeight: '700', marginTop: 18, marginBottom: 6, paddingLeft: 8 },
+  drawerList: { paddingBottom: 110 },
+  drawerEmpty: { color: '#71717A', fontSize: 14, lineHeight: 20, paddingHorizontal: 8, paddingTop: 8 },
+  chatRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48, paddingHorizontal: 10, borderRadius: 14 },
+  chatRowActive: { backgroundColor: '#1C1C1F' },
+  chatRowPressed: { backgroundColor: '#242428' },
+  chatRowText: { flex: 1, color: '#F4F4F5', fontSize: 17 },
+  drawerFooter: { position: 'absolute', left: 18, right: 18, bottom: 0, paddingBottom: 18, flexDirection: 'row' },
+  newChatPill: { height: 54, paddingHorizontal: 24, borderRadius: 27, backgroundColor: '#7C3AED', flexDirection: 'row', alignItems: 'center', gap: 10, shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 4 } },
+  newChatPillText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
+  headerSpacer: { flex: 1 },
+  headerPill: { height: 54, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, borderRadius: 27, backgroundColor: '#29292D', borderWidth: 1, borderColor: '#45454B' },
+  headerPillGlass: { backgroundColor: 'transparent', borderColor: 'rgba(255,255,255,0.12)' },
   composerCard: { borderRadius: 26, borderWidth: 1, borderColor: '#3A3A40', backgroundColor: '#1C1C1F', paddingHorizontal: 12, paddingTop: 12, paddingBottom: 9 },
   composerInput: { color: '#FAFAFA', fontSize: 17, lineHeight: 22, minHeight: 26, maxHeight: 132, paddingTop: 2, paddingBottom: 2, paddingHorizontal: 6, textAlignVertical: 'top' },
   composerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },

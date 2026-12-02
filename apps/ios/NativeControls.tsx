@@ -13,14 +13,14 @@ const tap = () => { Haptics.selectionAsync().catch(() => {}); };
 type Fallback = { style?: StyleProp<ViewStyle>; glyph: string; glyphStyle?: StyleProp<TextStyle> };
 
 /** Native SwiftUI icon button (Liquid Glass on iOS 26+, bordered on older iOS). */
-export function GlassIconButton({ systemImage, label, onPress, prominent, accent = '#7C3AED', isDisabled, size = 'large', fallback }: {
+export function GlassIconButton({ systemImage, label, onPress, prominent, accent = '#7C3AED', isDisabled, size = 'large', plain, fallback }: {
   systemImage: string; label: string; onPress: () => void; prominent?: boolean; accent?: string; isDisabled?: boolean;
-  size?: 'small' | 'regular' | 'large'; fallback: Fallback;
+  size?: 'small' | 'regular' | 'large'; plain?: boolean; fallback: Fallback;
 }) {
   if (!isIOS) {
     return <Pressable onPress={onPress} disabled={isDisabled} style={fallback.style} accessibilityLabel={label}><Text style={fallback.glyphStyle}>{fallback.glyph}</Text></Pressable>;
   }
-  const style = prominent ? (glass ? 'glassProminent' : 'borderedProminent') : (glass ? 'glass' : 'bordered');
+  const style = plain ? 'borderless' : prominent ? (glass ? 'glassProminent' : 'borderedProminent') : (glass ? 'glass' : 'bordered');
   return (
     <Host matchContents colorScheme="dark">
       <Button
@@ -49,15 +49,15 @@ export function GlassTextButton({ label, systemImage, onPress, accent = '#7C3AED
 }
 
 /** Native iOS pull-down menu behind a glass "•••" button. */
-export function GlassMenu({ items, fallback }: {
-  items: { label: string; systemImage: string; onPress: () => void; destructive?: boolean }[]; fallback: Fallback & { onPress: () => void };
+export function GlassMenu({ items, plain, fallback }: {
+  items: { label: string; systemImage: string; onPress: () => void; destructive?: boolean }[]; plain?: boolean; fallback: Fallback & { onPress: () => void };
 }) {
   if (!isIOS) {
     return <Pressable onPress={fallback.onPress} style={fallback.style} accessibilityLabel="More options"><Text style={fallback.glyphStyle}>{fallback.glyph}</Text></Pressable>;
   }
   return (
     <Host matchContents colorScheme="dark">
-      <Menu label="More options" systemImage="ellipsis" modifiers={[buttonStyle(glass ? 'glass' : 'bordered'), labelStyle('iconOnly'), controlSize('large'), tint('#FFFFFF')]}>
+      <Menu label="More options" systemImage="ellipsis" modifiers={[buttonStyle(plain ? 'borderless' : glass ? 'glass' : 'bordered'), labelStyle('iconOnly'), controlSize('large'), tint('#FFFFFF')]}>
         {items.map(item => (
           <Button key={item.label} label={item.label} systemImage={item.systemImage as any} role={item.destructive ? 'destructive' : 'default'} onPress={() => { tap(); item.onPress(); }} />
         ))}

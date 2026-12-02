@@ -21,7 +21,7 @@ import {
   View,
   Alert,
 } from 'react-native';
-import { GlassIconButton, GlassMenu, GlassSurface, GlassTextButton, ModeMenu, type ChatMode } from './NativeControls';
+import { GlassCircleButton, GlassIconButton, GlassMenu, GlassSurface, GlassTextButton, ModeMenu, type ChatMode } from './NativeControls';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -45,13 +45,14 @@ function Icon({ name, glyph, size = 20, color = '#F4F4F5' }: { name: string; gly
 }
 
 async function getToken(): Promise<string> {
-  const saved = await SecureStore.getItemAsync(TOKEN_KEY);
+  let saved: string | null = null;
+  try { saved = await SecureStore.getItemAsync(TOKEN_KEY); } catch { saved = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null); }
   if (saved) return saved;
   const response = await fetch(`${API}/api/auth/anonymous`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
   if (!response.ok) throw new Error('Could not start a secure Lurk session. Please try again.');
   const data = await response.json();
   if (typeof data.token !== 'string') throw new Error('Lurk returned an invalid session.');
-  await SecureStore.setItemAsync(TOKEN_KEY, data.token);
+  try { await SecureStore.setItemAsync(TOKEN_KEY, data.token); } catch { await AsyncStorage.setItem(TOKEN_KEY, data.token).catch(() => {}); }
   return data.token;
 }
 
@@ -279,7 +280,7 @@ function LurkApp() {
           ) : (
             <>
               <View style={styles.drawerBrand}><Image source={require('./assets/logo.png')} style={styles.drawerLogo} resizeMode="contain" /><Text style={styles.drawerTitle}>Lurk</Text></View>
-              <GlassIconButton systemImage="magnifyingglass" label="Search chats" onPress={() => setSearching(true)} fallback={{ style: styles.headerGlassButton, glyph: '⌕', glyphStyle: styles.menuGlyph }} />
+              <GlassCircleButton systemImage="magnifyingglass" glyph="⌕" label="Search chats" size={44} onPress={() => setSearching(true)} />
             </>
           )}
         </View>
@@ -310,7 +311,7 @@ function LurkApp() {
       <Animated.View style={[styles.main, { transform: [{ translateX: drawerX }] }]}>
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <GlassIconButton systemImage="line.3.horizontal" label="Open chats" onPress={() => setDrawer(!openRef.current)} fallback={{ style: styles.headerGlassButton, glyph: '☰', glyphStyle: styles.menuGlyph }} />
+        <GlassCircleButton systemImage="line.3.horizontal" glyph="☰" label="Open chats" onPress={() => setDrawer(!openRef.current)} />
         <View style={styles.headerSpacer} />
         <GlassSurface style={styles.headerPill} glassStyle={styles.headerPillGlass}>
           <GlassIconButton plain systemImage="square.and.pencil" label="New chat" onPress={newChat} fallback={{ style: styles.headerActionButton, glyph: '✎', glyphStyle: styles.newChatGlyph }} />
@@ -357,7 +358,7 @@ function LurkApp() {
               accessibilityLabel="Message Lurk"
             />
             <View style={styles.composerRow}>
-              <GlassIconButton systemImage="plus" label="Add attachment" size="regular" onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} fallback={{ style: styles.composerPlus, glyph: '＋', glyphStyle: styles.composerPlusGlyph }} />
+              <GlassCircleButton systemImage="plus" glyph="＋" label="Add attachment" size={40} iconSize={18} onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} />
               <ModeMenu mode={mode} onChange={setMode} busyLabel={busy ? status : undefined} fallback={{ style: styles.thinkingPill, textStyle: styles.thinkingText }} />
               <View style={styles.composerSpacer}/>
               {busy ? <View style={[styles.sendButton, styles.sendDisabled]}><ActivityIndicator color="#FFFFFF" size="small"/></View> : <GlassIconButton systemImage="arrow.up" label="Send message" prominent isDisabled={!draft.trim()} size="regular" onPress={send} fallback={{ style: [styles.sendButton, !draft.trim() && styles.sendDisabled], glyph: '↑', glyphStyle: styles.sendGlyph }} />}
@@ -396,7 +397,7 @@ const styles = StyleSheet.create({
   newChatPill: { height: 54, paddingHorizontal: 24, borderRadius: 27, backgroundColor: '#7C3AED', flexDirection: 'row', alignItems: 'center', gap: 10, shadowColor: '#7C3AED', shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 4 } },
   newChatPillText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
   headerSpacer: { flex: 1 },
-  headerPill: { height: 54, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, borderRadius: 27, backgroundColor: '#29292D', borderWidth: 1, borderColor: '#45454B' },
+  headerPill: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, borderRadius: 24, overflow: 'hidden', backgroundColor: '#29292D', borderWidth: 1, borderColor: '#45454B' },
   headerPillGlass: { backgroundColor: 'transparent', borderColor: 'rgba(255,255,255,0.12)' },
   composerCard: { borderRadius: 26, borderWidth: 1, borderColor: '#3A3A40', backgroundColor: '#1C1C1F', paddingHorizontal: 12, paddingTop: 12, paddingBottom: 9 },
   composerInput: { color: '#FAFAFA', fontSize: 17, lineHeight: 22, minHeight: 26, maxHeight: 132, paddingTop: 2, paddingBottom: 2, paddingHorizontal: 6, textAlignVertical: 'top' },
@@ -423,7 +424,7 @@ const styles = StyleSheet.create({
   headerGlassButton: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 28, backgroundColor: '#29292D', borderWidth: 1, borderColor: '#55555B', shadowColor: '#FFFFFF', shadowOpacity: 0.10, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 5 },
   menuGlyph: { color: '#F4F4F5', fontSize: 23, lineHeight: 27 },
   headerActions: { minWidth: 104, height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingHorizontal: 8, borderRadius: 28, backgroundColor: '#29292D', borderWidth: 1, borderColor: '#55555B', shadowColor: '#FFFFFF', shadowOpacity: 0.10, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 5 },
-  headerActionButton: { width: 42, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerActionButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   newChatGlyph: { color: '#F4F4F5', fontSize: 27, fontWeight: '500' },
   moreGlyph: { color: '#F4F4F5', fontSize: 19, letterSpacing: 2, fontWeight: '800' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 }, brandLogo: { width: 29, height: 29, borderRadius: 9 }, brandName: { color: '#FAFAFA', fontSize: 19, fontWeight: '700', letterSpacing: -0.4 },

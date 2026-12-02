@@ -1,10 +1,11 @@
 import React from 'react';
 import { Platform, Pressable, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Host, Button, Menu } from '@expo/ui/swift-ui';
-import { buttonStyle, controlSize, labelStyle, tint, disabled as disabledMod } from '@expo/ui/swift-ui/modifiers';
+import { buttonBorderShape, buttonStyle, controlSize, labelStyle, tint, disabled as disabledMod } from '@expo/ui/swift-ui/modifiers';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
 
 const isIOS = Platform.OS === 'ios';
 const glass = isIOS && (() => { try { return isLiquidGlassAvailable(); } catch { return false; } })();
@@ -27,7 +28,7 @@ export function GlassIconButton({ systemImage, label, onPress, prominent, accent
         systemImage={systemImage as any}
         label={label}
         onPress={() => { tap(); onPress(); }}
-        modifiers={[buttonStyle(style), labelStyle('iconOnly'), controlSize(size), ...(prominent ? [tint(accent)] : [tint('#FFFFFF')]), ...(isDisabled ? [disabledMod(true)] : [])]}
+        modifiers={[buttonStyle(style), buttonBorderShape('circle'), labelStyle('iconOnly'), controlSize(size), ...(prominent ? [tint(accent)] : [tint('#FFFFFF')]), ...(isDisabled ? [disabledMod(true)] : [])]}
       />
     </Host>
   );
@@ -92,5 +93,24 @@ export function ModeMenu({ mode, onChange, busyLabel, fallback }: {
         ))}
       </Menu>
     </Host>
+  );
+}
+
+/** Perfectly round header button (fixed square frame, so it can never stretch into an oval). Liquid Glass on iOS 26+. */
+export function GlassCircleButton({ systemImage, glyph, label, onPress, size = 48, iconSize = 20, color = '#F4F4F5' }: {
+  systemImage: string; glyph: string; label: string; onPress: () => void; size?: number; iconSize?: number; color?: string;
+}) {
+  const r = size / 2;
+  const frame: ViewStyle = { width: size, height: size, borderRadius: r, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' };
+  const icon = isIOS
+    ? <SymbolView name={systemImage as any} size={iconSize} tintColor={color} />
+    : <Text style={{ color, fontSize: iconSize, textAlign: 'center' }}>{glyph}</Text>;
+  return (
+    <Pressable onPress={() => { tap(); onPress(); }} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}
+      style={({ pressed }) => [{ width: size, height: size, borderRadius: r, transform: [{ scale: pressed ? 0.94 : 1 }] }]}>
+      {glass
+        ? <GlassView glassEffectStyle="regular" colorScheme="dark" isInteractive style={frame}>{icon}</GlassView>
+        : <View style={[frame, { backgroundColor: '#29292D', borderWidth: 1, borderColor: '#45454B' }]}>{icon}</View>}
+    </Pressable>
   );
 }

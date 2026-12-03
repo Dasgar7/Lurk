@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, Pressable, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Host, Button, Menu } from '@expo/ui/swift-ui';
 import { buttonBorderShape, buttonStyle, controlSize, labelStyle, tint, disabled as disabledMod } from '@expo/ui/swift-ui/modifiers';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -111,6 +111,28 @@ export function GlassCircleButton({ systemImage, glyph, label, onPress, size = 4
       {glass
         ? <GlassView glassEffectStyle="regular" colorScheme="dark" isInteractive style={frame}>{icon}</GlassView>
         : <View style={[frame, { backgroundColor: '#29292D', borderWidth: 1, borderColor: '#45454B' }]}>{icon}</View>}
+    </Pressable>
+  );
+}
+
+/** Big round send button (fixed square frame, ChatGPT-style). Shows a spinner while busy. */
+export function SendButton({ onPress, isDisabled, busy, size = 44, accent = '#7C3AED' }: {
+  onPress: () => void; isDisabled?: boolean; busy?: boolean; size?: number; accent?: string;
+}) {
+  const off = isDisabled || busy;
+  const frame: ViewStyle = { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: busy ? '#3A3A3F' : isDisabled ? '#3A3A3F' : accent };
+  const color = isDisabled && !busy ? '#8E8E93' : '#FFFFFF';
+  const iconSize = Math.round(size * 0.46);
+  return (
+    <Pressable onPress={() => { if (off) return; tap(); onPress(); }} disabled={off} accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !!off, busy: !!busy }} hitSlop={8}
+      style={({ pressed }) => [{ width: size, height: size, borderRadius: size / 2, transform: [{ scale: pressed && !off ? 0.92 : 1 }] }]}>
+      <View style={frame}>
+        {busy
+          ? <ActivityIndicator color="#FFFFFF" size="small" />
+          : isIOS
+            ? <SymbolView name={'arrow.up' as any} size={iconSize} weight="bold" tintColor={color} />
+            : <Text style={{ color, fontSize: iconSize + 4, fontWeight: '700', lineHeight: iconSize + 8, textAlign: 'center' }}>↑</Text>}
+      </View>
     </Pressable>
   );
 }

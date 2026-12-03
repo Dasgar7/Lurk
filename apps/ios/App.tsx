@@ -21,7 +21,7 @@ import {
   View,
   Alert,
 } from 'react-native';
-import { GlassCircleButton, GlassIconButton, GlassMenu, GlassSurface, GlassTextButton, ModeMenu, type ChatMode } from './NativeControls';
+import { GlassCircleButton, GlassIconButton, GlassMenu, GlassSurface, GlassTextButton, ModeMenu, SendButton, type ChatMode } from './NativeControls';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -361,7 +361,7 @@ function LurkApp() {
               <GlassCircleButton systemImage="plus" glyph="＋" label="Add attachment" size={40} iconSize={18} onPress={() => Alert.alert('Add to message', 'Image and file attachments are not enabled in this native build yet.')} />
               <ModeMenu mode={mode} onChange={setMode} busyLabel={busy ? status : undefined} fallback={{ style: styles.thinkingPill, textStyle: styles.thinkingText }} />
               <View style={styles.composerSpacer}/>
-              {busy ? <View style={[styles.sendButton, styles.sendDisabled]}><ActivityIndicator color="#FFFFFF" size="small"/></View> : <GlassIconButton systemImage="arrow.up" label="Send message" prominent isDisabled={!draft.trim()} size="regular" onPress={send} fallback={{ style: [styles.sendButton, !draft.trim() && styles.sendDisabled], glyph: '↑', glyphStyle: styles.sendGlyph }} />}
+              <SendButton busy={busy} isDisabled={!draft.trim()} onPress={send} size={46} />
             </View>
           </GlassSurface>
         </View>

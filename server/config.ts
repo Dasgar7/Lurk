@@ -75,7 +75,7 @@ export const config: ServerConfig = {
   geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   geminiImageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-lite-image',
-  geminiTtsModel: process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts',
+  geminiTtsModel: process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
   kimiApiEndpoint: process.env.KIMI_API_ENDPOINT || 'https://integrate.api.nvidia.com/v1/chat/completions',
   kimiApiKey: (process.env.NVIDIA_API_KEY || process.env.KIMI_API_KEY || '').trim(),
   kimiModel: process.env.KIMI_MODEL || 'moonshotai/kimi-k2.6',

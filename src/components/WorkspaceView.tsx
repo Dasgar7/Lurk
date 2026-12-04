@@ -21,7 +21,6 @@ import {
   MoreHorizontal,
   ArrowLeft,
   ArrowUp,
-  Mic,
   PhoneCall,
   PhoneOff,
   Plus,
@@ -443,6 +442,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [voiceNotice, setVoiceNotice] = useState<string>('');
   const recognitionRef = useRef<any>(null);
   const voiceCallRef = useRef(false);
+  const agentBusyRef = useRef(isAgentBusy);
+  const voiceTranscriptRef = useRef('');
+  agentBusyRef.current = isAgentBusy;
   const voiceSubmitTimerRef = useRef<number | null>(null);
   const lastSpokenStepRef = useRef<string>('');
   const lastSpokenReplyRef = useRef<string>('');
@@ -459,9 +461,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     utterance.lang = 'en-US';
     utterance.rate = 1;
     utterance.onend = () => {
-      if (!voiceCallRef.current || isAgentBusy) return;
+      if (!voiceCallRef.current || agentBusyRef.current) return;
       window.setTimeout(() => {
-        if (voiceCallRef.current && !isListening) startVoiceRecognition();
+        if (voiceCallRef.current && !agentBusyRef.current) startVoiceRecognition();
       }, 250);
     };
     window.speechSynthesis.speak(utterance);
@@ -475,7 +477,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       voiceCallRef.current = false;
       return;
     }
-    if (!voiceCallRef.current || recognitionRef.current) return;
+    if (!voiceCallRef.current || recognitionRef.current || agentBusyRef.current) return;
     try {
       const recognition = new SpeechRec();
       recognition.continuous = true;
@@ -488,25 +490,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           if (event.results[i].isFinal) finalTranscript += event.results[i][0]?.transcript || '';
         }
         if (!finalTranscript.trim()) return;
-        setChatInput((prev) => prev + (prev.trim() ? ' ' : '') + finalTranscript.trim());
+        voiceTranscriptRef.current = voiceTranscriptRef.current + (voiceTranscriptRef.current.trim() ? ' ' : '') + finalTranscript.trim();
+        setChatInput(voiceTranscriptRef.current);
         if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
         voiceSubmitTimerRef.current = window.setTimeout(() => {
           recognition.stop();
           recognitionRef.current = null;
           setIsListening(false);
           setVoiceNotice('Sending your request…');
-          setChatInput((current) => {
-            const spoken = current.trim();
-            if (spoken && !isAgentBusy) {
-              window.setTimeout(() => {
-                onUserTyping?.();
-                onIterateProject(spoken);
-                setVoiceNotice('Lurk is working…');
-              }, 0);
-              return '';
-            }
-            return current;
-          });
+          const spoken = voiceTranscriptRef.current.trim();
+          voiceTranscriptRef.current = '';
+          if (spoken && !agentBusyRef.current) {
+            setChatInput('');
+            onUserTyping?.();
+            onIterateProject(spoken);
+            setVoiceNotice('Lurk is working…');
+          }
         }, 1250);
       };
       recognition.onerror = (event: any) => {
@@ -519,7 +518,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       recognition.onend = () => {
         setIsListening(false);
         recognitionRef.current = null;
-        if (voiceCallRef.current && !isAgentBusy && !window.speechSynthesis?.speaking) {
+        if (voiceCallRef.current && !agentBusyRef.current && !window.speechSynthesis?.speaking) {
           window.setTimeout(() => startVoiceRecognition(), 400);
         }
       };
@@ -574,9 +573,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
     window.speechSynthesis?.cancel();
   }, []);
-
-  // Voice call controls
-  const unusedLegacyMicMarker = null;
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);

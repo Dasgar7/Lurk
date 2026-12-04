@@ -46,6 +46,7 @@ const SETTINGS_VERSION = 2;
 
 const IDB_NAME = 'lurk_assets_db_v1';
 const IDB_STORE = 'project_assets';
+const IDB_PROJECT_STORE = 'projects';
 const MAX_ASSET_BYTES = 8 * 1024 * 1024; // 8MB max per asset
 
 function isBinaryAssetFile(f: {
@@ -79,16 +80,60 @@ function openAssetsIdb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB is not supported in this browser'));
       return;
     }
-    const req = indexedDB.open(IDB_NAME, 1);
+    const req = indexedDB.open(IDB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(IDB_STORE)) {
         db.createObjectStore(IDB_STORE, { keyPath: 'key' });
       }
+      if (!db.objectStoreNames.contains(IDB_PROJECT_STORE)) {
+        db.createObjectStore(IDB_PROJECT_STORE, { keyPath: 'key' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () =>
       reject(req.error || new Error('Failed to open IndexedDB'));
+  });
+}
+
+async function loadProjectsFromIdb(): Promise<Project[] | null> {
+  const db = await openAssetsIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_PROJECT_STORE, 'readonly');
+    const req = tx.objectStore(IDB_PROJECT_STORE).get('all');
+    req.onsuccess = () => {
+      const value = req.result?.projects;
+      db.close();
+      resolve(Array.isArray(value) ? value as Project[] : null);
+    };
+    req.onerror = () => {
+      const err = req.error || new Error('IndexedDB project read failed');
+      db.close();
+      reject(err);
+    };
+  });
+}
+
+async function saveProjectsToIdb(projects: Project[]): Promise<void> {
+  const db = await openAssetsIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_PROJECT_STORE, 'readwrite');
+    tx.objectStore(IDB_PROJECT_STORE).put({
+      key: 'all',
+      projects,
+      updatedAt: Date.now(),
+    });
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => {
+      const err = tx.error || new Error('IndexedDB project write failed');
+      db.close();
+      reject(err);
+    };
+    tx.onabort = () => {
+      const err = tx.error || new Error('IndexedDB project write aborted');
+      db.close();
+      reject(err);
+    };
   });
 }
 
@@ -849,6 +894,7 @@ export default function App() {
     } catch {}
   };
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [projectsHydrated, setProjectsHydrated] = useState(false);
 
 
   // Refresh the live free-model catalogue at startup without overriding the user's Auto default.
@@ -858,91 +904,86 @@ export default function App() {
 
   const timersRef = useRef<number[]>([]);
 
-  // Hydrate base64 assets from IndexedDB on initial mount
+  // Restore projects from IndexedDB; migrate the previous localStorage copy once.
   useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const storedProjects = await loadProjectsFromIdb();
+        if (cancelled) return;
+        if (storedProjects) {
+          setProjects(storedProjects);
+        } else {
+          const legacy = projects;
+          if (legacy.length) await saveProjectsToIdb(legacy);
+          try { localStorage.removeItem(STORAGE_KEY_PROJECTS); } catch {}
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setStorageError(`Could not restore projects from browser storage: ${msg}`);
+        }
+      } finally {
+        if (!cancelled) setProjectsHydrated(true);
+      }
+    })();
+    return () => { cancelled = true; };
+    // Run once: projects here are the legacy localStorage snapshot for migration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist complete project data in IndexedDB, not localStorage. This includes
+  // chat history and source files, preventing localStorage quota failures.
+  useEffect(() => {
+    if (!projectsHydrated) return;
+    void (async () => {
+      try {
+        for (const proj of projects) {
+          for (const f of proj.files) {
+            if (isBinaryAssetFile(f) && f.content) {
+              const bytes = estimateBase64Bytes(f.content);
+              if (bytes > MAX_ASSET_BYTES) {
+                setStorageError(`Asset "${f.path}" exceeds the 8MB per-asset limit.`);
+                continue;
+              }
+              await saveAssetToIdb(proj.id, f);
+            }
+          }
+        }
+        await saveProjectsToIdb(projects);
+        setStorageError((current) =>
+          current?.includes('localStorage quota exceeded') ? null : current
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setStorageError(`Could not save projects to browser storage: ${msg}`);
+      }
+    })();
+  }, [projects, projectsHydrated]);
+
+  // Hydrate media content separately from the IndexedDB asset store.
+  useEffect(() => {
+    if (!projectsHydrated) return;
     let cancelled = false;
     void (async () => {
       try {
         const assetMap = await loadAllAssetsFromIdb();
         if (cancelled || assetMap.size === 0) return;
-        setProjects((prev) =>
-          prev.map((proj) => {
-            let changed = false;
-            const nextFiles = proj.files.map((f) => {
-              if (!isBinaryAssetFile(f) || f.content) return f;
-              const stored = assetMap.get(makeAssetIdbKey(proj.id, f.path));
-              if (!stored || !stored.content) return f;
-              changed = true;
-              return {
-                ...f,
-                encoding: 'base64' as const,
-                mimeType: stored.mimeType || f.mimeType,
-                content: stored.content,
-              };
-            });
-            return changed ? { ...proj, files: nextFiles } : proj;
-          })
-        );
+        setProjects((prev) => prev.map((proj) => {
+          let changed = false;
+          const nextFiles = proj.files.map((f) => {
+            if (!isBinaryAssetFile(f) || f.content) return f;
+            const stored = assetMap.get(makeAssetIdbKey(proj.id, f.path));
+            if (!stored?.content) return f;
+            changed = true;
+            return { ...f, encoding: 'base64' as const, mimeType: stored.mimeType || f.mimeType, content: stored.content };
+          });
+          return changed ? { ...proj, files: nextFiles } : proj;
+        }));
       } catch {}
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Persist projects: binary assets go to IndexedDB (keyed by projectId + path), metadata + text code go to localStorage
-  useEffect(() => {
-    void (async () => {
-      for (const proj of projects) {
-        for (const f of proj.files) {
-          if (isBinaryAssetFile(f) && f.content) {
-            const bytes = estimateBase64Bytes(f.content);
-            if (bytes > MAX_ASSET_BYTES) {
-              setStorageError(
-                `Asset "${f.path}" is ${(bytes / (1024 * 1024)).toFixed(
-                  2
-                )}MB, which exceeds the 8MB maximum per-asset limit.`
-              );
-              continue;
-            }
-            try {
-              await saveAssetToIdb(proj.id, f);
-            } catch (idbErr: unknown) {
-              const msg =
-                idbErr instanceof Error ? idbErr.message : String(idbErr);
-              setStorageError(
-                `Storage quota error saving asset "${f.path}" to IndexedDB: ${msg}`
-              );
-            }
-          }
-        }
-      }
-    })();
-
-    try {
-      const lightweightProjects = projects.map((proj) => ({
-        ...proj,
-        files: proj.files.map((f) =>
-          isBinaryAssetFile(f)
-            ? {
-                ...f,
-                encoding: 'base64' as const,
-                content: '',
-              }
-            : f
-        ),
-      }));
-      localStorage.setItem(
-        STORAGE_KEY_PROJECTS,
-        JSON.stringify(lightweightProjects)
-      );
-    } catch (lsErr: unknown) {
-      const msg = lsErr instanceof Error ? lsErr.message : String(lsErr);
-      setStorageError(
-        `Browser localStorage quota exceeded while saving projects (${msg}). Media assets are stored in IndexedDB.`
-      );
-    }
-  }, [projects]);
+    return () => { cancelled = true; };
+  }, [projectsHydrated]);
 
   useEffect(() => {
     try {

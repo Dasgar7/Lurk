@@ -95,7 +95,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 64), 220)}px`;
   }, [prompt]);
 
-  const handleToggleMic = () => {
+  const handleToggleVoiceCall = () => {
     if (isVoiceCallActive) {
       setIsVoiceCallActive(false);
       recognitionRef.current?.stop();
@@ -159,6 +159,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
       };
       recognition.start();
       recognitionRef.current = recognition;
+    } catch {
+      setVoiceNotice('Could not start the microphone. Check permission and try again.');
+    }
+  };
+
+  const handlePushToTalk = () => {
+    if (isAgentBusy || isListening) return;
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceNotice('Voice input is not supported in this browser. Try Safari or Chrome.');
+      return;
+    }
+    try {
+      const recognition = new SpeechRec();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+      recognition.onstart = () => { setIsListening(true); setVoiceNotice('Listening for your message…'); };
+      recognition.onresult = (event: any) => {
+        const spoken = Array.from(event.results || []).map((r: any) => r[0]?.transcript || '').join(' ').trim();
+        if (!spoken) return;
+        setPrompt('');
+        setVoiceNotice('');
+        submitBuild(spoken);
+      };
+      recognition.onerror = () => setVoiceNotice('Microphone unavailable. Check browser permission.');
+      recognition.onend = () => setIsListening(false);
+      recognition.start();
     } catch {
       setVoiceNotice('Could not start the microphone. Check permission and try again.');
     }
@@ -462,7 +490,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 isAgentBusy={isAgentBusy}
                 onSend={() => handleSubmit({ preventDefault: () => {} } as any)}
                 canSend={Boolean(prompt.trim())}
-                onToggleMic={handleToggleMic}
+                onToggleMic={handlePushToTalk}
+                onToggleVoiceCall={handleToggleVoiceCall}
                 isListening={isListening}
                 isVoiceCallActive={isVoiceCallActive}
                 flash={flash}

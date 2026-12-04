@@ -451,6 +451,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const lastSpokenReplyRef = useRef<string>('');
   const isSpeakingRef = useRef(false);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voiceAudioContextRef = useRef<AudioContext | null>(null);
+  const voiceSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const speechQueueRef = useRef<string[]>([]);
   const playNextVoiceReplyRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -517,22 +519,51 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
-  const playVoiceBlob = (blob: Blob) => new Promise<void>((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    audio.preload = 'auto';
-    (audio as any).playsInline = true;
-    voiceAudioRef.current = audio;
-    const finish = (error?: Error) => {
-      URL.revokeObjectURL(url);
-      if (voiceAudioRef.current === audio) voiceAudioRef.current = null;
-      if (error) reject(error); else resolve();
-    };
-    audio.onended = () => finish();
-    audio.onpause = () => { if (!audio.ended && audio.currentTime > 0) finish(); };
-    audio.onerror = () => finish(new Error('Voice audio could not be played.'));
-    audio.play().catch((error) => finish(error instanceof Error ? error : new Error('Audio playback was blocked.')));
-  });
+  const playVoiceBlob = async (blob: Blob) => {
+    const globalWindow = window as any;
+    const context = voiceAudioContextRef.current || globalWindow.__lurkVoiceAudioContext || null;
+    if (context) {
+      voiceAudioContextRef.current = context;
+      await context.resume().catch(() => {});
+      const encoded = await blob.arrayBuffer();
+      const decoded = await context.decodeAudioData(encoded.slice(0));
+      if (!voiceCallRef.current) return;
+      await new Promise<void>((resolve, reject) => {
+        const source = context.createBufferSource();
+        source.buffer = decoded;
+        source.connect(context.destination);
+        voiceSourceRef.current = source;
+        source.onended = () => {
+          if (voiceSourceRef.current === source) voiceSourceRef.current = null;
+          resolve();
+        };
+        try {
+          source.start(0);
+        } catch (error) {
+          if (voiceSourceRef.current === source) voiceSourceRef.current = null;
+          reject(error instanceof Error ? error : new Error('Voice playback could not start.'));
+        }
+      });
+      return;
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      (audio as any).playsInline = true;
+      voiceAudioRef.current = audio;
+      const finish = (error?: Error) => {
+        URL.revokeObjectURL(url);
+        if (voiceAudioRef.current === audio) voiceAudioRef.current = null;
+        if (error) reject(error); else resolve();
+      };
+      audio.onended = () => finish();
+      audio.onpause = () => { if (!audio.ended && audio.currentTime > 0) finish(); };
+      audio.onerror = () => finish(new Error('Voice audio could not be played.'));
+      audio.play().catch((error) => finish(error instanceof Error ? error : new Error('Audio playback was blocked.')));
+    });
+  };
 
   const playNextVoiceReply = async () => {
     if (!voiceCallRef.current || isSpeakingRef.current) return;
@@ -637,6 +668,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       recognitionRef.current = null;
       if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
       speechQueueRef.current = [];
+      voiceSourceRef.current?.stop();
+      voiceSourceRef.current = null;
       voiceAudioRef.current?.pause();
       voiceAudioRef.current = null;
       isSpeakingRef.current = false;
@@ -646,6 +679,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       return;
     }
     setVoiceNotice('');
+    const globalWindow = window as any;
+    const AudioContextCtor = globalWindow.AudioContext || globalWindow.webkitAudioContext;
+    if (AudioContextCtor) {
+      const context = globalWindow.__lurkVoiceAudioContext || new AudioContextCtor();
+      globalWindow.__lurkVoiceAudioContext = context;
+      voiceAudioContextRef.current = context;
+      if (context.state === 'suspended') void context.resume().catch(() => {});
+    }
     setIsVoiceCallActive(true);
     voiceCallRef.current = true;
     startVoiceRecognition();
@@ -686,6 +727,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     recognitionRef.current?.stop();
     if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
     speechQueueRef.current = [];
+    voiceSourceRef.current?.stop();
+    voiceSourceRef.current = null;
     voiceAudioRef.current?.pause();
     voiceAudioRef.current = null;
     isSpeakingRef.current = false;

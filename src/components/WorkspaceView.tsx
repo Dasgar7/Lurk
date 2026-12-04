@@ -1973,35 +1973,36 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Right Group: Microphone & Send Button */}
+                    {/* One composer action: voice when empty, send when text is entered */}
                     <div className="flex items-center gap-1 shrink-0">
-                      {/* Microphone Button: small, simple icon button */}
-                      <button
-                        type="button"
-                        disabled={isAgentBusy && !isVoiceCallActive}
-                        onClick={handleToggleMic}
-                        aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
-                        title={isVoiceCallActive ? 'End voice call' : 'Talk with Lurk'}
-                        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${
-                          isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
-                      </button>
-
-                      {/* Send Button: compact square or softly rounded button */}
-                      <button
-                        type="submit"
-                        disabled={!chatInput.trim() || isAgentBusy}
-                        aria-label="Send"
-                        className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-violet-500 active:bg-violet-700 cursor-pointer"
-                      >
-                        {isAgentBusy ? (
-                          <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
-                        )}
-                      </button>
+                      {chatInput.trim() ? (
+                        <button
+                          type="submit"
+                          disabled={isAgentBusy}
+                          aria-label="Send"
+                          title="Send message"
+                          className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-violet-500 active:bg-violet-700 cursor-pointer"
+                        >
+                          {isAgentBusy ? (
+                            <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
+                          )}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isAgentBusy && !isVoiceCallActive}
+                          onClick={handleToggleMic}
+                          aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
+                          title={isVoiceCallActive ? 'End voice call' : 'Talk with Lurk'}
+                          className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${
+                            isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </form>

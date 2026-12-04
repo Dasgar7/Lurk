@@ -1,5 +1,5 @@
 import React from 'react';
-import { PhoneCall, PhoneOff, ArrowUp, Loader2 } from 'lucide-react';
+import { PhoneCall, PhoneOff, Mic, ArrowUp, Loader2 } from 'lucide-react';
 
 export type EffortStep = 'low' | 'medium' | 'high' | 'max';
 
@@ -14,6 +14,7 @@ export interface EffortControlProps {
   onSend?: () => void;
   canSend?: boolean;
   onToggleMic?: () => void;
+  onToggleVoiceCall?: () => void;
   isListening?: boolean;
   isVoiceCallActive?: boolean;
   flash?: boolean;
@@ -30,6 +31,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
   onSend,
   canSend = true,
   onToggleMic,
+  onToggleVoiceCall,
   isListening = false,
   isVoiceCallActive = false,
   className = '',
@@ -49,19 +51,33 @@ export const EffortControl: React.FC<EffortControlProps> = ({
       >
         {isAgentBusy ? <Loader2 className="w-[18px] h-[18px] animate-spin" /> : <ArrowUp className="w-5 h-5" strokeWidth={2.25} />}
       </button>
-    ) : onToggleMic ? (
-      <button
-        type="button"
-        disabled={isAgentBusy && !isVoiceCallActive}
-        aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
-        title={isVoiceCallActive ? 'End voice call' : 'Talk with Lurk'}
-        onClick={onToggleMic}
-        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${
-          isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'
-        }`}
-      >
-        {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
-      </button>
-    ) : null}
+    ) : (
+      <div className="inline-flex items-center gap-1">
+        {onToggleMic && (
+          <button
+            type="button"
+            disabled={isAgentBusy}
+            onClick={onToggleMic}
+            aria-label={isListening ? 'Listening for your message' : 'Speak a message to Lurk'}
+            title="Speak a message (text reply)"
+            className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 ${isListening ? 'bg-white/10 text-violet-300' : 'bg-transparent text-white hover:bg-white/[0.06]'}`}
+          >
+            <Mic className="w-5 h-5" />
+          </button>
+        )}
+        {onToggleVoiceCall && (
+          <button
+            type="button"
+            disabled={isAgentBusy && !isVoiceCallActive}
+            onClick={onToggleVoiceCall}
+            aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
+            title={isVoiceCallActive ? 'End voice call' : 'Voice call (spoken replies)'}
+            className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'}`}
+          >
+            {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
+          </button>
+        )}
+      </div>
+: null}
   </div>
 );

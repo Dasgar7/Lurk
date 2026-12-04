@@ -3591,6 +3591,7 @@ const REACT_ALLOWED_DEPENDENCIES: Record<string, string> = {
   clsx: "^2.1.1",
   "date-fns": "^4.1.0",
   firebase: "^11.1.0",
+  three: "^0.162.0",
 };
 
 interface ParsedFileImport {
@@ -5910,7 +5911,7 @@ async function startServer() {
     | { type: "browser"; action: string; selector?: string; value?: string }
     | { type: "thinking"; message: string; summary?: string };
 
-  const REACT_WRITE_SYSTEM_PROMPT = `You are Lurk's senior full-stack engineer. Output ONLY the FILE block for the one requested path. TypeScript with explicit prop interfaces, no \`any\`, function components, hooks, small focused components. Tailwind utility classes only from the default theme (arbitrary values allowed; no tailwind.config customization). Mobile-first responsive, accessible (labels, aria, focus states, keyboard), loading/empty/error states, form validation. Use react-router-dom's HashRouter (the preview has no server routing). Persist user data with a src/lib/storage.ts adapter around localStorage (so a real backend can replace it later). Icons from lucide-react. NO external images (use gradients, SVG, emoji), NO lorem ipsum, NO fake buttons or fake APIs: every control must do something real. Only import packages listed in package.json.`;
+  const REACT_WRITE_SYSTEM_PROMPT = `You are Lurk's senior full-stack engineer. Output ONLY the FILE block for the one requested path. TypeScript with explicit prop interfaces, no `any`, function components, hooks, small focused components. Tailwind utility classes only from the default theme (arbitrary values allowed; no tailwind.config customization). Mobile-first responsive, accessible (labels, aria, focus states, keyboard), loading/empty/error states, form validation. Use react-router-dom's HashRouter (the preview has no server routing). Persist substantial project data with IndexedDB and localStorage only for tiny preferences. Icons from lucide-react. Three.js is permitted when listed in package.json: use normal ES module imports such as \`import * as THREE from "three"\`, implement 3D scenes in dedicated components, initialize and dispose renderer/geometries/materials/animation loops with React lifecycle cleanup, handle resize and WebGL failures, and ensure the scene is visible immediately. A user asking to build an app or 3D object wants a runnable project and live preview, NEVER a tutorial or raw code dump in chat. NO lorem ipsum, NO fake buttons or fake APIs: every control must do something real. Only import packages listed in package.json.`;
 
   function sortReactPlannedFiles(files: PlannedFileSpec[]): PlannedFileSpec[] {
     const getRank = (filePath: string): number => {
@@ -6325,10 +6326,10 @@ Output ONLY a single <<<META>>>...<<<END_META>>> JSON block (NO <<<FILE>>> block
 <<<END_META>>>
 RULES:
 - projectType must be "App", "2D Game", or "3D Game".
-- kind: MUST be "react" for apps, websites, dashboards, and tools. Games MUST be "static" unless the user explicitly requests React.
-- dependencies: When kind is "react", declare dependencies. MUST only be selected from the allowed whitelist: react, react-dom, react-router-dom, lucide-react, framer-motion, recharts, zustand, clsx, date-fns, firebase. (Any other package is forbidden).
+- kind: MUST be "react" for apps, websites, dashboards, tools, and ALL 3D projects or Three.js/WebGL scenes. Use "static" only for simple 2D games or single-file-style experiences where the user has not requested a framework.
+- dependencies: When kind is "react", declare dependencies. Allowed packages: react, react-dom, react-router-dom, lucide-react, framer-motion, recharts, zustand, clsx, date-fns, firebase, three. For Three.js projects, include "three": "^0.162.0" in package.json and use ES module imports; do not use CDN script tags.
 - files for kind "react": Vite-style layout in this exact order: package.json, index.html, src/index.css, src/types/*.ts, src/lib/*.ts, src/hooks/*.ts, leaf components, composed components, pages, src/App.tsx, src/main.tsx, README.md (max 14 files total).
-- files for kind "static": "index.html" first, then "styles.css", then classic ".js" file(s) in load order (max 6 files total; no ES modules, no bundler).
+- files for kind "static": "index.html" first, then "styles.css", then classic ".js" file(s) in load order (max 6 files total; no ES modules, no bundler). This static restriction never applies to 3D/Three.js projects.
 - Plan independently before asking the user for anything. Produce 5–10 concrete, ordered implementation and verification todos. Cover requirements, architecture, assets/data, core implementation, interactions, responsive/accessibility, error states, and browser verification as applicable. Do not reveal private chain-of-thought; put only actionable work items in todos and concise rationale in summary. Never pause for user confirmation unless a genuinely blocking decision or credential is required.
 - tools is an array of tool calls to run BEFORE writing code. Default to []! Request a tool ONLY when specifically essential:
   * {"type":"web_search","query":"..."} — ONLY when the idea needs real-world facts, current info, or external API details (max 2).
@@ -6371,8 +6372,14 @@ RULES:
   * {"type":"audio","text":"...","filename":"name.wav"} ONLY for spoken voice/narration (max 2).`;
 
   function normalizeGeneratePlan(rawMeta: any, prompt: string): StepPlanData {
+    const lowerPrompt = prompt.toLowerCase();
+    const isThreeDRequest =
+      /\b(3d|three\s?\.?(?:js)?|threejs|webgl|three-dimensional|three dimensional)\b/i.test(prompt) ||
+      /\b(3d|three)\b.{0,32}\b(scene|model|bike|bicycle|motorcycle|car|vehicle|world|environment|object)\b/i.test(prompt);
     const projectType: "App" | "2D Game" | "3D Game" =
-      rawMeta?.projectType === "3D Game" || rawMeta?.projectType === "2D Game"
+      isThreeDRequest
+        ? "3D Game"
+        : rawMeta?.projectType === "3D Game" || rawMeta?.projectType === "2D Game"
         ? rawMeta.projectType
         : "App";
 
@@ -6380,7 +6387,6 @@ RULES:
       rawMeta?.kind === "react" || rawMeta?.kind === "static"
         ? rawMeta.kind
         : undefined;
-    const lowerPrompt = prompt.toLowerCase();
     const mentionsReact =
       lowerPrompt.includes("react") ||
       lowerPrompt.includes("tsx") ||
@@ -6390,12 +6396,14 @@ RULES:
       projectType === "3D Game" ||
       /\b(game|arcade|platformer|rpg|shooter)\b/i.test(prompt);
 
-    const kind: "react" | "static" =
-      explicitKind !== undefined
-        ? explicitKind
-        : isGame && !mentionsReact
-        ? "static"
-        : "react";
+    // Three.js scenes require a module-aware project and must never be downgraded to static HTML.
+    const kind: "react" | "static" = isThreeDRequest
+      ? "react"
+      : explicitKind !== undefined
+      ? explicitKind
+      : isGame && !mentionsReact
+      ? "static"
+      : "react";
 
     let rawFiles: PlannedFileSpec[] = [];
     if (Array.isArray(rawMeta?.files)) {
@@ -6446,6 +6454,13 @@ RULES:
                 : REACT_ALLOWED_DEPENDENCIES[dep];
           }
         }
+      }
+      if (isThreeDRequest) {
+        dependencies.three = REACT_ALLOWED_DEPENDENCIES.three;
+        byPath.set("src/components/ThreeScene.tsx", {
+          path: "src/components/ThreeScene.tsx",
+          purpose: "Three.js scene setup, responsive WebGL renderer, camera, lighting, interactive object geometry, and safe lifecycle cleanup",
+        });
       }
 
       // 2. Ensure essential React files
@@ -8353,7 +8368,7 @@ complete repaired code
         } else {
           currentStepId = "plan";
           planData = await runStepWithRetry("plan", jobStartMs, async (attempt) => {
-            const planUserPrompt = `User Idea: "${prompt}"\n\n${designBrief}${existingContext}\n\nOutput ONLY the <<<META>>>...<<<END_META>>> JSON block with projectName, projectType, summary, todos, suggestions, tools (only if needed), and files (index.html first, then styles.css, then JS, max 6 files).`;
+            const planUserPrompt = `User Idea: "${prompt}"\n\n${designBrief}${existingContext}\n\nChoose architecture from the user's actual request. Any 3D scene, 3D model, Three.js, WebGL, or interactive 3D object MUST use kind="react", projectType="3D Game", and dependencies including three="^0.162.0". Plan a complete Vite React app with package.json, index.html, src/index.css, dedicated scene/component files, src/App.tsx, and src/main.tsx. Do NOT produce a standalone HTML tutorial or raw code snippet. Output ONLY the <<<META>>>...<<<END_META>>> JSON block with projectName, projectType, kind, dependencies, summary, todos, suggestions, tools, and files.`;
             let rawPlan = "";
             if (useKimi && !(attempt > 0 && canFallbackToGemini)) {
               try {

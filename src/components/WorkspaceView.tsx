@@ -1880,7 +1880,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         type="submit"
                         disabled={!chatInput.trim() || isAgentBusy}
                         aria-label="Send"
-                        className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white text-black shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-zinc-200 active:bg-zinc-300 cursor-pointer"
+                        className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-violet-500 active:bg-violet-700 cursor-pointer"
                       >
                         {isAgentBusy ? (
                           <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />

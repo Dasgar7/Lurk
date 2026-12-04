@@ -2416,7 +2416,7 @@ async function executeKimiCallSingleRoute(
 
   if (route.via === "gemini") {
     try {
-      const fullText = await callGeminiWithBlocks(
+      let fullText = await callGeminiWithBlocks(
         systemPrompt,
         userPrompt,
         route.model,
@@ -2425,12 +2425,33 @@ async function executeKimiCallSingleRoute(
         onReasoning,
         callLabel === "chat" ? 12000 : undefined
       );
+      const hasClosedFile = () =>
+        /<<<FILE(?:\\s+|\\s*:\\s*)[^>]+?>>>[\\s\\S]*?(?:<<<END_FILE>>>|<<<\\/FILE>>>|<<<END>>>)/i.test(fullText);
+      if (expectFileBlock && !hasClosedFile()) {
+        const continuation = await callGeminiWithBlocks(
+          systemPrompt,
+          `The previous generation was cut off before its file block was closed. Continue the exact same file from the last character. Do not repeat the completed prefix. Finish the code and include <<<END_FILE>>>.\\n\\nOriginal task:\\n${userPrompt}\\n\\nPartial output so far:\\n${fullText}`,
+          route.model,
+          (phase, charsOrSec) =>
+            onProgress?.(phase as KimiProgressPhase, charsOrSec),
+          onReasoning
+        );
+        fullText += continuation;
+      }
+      if (expectFileBlock && !hasClosedFile()) {
+        throw new AgentStageError(
+          "truncation",
+          422,
+          `Gemini returned an incomplete file block for ${callLabel}; the output was not accepted as complete.`
+        );
+      }
       return {
         text: fullText,
         finishReason: "stop",
         diagnostic: `gemini completed with ${route.label} (${fullText.length} chars)`,
       };
     } catch (gemErr: unknown) {
+      if (gemErr instanceof AgentStageError) throw gemErr;
       const errMsg =
         gemErr instanceof Error ? gemErr.message : String(gemErr);
       throw new AgentStageError("gemini_error", 500, `Gemini (${route.label}): ${errMsg}`);
@@ -2474,6 +2495,17 @@ async function executeKimiCallSingleRoute(
     let finalFinishReason = first.finishReason;
     let lastDiag = first.diagnostic;
     const hadLengthFinish = first.finishReason === "length";
+    const firstFileOpen = first.content.lastIndexOf("<<<FILE");
+    const firstFileClose = Math.max(
+      first.content.lastIndexOf("<<<END_FILE>>>"),
+      first.content.lastIndexOf("<<</FILE>>>"),
+      first.content.lastIndexOf("<<<END>>>")
+    );
+    const firstHasUnclosedFile =
+      expectFileBlock &&
+      firstFileOpen !== -1 &&
+      (firstFileClose === -1 || firstFileClose < firstFileOpen);
+    const needsContinuation = hadLengthFinish || firstHasUnclosedFile;
 
     if (first.finishReason === "length" && !first.content.trim()) {
       throw new AgentStageError(
@@ -2484,9 +2516,9 @@ async function executeKimiCallSingleRoute(
     }
 
     // Automatic continuation if finish_reason === "length"
-    if (first.finishReason === "length") {
+    if (needsContinuation) {
       console.log(
-        `[${route.label}] finish_reason=length detected; running automatic continuation call...`
+        `[${route.label}] incomplete file output detected (finish_reason=${first.finishReason}); running automatic continuation call...`
       );
       const contMessages = [
         ...baseMessages,
@@ -2494,7 +2526,7 @@ async function executeKimiCallSingleRoute(
         {
           role: "user",
           content:
-            "Continue exactly where you stopped, output only the remainder",
+            "Continue exactly where you stopped. Output only the missing remainder of the same file block, and include the required closing <<<END_FILE>>> marker. Do not restart the file or repeat completed content.",
         },
       ];
       try {
@@ -2526,15 +2558,11 @@ async function executeKimiCallSingleRoute(
     const hasCompleteFileBlock =
       /<<<FILE(?:\s+|\s*:\s*)[^>]+?>>>[\s\S]*?(?:<<<END_FILE>>>|<<<\/FILE>>>|<<<END>>>)/i.test(
         fullText
-      ) ||
-      (finalFinishReason !== "length" &&
-        (/<<<FILE(?:\s+|\s*:\s*)[^>]+?>>>[\s\S]+/i.test(fullText) ||
-          /<!DOCTYPE\s+html[\s\S]*<\/html>/i.test(fullText) ||
-          /```[a-zA-Z]*\s*\n[\s\S]+```/.test(fullText)));
+      );
 
     if (
-      (hadLengthFinish || finalFinishReason === "length") &&
-      (!fullText.trim() || (expectFileBlock && !hasCompleteFileBlock))
+      !fullText.trim() ||
+      (expectFileBlock && !hasCompleteFileBlock)
     ) {
       throw new AgentStageError(
         "kimi_thinking_budget",

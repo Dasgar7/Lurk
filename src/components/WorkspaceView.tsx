@@ -699,7 +699,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     // Build-step labels and transient status text (Connecting/Working/etc.) stay silent.
     if (isAgentBusy) return;
     const finalReply = latestAssistant?.content?.trim() || '';
-    const isTransientStatus = /^(connecting|working|thinking|listening|starting your task|lurk is (working|replying)|please wait)[.!…\s]*$/i.test(finalReply);
+    const isTransientStatus = /^(connecting|working|thinking|listening|starting your task|lurk is (working|replying)|please wait|voice (is )?(on|off|started|stopped)|microphone (is )?(on|off)|mic (is )?(on|off)|stop|call (ended|started))[.!…\s]*$/i.test(finalReply);
     const replyKey = String(latestAssistant?.id || '') + ':' + finalReply;
     if (finalReply && !isTransientStatus && finalReply !== 'Thinking…' && replyKey !== lastSpokenReplyRef.current) {
       lastSpokenReplyRef.current = replyKey;

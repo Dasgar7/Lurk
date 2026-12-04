@@ -113,6 +113,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       return;
     }
     try {
+      const globalWindow = window as any;
+      const AudioContextCtor = globalWindow.AudioContext || globalWindow.webkitAudioContext;
+      if (AudioContextCtor) {
+        const context = globalWindow.__lurkVoiceAudioContext || new AudioContextCtor();
+        globalWindow.__lurkVoiceAudioContext = context;
+        if (context.state === 'suspended') void context.resume().catch(() => {});
+      }
       voiceTranscriptRef.current = '';
       const recognition = new SpeechRec();
       recognition.continuous = true;

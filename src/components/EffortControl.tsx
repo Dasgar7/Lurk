@@ -35,39 +35,33 @@ export const EffortControl: React.FC<EffortControlProps> = ({
   className = '',
 }) => (
   <div className={`relative inline-flex items-center gap-1 ${className}`}>
-    {onToggleMic && (
+    {canSend && onSend ? (
       <button
         type="button"
+        onClick={onSend}
         disabled={isAgentBusy}
+        aria-label="Send"
+        title="Send message"
+        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 ${
+          !isAgentBusy ? 'hover:bg-violet-500 active:bg-violet-700 cursor-pointer' : 'opacity-35 cursor-not-allowed'
+        }`}
+        style={{ WebkitTapHighlightColor: 'transparent' }}
+      >
+        {isAgentBusy ? <Loader2 className="w-[18px] h-[18px] animate-spin" /> : <ArrowUp className="w-5 h-5" strokeWidth={2.25} />}
+      </button>
+    ) : onToggleMic ? (
+      <button
+        type="button"
+        disabled={isAgentBusy && !isVoiceCallActive}
         aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
+        title={isVoiceCallActive ? 'End voice call' : 'Talk with Lurk'}
         onClick={onToggleMic}
-        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
-          isVoiceCallActive ? 'text-violet-300' : 'text-white'
+        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${
+          isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'
         }`}
       >
         {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
       </button>
-    )}
-
-    {onSend && (
-      <button
-        type="button"
-        onClick={onSend}
-        disabled={!canSend || isAgentBusy}
-        aria-label="Send"
-        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 ${
-          canSend && !isAgentBusy
-            ? 'hover:bg-violet-500 active:bg-violet-700 cursor-pointer'
-            : 'opacity-35 cursor-not-allowed pointer-events-none'
-        }`}
-        style={{ WebkitTapHighlightColor: 'transparent' }}
-      >
-        {isAgentBusy ? (
-          <Loader2 className="w-[18px] h-[18px] animate-spin" />
-        ) : (
-          <ArrowUp className="w-5 h-5" strokeWidth={2.25} />
-        )}
-      </button>
-    )}
+    ) : null}
   </div>
 );

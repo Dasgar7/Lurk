@@ -529,6 +529,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       if (error) reject(error); else resolve();
     };
     audio.onended = () => finish();
+    audio.onpause = () => { if (!audio.ended && audio.currentTime > 0) finish(); };
     audio.onerror = () => finish(new Error('Voice audio could not be played.'));
     audio.play().catch((error) => finish(error instanceof Error ? error : new Error('Audio playback was blocked.')));
   });
@@ -687,6 +688,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     speechQueueRef.current = [];
     voiceAudioRef.current?.pause();
     voiceAudioRef.current = null;
+    isSpeakingRef.current = false;
     window.speechSynthesis?.cancel();
   }, []);
 

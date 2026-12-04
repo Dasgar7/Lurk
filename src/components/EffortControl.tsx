@@ -53,9 +53,9 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         onClick={onSend}
         disabled={!canSend || isAgentBusy}
         aria-label="Send"
-        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-white text-black shadow-none transition-colors duration-150 ${
+        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 ${
           canSend && !isAgentBusy
-            ? 'hover:bg-zinc-200 active:bg-zinc-300 cursor-pointer'
+            ? 'hover:bg-violet-500 active:bg-violet-700 cursor-pointer'
             : 'opacity-35 cursor-not-allowed pointer-events-none'
         }`}
         style={{ WebkitTapHighlightColor: 'transparent' }}

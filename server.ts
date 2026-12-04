@@ -6411,7 +6411,7 @@ RULES:
   function normalizeGeneratePlan(rawMeta: any, prompt: string): StepPlanData {
     const lowerPrompt = prompt.toLowerCase();
     const isThreeDRequest =
-      /\b(3d|three\s?\.?(?:js)?|threejs|webgl|three-dimensional|three dimensional)\b/i.test(prompt) ||
+      /\b(3d|three\.js|threejs|webgl|three-dimensional|three dimensional)\b/i.test(prompt) ||
       /\b(3d|three)\b.{0,32}\b(scene|model|bike|bicycle|motorcycle|car|vehicle|world|environment|object)\b/i.test(prompt);
     const projectType: "App" | "2D Game" | "3D Game" =
       isThreeDRequest

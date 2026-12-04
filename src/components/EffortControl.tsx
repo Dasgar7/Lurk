@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mic, ArrowUp, Loader2 } from 'lucide-react';
+import { PhoneCall, PhoneOff, ArrowUp, Loader2 } from 'lucide-react';
 
 export type EffortStep = 'low' | 'medium' | 'high' | 'max';
 
@@ -15,6 +15,7 @@ export interface EffortControlProps {
   canSend?: boolean;
   onToggleMic?: () => void;
   isListening?: boolean;
+  isVoiceCallActive?: boolean;
   flash?: boolean;
   onToggleFlash?: () => void;
   className?: string;
@@ -30,6 +31,7 @@ export const EffortControl: React.FC<EffortControlProps> = ({
   canSend = true,
   onToggleMic,
   isListening = false,
+  isVoiceCallActive = false,
   className = '',
 }) => (
   <div className={`relative inline-flex items-center gap-1 ${className}`}>
@@ -37,13 +39,13 @@ export const EffortControl: React.FC<EffortControlProps> = ({
       <button
         type="button"
         disabled={isAgentBusy}
-        aria-label={isListening ? 'Stop listening' : 'Start voice input'}
+        aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
         onClick={onToggleMic}
         className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
-          isListening ? 'text-red-300' : 'text-white'
+          isVoiceCallActive ? 'text-violet-300' : 'text-white'
         }`}
       >
-        <Mic className="w-5 h-5" />
+        {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
       </button>
     )}
 

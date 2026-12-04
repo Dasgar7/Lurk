@@ -22,6 +22,8 @@ import {
   ArrowLeft,
   ArrowUp,
   Mic,
+  PhoneCall,
+  PhoneOff,
   Plus,
   ChevronsUpDown,
   ChevronDown,
@@ -435,47 +437,143 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     return () => window.removeEventListener('lurk-models-updated', handleModelCatalogUpdate);
   }, []);
 
-  // Voice speech-to-text
+
   const [isListening, setIsListening] = useState<boolean>(false);
+  const [isVoiceCallActive, setIsVoiceCallActive] = useState<boolean>(false);
+  const [voiceNotice, setVoiceNotice] = useState<string>('');
   const recognitionRef = useRef<any>(null);
+  const voiceCallRef = useRef(false);
+  const voiceSubmitTimerRef = useRef<number | null>(null);
+  const lastSpokenStepRef = useRef<string>('');
+  const lastSpokenReplyRef = useRef<string>('');
 
-  const handleToggleMic = () => {
-    const SpeechRec =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
+  useEffect(() => { voiceCallRef.current = isVoiceCallActive; }, [isVoiceCallActive]);
 
-    if (!SpeechRec) return;
+  const speakForVoiceCall = (text: string) => {
+    if (!voiceCallRef.current || !('speechSynthesis' in window) || !text.trim()) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
+    utterance.lang = 'en-US';
+    utterance.rate = 1;
+    utterance.onend = () => {
+      if (!voiceCallRef.current || isAgentBusy) return;
+      window.setTimeout(() => {
+        if (voiceCallRef.current && !isListening) startVoiceRecognition();
+      }, 250);
+    };
+    window.speechSynthesis.speak(utterance);
+  };
 
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
+  const startVoiceRecognition = () => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceNotice('Voice input is not supported in this browser. Try a supported version of Safari or Chrome.');
+      setIsVoiceCallActive(false);
+      voiceCallRef.current = false;
       return;
     }
-
+    if (!voiceCallRef.current || recognitionRef.current) return;
     try {
       const recognition = new SpeechRec();
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
-
-      recognition.onstart = () => setIsListening(true);
+      recognition.onstart = () => { setIsListening(true); setVoiceNotice('Listening…'); };
       recognition.onresult = (event: any) => {
-        let transcript = '';
+        let finalTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalTranscript += event.results[i][0]?.transcript || '';
         }
-        if (transcript) {
-          setChatInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        if (!finalTranscript.trim()) return;
+        setChatInput((prev) => prev + (prev.trim() ? ' ' : '') + finalTranscript.trim());
+        if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+        voiceSubmitTimerRef.current = window.setTimeout(() => {
+          recognition.stop();
+          recognitionRef.current = null;
+          setIsListening(false);
+          setVoiceNotice('Sending your request…');
+          setChatInput((current) => {
+            const spoken = current.trim();
+            if (spoken && !isAgentBusy) {
+              window.setTimeout(() => {
+                onUserTyping?.();
+                onIterateProject(spoken);
+                setVoiceNotice('Lurk is working…');
+              }, 0);
+              return '';
+            }
+            return current;
+          });
+        }, 1250);
+      };
+      recognition.onerror = (event: any) => {
+        setIsListening(false);
+        recognitionRef.current = null;
+        if (event?.error !== 'no-speech' && event?.error !== 'aborted') {
+          setVoiceNotice('Microphone unavailable. Check browser permission.');
         }
       };
-      recognition.onerror = () => setIsListening(false);
-      recognition.onend = () => setIsListening(false);
+      recognition.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+        if (voiceCallRef.current && !isAgentBusy && !window.speechSynthesis?.speaking) {
+          window.setTimeout(() => startVoiceRecognition(), 400);
+        }
+      };
       recognition.start();
       recognitionRef.current = recognition;
     } catch {
-      setIsListening(false);
+      setVoiceNotice('Could not start the microphone. Check permission and try again.');
     }
   };
+
+  const handleToggleMic = () => {
+    if (isVoiceCallActive) {
+      setIsVoiceCallActive(false);
+      voiceCallRef.current = false;
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+      window.speechSynthesis?.cancel();
+      setIsListening(false);
+      setVoiceNotice('');
+      return;
+    }
+    setVoiceNotice('');
+    setIsVoiceCallActive(true);
+    voiceCallRef.current = true;
+    startVoiceRecognition();
+  };
+
+  useEffect(() => {
+    if (!isVoiceCallActive) return;
+    const latestAssistant = [...project.messages].reverse().find((message) => message.role === 'assistant');
+    const latestStep = latestAssistant?.buildSteps?.find((step) => step.status === 'running');
+    if (isAgentBusy && latestStep) {
+      const key = String(latestAssistant?.id) + ':' + latestStep.id + ':' + (latestStep.liveLabel || latestStep.label);
+      if (key !== lastSpokenStepRef.current) {
+        lastSpokenStepRef.current = key;
+        speakForVoiceCall(latestStep.liveLabel || latestStep.label);
+        setVoiceNotice('Lurk is working…');
+      }
+      return;
+    }
+    if (!isAgentBusy && latestAssistant?.content?.trim() && latestAssistant.content !== 'Thinking…' && latestAssistant.content !== lastSpokenReplyRef.current) {
+      lastSpokenReplyRef.current = latestAssistant.content;
+      speakForVoiceCall(latestAssistant.content);
+      setVoiceNotice('Lurk is replying…');
+    }
+  }, [isVoiceCallActive, isAgentBusy, project.messages]);
+
+  useEffect(() => () => {
+    voiceCallRef.current = false;
+    recognitionRef.current?.stop();
+    if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+    window.speechSynthesis?.cancel();
+  }, []);
+
+  // Voice call controls
+  const unusedLegacyMicMarker = null;
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
@@ -1791,6 +1889,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     className="w-full bg-transparent text-white placeholder-zinc-500 text-base sm:text-lg resize-none focus:outline-none min-h-[64px] max-h-36 leading-relaxed block"
                   />
 
+                  {isVoiceCallActive && (
+                    <div className="mt-1 px-1 text-xs text-violet-300" role="status" aria-live="polite">
+                      {voiceNotice || (isListening ? 'Listening…' : 'Voice call active')}
+                    </div>
+                  )}
                   {/* Compact composer bottom toolbar row */}
                   <div className="flex items-center justify-between gap-2 mt-2 select-none">
                     {/* Left Group: (+) Plus, Model Selector, Plan */}
@@ -1865,14 +1968,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       {/* Microphone Button: small, simple icon button */}
                       <button
                         type="button"
-                        disabled={isAgentBusy}
+                        disabled={isAgentBusy && !isVoiceCallActive}
                         onClick={handleToggleMic}
-                        aria-label={isListening ? 'Stop listening' : 'Start voice input'}
-                        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 active:bg-transparent cursor-pointer border border-transparent bg-transparent ${
-                          isListening ? 'text-red-300' : 'text-white'
+                        aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
+                        title={isVoiceCallActive ? 'End voice call' : 'Talk with Lurk'}
+                        className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${
+                          isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'
                         }`}
                       >
-                        <Mic className="w-5 h-5" />
+                        {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
                       </button>
 
                       {/* Send Button: compact square or softly rounded button */}

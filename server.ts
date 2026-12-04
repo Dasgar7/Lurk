@@ -146,7 +146,7 @@ const providerConfig: AIProviderConfig = {
   geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
   geminiImageModel:
     process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-lite-image",
-  geminiTtsModel: process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts",
+  geminiTtsModel: process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts",
   lastTestedAt: null,
   lastTestOk: Boolean(
     process.env.GEMINI_API_KEY ||
@@ -5209,13 +5209,17 @@ async function startServer() {
           if (!base64Audio) throw new Error("Gemini returned no audio data.");
 
           let audio = Buffer.from(base64Audio, "base64");
-          if (mimeType.toLowerCase().includes("pcm") || mimeType.toLowerCase().includes("l16")) {
-            const sampleRate = Number(mimeType.match(/rate=(\\d+)/i)?.[1] || 24000);
-            const channels = Number(mimeType.match(/channels=(\\d+)/i)?.[1] || 1);
+          let outputMimeType = "audio/wav";
+          const normalizedMimeType = mimeType.toLowerCase();
+          if (normalizedMimeType.includes("pcm") || normalizedMimeType.includes("l16") || !normalizedMimeType.startsWith("audio/")) {
+            const sampleRate = Number(mimeType.match(/rate=(\d+)/i)?.[1] || 24000);
+            const channels = Number(mimeType.match(/channels=(\d+)/i)?.[1] || 1);
             audio = pcmToWav(audio, sampleRate, channels);
+          } else if (normalizedMimeType.includes("mpeg") || normalizedMimeType.includes("mp3")) {
+            outputMimeType = "audio/mpeg";
           }
           if (audio.byteLength > 128 && audio.byteLength <= 8 * 1024 * 1024) {
-            res.setHeader("Content-Type", "audio/wav");
+            res.setHeader("Content-Type", outputMimeType);
             res.setHeader("X-Lurk-Voice-Provider", "Google Gemini");
             res.setHeader("X-Lurk-Voice-Model", model);
             res.status(200).send(audio);

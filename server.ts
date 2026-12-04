@@ -5151,7 +5151,7 @@ async function startServer() {
   });
 
   const splitVoiceText = (value: string, maxChars = 180): string[] => {
-    const remaining = value.replace(/\\s+/g, " ").trim();
+    const remaining = value.replace(/\s+/g, " ").trim();
     const chunks: string[] = [];
     let rest = remaining;
     while (rest.length > maxChars) {

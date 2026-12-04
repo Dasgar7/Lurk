@@ -475,6 +475,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       setVoiceNotice('Voice input is not supported in this browser. Try a supported version of Safari or Chrome.');
       setIsVoiceCallActive(false);
       voiceCallRef.current = false;
+      sessionStorage.removeItem('lurk_voice_call_active');
       return;
     }
     if (!voiceCallRef.current || recognitionRef.current || agentBusyRef.current) return;
@@ -560,15 +561,25 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       }
       return;
     }
-    if (!isAgentBusy && latestAssistant?.content?.trim() && latestAssistant.content !== 'Thinking…' && latestAssistant.content !== lastSpokenReplyRef.current) {
-      lastSpokenReplyRef.current = latestAssistant.content;
+    const replyKey = String(latestAssistant?.id || '') + ':' + (latestAssistant?.content || '');
+    if (!isAgentBusy && latestAssistant?.content?.trim() && latestAssistant.content !== 'Thinking…' && replyKey !== lastSpokenReplyRef.current) {
+      lastSpokenReplyRef.current = replyKey;
       speakForVoiceCall(latestAssistant.content);
       setVoiceNotice('Lurk is replying…');
     }
   }, [isVoiceCallActive, isAgentBusy, project.messages]);
 
+  useEffect(() => {
+    if (sessionStorage.getItem('lurk_voice_call_active') !== '1') return;
+    sessionStorage.removeItem('lurk_voice_call_active');
+    voiceCallRef.current = true;
+    setIsVoiceCallActive(true);
+    window.setTimeout(() => startVoiceRecognition(), 350);
+  }, []);
+
   useEffect(() => () => {
     voiceCallRef.current = false;
+    sessionStorage.removeItem('lurk_voice_call_active');
     recognitionRef.current?.stop();
     if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
     window.speechSynthesis?.cancel();

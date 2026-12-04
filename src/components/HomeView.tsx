@@ -39,7 +39,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [planOpen, setPlanOpen] = useState(false);
   const [planText, setPlanText] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [isVoiceCallActive, setIsVoiceCallActive] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
   const recognitionRef = useRef<any>(null);
+  const voiceTranscriptRef = useRef('');
+  const voiceSubmitTimerRef = useRef<number | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -92,40 +96,71 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [prompt]);
 
   const handleToggleMic = () => {
-    const SpeechRec =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRec) return;
-
-    if (isListening) {
+    if (isVoiceCallActive) {
+      setIsVoiceCallActive(false);
       recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+      voiceTranscriptRef.current = '';
+      sessionStorage.removeItem('lurk_voice_call_active');
       setIsListening(false);
+      setVoiceNotice('');
       return;
     }
-
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceNotice('Voice input is not supported in this browser. Try a supported version of Safari or Chrome.');
+      return;
+    }
     try {
+      voiceTranscriptRef.current = '';
       const recognition = new SpeechRec();
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
-
-      recognition.onstart = () => setIsListening(true);
+      recognition.onstart = () => {
+        setIsListening(true);
+        setIsVoiceCallActive(true);
+        setVoiceNotice('Listening…');
+      };
       recognition.onresult = (event: any) => {
-        let transcript = '';
+        let finalTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalTranscript += event.results[i][0]?.transcript || '';
         }
-        if (transcript) {
-          setPrompt((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        if (!finalTranscript.trim()) return;
+        voiceTranscriptRef.current += (voiceTranscriptRef.current.trim() ? ' ' : '') + finalTranscript.trim();
+        setPrompt(voiceTranscriptRef.current);
+        if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+        voiceSubmitTimerRef.current = window.setTimeout(() => {
+          const spoken = voiceTranscriptRef.current.trim();
+          voiceTranscriptRef.current = '';
+          recognition.stop();
+          recognitionRef.current = null;
+          setIsListening(false);
+          if (!spoken) return;
+          sessionStorage.setItem('lurk_voice_call_active', '1');
+          setVoiceNotice('Connecting you with Lurk…');
+          setPrompt('');
+          submitBuild(spoken);
+        }, 1250);
+      };
+      recognition.onerror = (event: any) => {
+        setIsListening(false);
+        recognitionRef.current = null;
+        if (event?.error !== 'no-speech' && event?.error !== 'aborted') {
+          setVoiceNotice('Microphone unavailable. Check browser permission.');
+          setIsVoiceCallActive(false);
         }
       };
-      recognition.onerror = () => setIsListening(false);
-      recognition.onend = () => setIsListening(false);
+      recognition.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+      };
       recognition.start();
       recognitionRef.current = recognition;
     } catch {
-      setIsListening(false);
+      setVoiceNotice('Could not start the microphone. Check permission and try again.');
     }
   };
 
@@ -414,6 +449,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
               </div>
 
+              {isVoiceCallActive && (
+                <div className="mt-1 px-1 text-xs text-violet-300" role="status" aria-live="polite">{voiceNotice || 'Voice call active'}</div>
+              )}
               <EffortControl
                 modelLabel={currentModelLabel}
                 effort={effortLevel}
@@ -426,6 +464,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 canSend={Boolean(prompt.trim())}
                 onToggleMic={handleToggleMic}
                 isListening={isListening}
+                isVoiceCallActive={isVoiceCallActive}
                 flash={flash}
                 onToggleFlash={() => setFlash((v) => !v)}
               />

@@ -78,6 +78,6 @@ export const EffortControl: React.FC<EffortControlProps> = ({
           </button>
         )}
       </div>
-: null}
+    )}
   </div>
 );

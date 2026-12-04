@@ -23,6 +23,7 @@ import {
   ArrowUp,
   PhoneCall,
   PhoneOff,
+  Mic,
   Plus,
   ChevronsUpDown,
   ChevronDown,
@@ -528,6 +529,31 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     } catch {
       setVoiceNotice('Could not start the microphone. Check permission and try again.');
     }
+  };
+
+  const handlePushToTalk = () => {
+    if (isAgentBusy || isListening) return;
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) { setVoiceNotice('Voice input is not supported in this browser. Try Safari or Chrome.'); return; }
+    try {
+      const recognition = new SpeechRec();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+      recognition.onstart = () => { setIsListening(true); setVoiceNotice('Listening for your message…'); };
+      recognition.onresult = (event: any) => {
+        const spoken = Array.from(event.results || []).map((r: any) => r[0]?.transcript || '').join(' ').trim();
+        if (spoken && !agentBusyRef.current) {
+          setChatInput('');
+          setVoiceNotice('');
+          onUserTyping?.();
+          onIterateProject(spoken);
+        }
+      };
+      recognition.onerror = () => setVoiceNotice('Microphone unavailable. Check browser permission.');
+      recognition.onend = () => setIsListening(false);
+      recognition.start();
+    } catch { setVoiceNotice('Could not start the microphone. Check permission and try again.'); }
   };
 
   const handleToggleMic = () => {
@@ -1973,7 +1999,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </div>
                     </div>
 
-                    {/* One composer action: voice when empty, send when text is entered */}
+                    {/* Mic + voice call when empty; send replaces the mic while typing */}
                     <div className="flex items-center gap-1 shrink-0">
                       {chatInput.trim() ? (
                         <button
@@ -1990,18 +2016,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           )}
                         </button>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={isAgentBusy && !isVoiceCallActive}
-                          onClick={handleToggleMic}
-                          aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'}
-                          title={isVoiceCallActive ? 'End voice call' : 'Talk with Lurk'}
-                          className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${
-                            isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
-                        </button>
+                        <>
+                          <button type="button" disabled={isAgentBusy || isListening} onClick={handlePushToTalk} aria-label="Speak a message to Lurk" title="Speak a message (text reply)" className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center text-white hover:bg-white/[0.06] ${isListening ? 'bg-white/10 text-violet-300' : 'bg-transparent'}`}>
+                            <Mic className="w-5 h-5" />
+                          </button>
+                          <button type="button" disabled={isAgentBusy && !isVoiceCallActive} onClick={handleToggleMic} aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'} title={isVoiceCallActive ? 'End voice call' : 'Voice call (spoken replies)'} className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'}`}>
+                            {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

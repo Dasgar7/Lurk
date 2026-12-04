@@ -2426,11 +2426,20 @@ async function executeKimiCallSingleRoute(
         callLabel === "chat" ? 12000 : undefined
       );
       const hasClosedFile = () =>
-        /<<<FILE(?:\\s+|\\s*:\\s*)[^>]+?>>>[\\s\\S]*?(?:<<<END_FILE>>>|<<<\\/FILE>>>|<<<END>>>)/i.test(fullText);
+        fullText.includes("<<<FILE") &&
+        (fullText.includes("<<<END_FILE>>>") ||
+          fullText.includes("<<</FILE>>>") ||
+          fullText.includes("<<<END>>>"));
       if (expectFileBlock && !hasClosedFile()) {
         const continuation = await callGeminiWithBlocks(
           systemPrompt,
-          `The previous generation was cut off before its file block was closed. Continue the exact same file from the last character. Do not repeat the completed prefix. Finish the code and include <<<END_FILE>>>.\\n\\nOriginal task:\\n${userPrompt}\\n\\nPartial output so far:\\n${fullText}`,
+          `The previous generation was cut off before its file block was closed. Continue the exact same file from the last character. Do not repeat the completed prefix. Finish the code and include <<<END_FILE>>>.
+
+Original task:
+${userPrompt}
+
+Partial output so far:
+${fullText}`,
           route.model,
           (phase, charsOrSec) =>
             onProgress?.(phase as KimiProgressPhase, charsOrSec),
@@ -2567,7 +2576,7 @@ async function executeKimiCallSingleRoute(
       throw new AgentStageError(
         "kimi_thinking_budget",
         422,
-        `Kimi used its whole token budget on thinking. Set KIMI_REASONING_EFFORT="low" or raise KIMI_MAX_TOKENS. ${lastDiag}`
+        `The model returned an incomplete file block after continuation. Lurk will not mark truncated code as complete. ${lastDiag}`
       );
     }
 

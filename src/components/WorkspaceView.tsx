@@ -451,6 +451,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const speakForVoiceCall = (text: string) => {
     if (!voiceCallRef.current || !('speechSynthesis' in window) || !text.trim()) return;
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setIsListening(false);
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
     utterance.lang = 'en-US';

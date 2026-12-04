@@ -695,21 +695,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     if (!isVoiceCallActive) return;
     const latestAssistant = [...project.messages].reverse().find((message) => message.role === 'assistant');
-    const latestStep = latestAssistant?.buildSteps?.find((step) => step.status === 'running');
-    if (isAgentBusy && latestStep) {
-      const key = String(latestAssistant?.id) + ':' + latestStep.id + ':' + (latestStep.liveLabel || latestStep.label);
-      if (key !== lastSpokenStepRef.current) {
-        lastSpokenStepRef.current = key;
-        speakForVoiceCall(latestStep.liveLabel || latestStep.label);
-        setVoiceNotice('Lurk is working…');
-      }
-      return;
-    }
-    const replyKey = String(latestAssistant?.id || '') + ':' + (latestAssistant?.content || '');
-    if (!isAgentBusy && latestAssistant?.content?.trim() && latestAssistant.content !== 'Thinking…' && replyKey !== lastSpokenReplyRef.current) {
+    // Voice Call speaks only the assistant's completed chat message.
+    // Build-step labels and transient status text (Connecting/Working/etc.) stay silent.
+    if (isAgentBusy) return;
+    const finalReply = latestAssistant?.content?.trim() || '';
+    const isTransientStatus = /^(connecting|working|thinking|listening|starting your task|lurk is (working|replying)|please wait)[.!…\s]*$/i.test(finalReply);
+    const replyKey = String(latestAssistant?.id || '') + ':' + finalReply;
+    if (finalReply && !isTransientStatus && finalReply !== 'Thinking…' && replyKey !== lastSpokenReplyRef.current) {
       lastSpokenReplyRef.current = replyKey;
-      speakForVoiceCall(latestAssistant.content);
-      setVoiceNotice('Lurk is replying…');
+      speakForVoiceCall(finalReply);
     }
   }, [isVoiceCallActive, isAgentBusy, project.messages]);
 

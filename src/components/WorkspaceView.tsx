@@ -449,26 +449,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const voiceSubmitTimerRef = useRef<number | null>(null);
   const lastSpokenStepRef = useRef<string>('');
   const lastSpokenReplyRef = useRef<string>('');
+  const isSpeakingRef = useRef(false);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speechQueueRef = useRef<string[]>([]);
+  const playNextVoiceReplyRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => { voiceCallRef.current = isVoiceCallActive; }, [isVoiceCallActive]);
-
-  const speakForVoiceCall = (text: string) => {
-    if (!voiceCallRef.current || !('speechSynthesis' in window) || !text.trim()) return;
-    recognitionRef.current?.stop();
-    recognitionRef.current = null;
-    setIsListening(false);
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
-    utterance.lang = 'en-US';
-    utterance.rate = 1;
-    utterance.onend = () => {
-      if (!voiceCallRef.current || agentBusyRef.current) return;
-      window.setTimeout(() => {
-        if (voiceCallRef.current && !agentBusyRef.current) startVoiceRecognition();
-      }, 250);
-    };
-    window.speechSynthesis.speak(utterance);
-  };
 
   const startVoiceRecognition = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -479,7 +465,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       sessionStorage.removeItem('lurk_voice_call_active');
       return;
     }
-    if (!voiceCallRef.current || recognitionRef.current || agentBusyRef.current) return;
+    if (!voiceCallRef.current || recognitionRef.current || agentBusyRef.current || isSpeakingRef.current) return;
     try {
       const recognition = new SpeechRec();
       recognition.continuous = true;
@@ -520,7 +506,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       recognition.onend = () => {
         setIsListening(false);
         recognitionRef.current = null;
-        if (voiceCallRef.current && !agentBusyRef.current && !window.speechSynthesis?.speaking) {
+        if (voiceCallRef.current && !agentBusyRef.current && !isSpeakingRef.current && speechQueueRef.current.length === 0) {
           window.setTimeout(() => startVoiceRecognition(), 400);
         }
       };
@@ -529,6 +515,92 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     } catch {
       setVoiceNotice('Could not start the microphone. Check permission and try again.');
     }
+  };
+
+  const playVoiceBlob = (blob: Blob) => new Promise<void>((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    (audio as any).playsInline = true;
+    voiceAudioRef.current = audio;
+    const finish = (error?: Error) => {
+      URL.revokeObjectURL(url);
+      if (voiceAudioRef.current === audio) voiceAudioRef.current = null;
+      if (error) reject(error); else resolve();
+    };
+    audio.onended = () => finish();
+    audio.onerror = () => finish(new Error('Voice audio could not be played.'));
+    audio.play().catch((error) => finish(error instanceof Error ? error : new Error('Audio playback was blocked.')));
+  });
+
+  const playNextVoiceReply = async () => {
+    if (!voiceCallRef.current || isSpeakingRef.current) return;
+    const spokenText = speechQueueRef.current.shift();
+    if (!spokenText) {
+      if (!agentBusyRef.current) window.setTimeout(() => startVoiceRecognition(), 250);
+      return;
+    }
+
+    isSpeakingRef.current = true;
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setIsListening(false);
+
+    try {
+      const response = await fetch('/api/voice/speech', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: spokenText }),
+      });
+      if (!response.ok) throw new Error(`Voice provider returned HTTP ${response.status}`);
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const payload = await response.json();
+        const segments = Array.isArray(payload?.segments) ? payload.segments : [];
+        if (!segments.length) throw new Error('No voice audio was returned.');
+        for (const segment of segments) {
+          if (!voiceCallRef.current) break;
+          const binary = atob(String(segment.audio || ''));
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          await playVoiceBlob(new Blob([bytes], { type: segment.mimeType || 'audio/wav' }));
+        }
+      } else {
+        await playVoiceBlob(await response.blob());
+      }
+    } catch {
+      // Keep voice calls usable when a free provider is rate-limited or unavailable.
+      if (voiceCallRef.current && 'speechSynthesis' in window) {
+        await new Promise<void>((resolve) => {
+          const utterance = new SpeechSynthesisUtterance(spokenText.slice(0, 1800));
+          utterance.lang = 'en-US';
+          utterance.rate = 1;
+          utterance.onend = () => resolve();
+          utterance.onerror = () => resolve();
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utterance);
+        });
+      }
+    } finally {
+      isSpeakingRef.current = false;
+      if (voiceAudioRef.current) {
+        voiceAudioRef.current.pause();
+        voiceAudioRef.current = null;
+      }
+      if (voiceCallRef.current && speechQueueRef.current.length > 0) {
+        window.setTimeout(() => { void playNextVoiceReply(); }, 100);
+      } else if (voiceCallRef.current && !agentBusyRef.current) {
+        window.setTimeout(() => startVoiceRecognition(), 250);
+      }
+    }
+  };
+  playNextVoiceReplyRef.current = playNextVoiceReply;
+
+  const speakForVoiceCall = (text: string) => {
+    const trimmed = text.trim();
+    if (!voiceCallRef.current || !trimmed) return;
+    speechQueueRef.current.push(trimmed.slice(0, 1800));
+    if (!isSpeakingRef.current) void playNextVoiceReplyRef.current?.();
   };
 
   const handlePushToTalk = () => {
@@ -563,6 +635,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       recognitionRef.current?.stop();
       recognitionRef.current = null;
       if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+      speechQueueRef.current = [];
+      voiceAudioRef.current?.pause();
+      voiceAudioRef.current = null;
+      isSpeakingRef.current = false;
       window.speechSynthesis?.cancel();
       setIsListening(false);
       setVoiceNotice('');
@@ -608,6 +684,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     sessionStorage.removeItem('lurk_voice_call_active');
     recognitionRef.current?.stop();
     if (voiceSubmitTimerRef.current) window.clearTimeout(voiceSubmitTimerRef.current);
+    speechQueueRef.current = [];
+    voiceAudioRef.current?.pause();
+    voiceAudioRef.current = null;
     window.speechSynthesis?.cancel();
   }, []);
 

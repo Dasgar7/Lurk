@@ -5141,6 +5141,131 @@ async function startServer() {
     });
   });
 
+  // Free AI voice replies for Lurk voice calls. Provider keys stay server-side.
+  const voiceSpeechLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 24,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Voice is temporarily rate-limited. Please try again shortly." },
+  });
+
+  const splitVoiceText = (value: string, maxChars = 180): string[] => {
+    const remaining = value.replace(/\\s+/g, " ").trim();
+    const chunks: string[] = [];
+    let rest = remaining;
+    while (rest.length > maxChars) {
+      let cut = rest.lastIndexOf(" ", maxChars);
+      if (cut < Math.floor(maxChars * 0.55)) cut = maxChars;
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+    return chunks;
+  };
+
+  app.post("/api/voice/speech", voiceSpeechLimiter, async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!text) {
+      res.status(400).json({ error: "Speech text is required." });
+      return;
+    }
+    if (text.length > 2400) {
+      res.status(413).json({ error: "Speech text is too long." });
+      return;
+    }
+
+    const failures: string[] = [];
+
+    // OpenRouter's zero-priced Fish Audio speech models are tried first.
+    if (config.openRouterApiKey) {
+      const freeModels = [
+        "fish-audio/s3-pro:free",
+        "fish-audio/s2.1-pro-free:free",
+      ];
+      for (const model of freeModels) {
+        try {
+          const response = await fetch("https://openrouter.ai/api/v1/audio/speech", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${config.openRouterApiKey}`,
+              "Content-Type": "application/json",
+              ...(config.appUrl ? { "HTTP-Referer": config.appUrl } : {}),
+              "X-Title": "Lurk Voice",
+            },
+            body: JSON.stringify({
+              model,
+              input: text,
+              response_format: "mp3",
+            }),
+            signal: AbortSignal.timeout(45000),
+          });
+          const contentType = response.headers.get("content-type") || "";
+          if (response.ok && contentType.includes("audio/")) {
+            const audio = Buffer.from(await response.arrayBuffer());
+            if (audio.byteLength > 128 && audio.byteLength <= 8 * 1024 * 1024) {
+              res.setHeader("Content-Type", contentType.split(";")[0]);
+              res.setHeader("X-Lurk-Voice-Provider", "OpenRouter");
+              res.setHeader("X-Lurk-Voice-Model", model);
+              res.status(200).send(audio);
+              return;
+            }
+          }
+          const detail = response.ok ? "empty or non-audio response" : `HTTP ${response.status}`;
+          failures.push(`OpenRouter ${model}: ${detail}`);
+          await response.arrayBuffer().catch(() => new ArrayBuffer(0));
+        } catch (error) {
+          failures.push(`OpenRouter ${model}: ${error instanceof Error ? error.message : "request failed"}`);
+        }
+      }
+    }
+
+    // Groq Orpheus is the next no-cost option. Its per-request text limit is
+    // handled by splitting the reply into short, ordered WAV segments.
+    if (config.groqApiKey) {
+      try {
+        const segments: Array<{ audio: string; mimeType: string }> = [];
+        for (const chunk of splitVoiceText(text, 180)) {
+          const response = await fetch("https://api.groq.com/openai/v1/audio/speech", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${config.groqApiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: "canopylabs/orpheus-v1-english",
+              voice: "tara",
+              input: chunk,
+              response_format: "wav",
+            }),
+            signal: AbortSignal.timeout(30000),
+          });
+          const contentType = response.headers.get("content-type") || "";
+          if (!response.ok || !contentType.includes("audio/")) {
+            failures.push(`Groq Orpheus: HTTP ${response.status}`);
+            await response.arrayBuffer().catch(() => new ArrayBuffer(0));
+            throw new Error("Groq speech request failed");
+          }
+          const audio = Buffer.from(await response.arrayBuffer());
+          if (audio.byteLength < 128 || audio.byteLength > 4 * 1024 * 1024) {
+            throw new Error("Groq returned invalid audio");
+          }
+          segments.push({ audio: audio.toString("base64"), mimeType: contentType.split(";")[0] || "audio/wav" });
+        }
+        res.setHeader("X-Lurk-Voice-Provider", "Groq");
+        res.setHeader("X-Lurk-Voice-Model", "canopylabs/orpheus-v1-english");
+        res.status(200).json({ segments });
+        return;
+      } catch (error) {
+        failures.push(`Groq Orpheus: ${error instanceof Error ? error.message : "request failed"}`);
+      }
+    }
+
+    console.warn("[Voice] No free speech provider returned audio:", failures.join(" | ") || "No configured free TTS API key");
+    res.status(503).json({ error: "No free AI voice provider is currently available." });
+  });
+
   app.get("/api/models/discover", async (req: Request, res: Response) => {
     const force = req.query.force === "1" || req.query.force === "true" || discoveryFetchedAt === null;
     await refreshDiscoveryCache(force);

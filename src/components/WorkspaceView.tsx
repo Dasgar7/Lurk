@@ -445,6 +445,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // Live Agent process tracking & artifacts state
   const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
   const [isPlanExpanded, setIsPlanExpanded] = useState<boolean>(true);
+  const [isComposerPlanOpen, setIsComposerPlanOpen] = useState<boolean>(false);
   const [isArtifactsGalleryOpen, setIsArtifactsGalleryOpen] = useState<boolean>(false);
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactItem | null>(null);
   const [artifactFilter, setArtifactFilter] = useState<'all' | 'image' | 'audio' | 'video'>('all');
@@ -1494,6 +1495,29 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     </div>
   );
 
+  const latestComposerPlanMessage = [...project.messages]
+    .reverse()
+    .find((message) =>
+      message.role === 'assistant' &&
+      Boolean(message.plan || message.buildRun?.plan)
+    );
+  const latestComposerPlan = latestComposerPlanMessage?.plan || latestComposerPlanMessage?.buildRun?.plan;
+  const composerPlanSteps = latestComposerPlanMessage?.buildSteps || [];
+  const composerPlanTodos = latestComposerPlan?.todos || latestComposerPlanMessage?.todos || [];
+  const composerPlanDoneCount = composerPlanSteps.filter((step) => step.status === 'done').length;
+  const composerPlanActiveStep = composerPlanSteps.find((step) => step.status === 'running');
+  const composerPlanErrorCount = composerPlanSteps.filter((step) => step.status === 'error').length;
+  const composerPlanTotal = composerPlanSteps.length || composerPlanTodos.length;
+  const composerPlanStatus = composerPlanActiveStep
+    ? 'Working on ' + (composerPlanActiveStep.liveLabel || composerPlanActiveStep.label)
+    : composerPlanErrorCount > 0
+    ? 'Needs attention'
+    : composerPlanTotal > 0 && composerPlanDoneCount === composerPlanTotal
+    ? 'All steps done'
+    : composerPlanTotal > 0
+    ? composerPlanDoneCount + ' of ' + composerPlanTotal + ' done'
+    : 'Plan ready';
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#1A1A1A]">
       {/* 1. COMPACT MINIMAL PROJECT HEADER (Bolt-inspired) */}
@@ -2094,6 +2118,135 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             {/* 3. MINIMAL AI COMPOSER */}
             <div className="px-3 sm:px-4 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-2 bg-[#1A1A1A] shrink-0">
               <div className="max-w-2xl w-full mx-auto">
+                {latestComposerPlanMessage && (
+                  <div className="mb-2 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#202020] shadow-[0_12px_35px_-25px_rgba(0,0,0,0.9)]">
+                    <button
+                      type="button"
+                      aria-expanded={isComposerPlanOpen}
+                      aria-controls="lurk-composer-build-plan"
+                      onClick={() => setIsComposerPlanOpen((open) => !open)}
+                      className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-white/[0.035]"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.045]">
+                        <Sparkles className="h-4 w-4 text-zinc-200" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-medium text-zinc-100">
+                          {latestComposerPlan?.projectName || 'Build plan'}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] text-zinc-500">
+                          {composerPlanStatus}
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-full border border-white/[0.08] bg-black/15 px-2 py-1 text-[10px] font-medium tabular-nums text-zinc-400">
+                        {composerPlanDoneCount}/{composerPlanTotal} done
+                      </span>
+                      <ChevronDown className={'h-4 w-4 shrink-0 text-zinc-500 transition-transform ' + (isComposerPlanOpen ? 'rotate-180' : '')} />
+                    </button>
+
+                    {isComposerPlanOpen && (
+                      <div
+                        id="lurk-composer-build-plan"
+                        className="max-h-[min(42vh,320px)] overflow-y-auto border-t border-white/[0.07] px-3.5 py-3"
+                      >
+                        {latestComposerPlan?.summary && (
+                          <p className="mb-3 text-xs leading-relaxed text-zinc-400">
+                            {latestComposerPlan.summary}
+                          </p>
+                        )}
+
+                        {composerPlanTodos.length > 0 && (
+                          <div className="mb-3">
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-600">
+                              Plan goals
+                            </div>
+                            <div className="space-y-1.5">
+                              {composerPlanTodos.map((todo, index) => (
+                                <div key={index} className="flex items-start gap-2 text-xs leading-relaxed text-zinc-400">
+                                  <span className="mt-[2px] text-zinc-600">{index + 1}.</span>
+                                  <span className="min-w-0">{todo}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-600">
+                            Execution steps
+                          </div>
+                          {composerPlanActiveStep && (
+                            <span className="inline-flex items-center gap-1.5 text-[10px] text-zinc-400">
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              In progress
+                            </span>
+                          )}
+                        </div>
+
+                        {composerPlanSteps.length > 0 ? (
+                          <div className="space-y-1">
+                            {composerPlanSteps.map((step) => (
+                              <div key={step.id} className="rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.035]">
+                                <div className="flex items-start gap-2.5">
+                                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+                                    {step.status === 'running' ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-200" />
+                                    ) : step.status === 'done' ? (
+                                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                                    ) : step.status === 'error' ? (
+                                      <AlertCircle className="h-4 w-4 text-red-400" />
+                                    ) : (
+                                      <span className="h-2 w-2 rounded-full border border-zinc-700" />
+                                    )}
+                                  </span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className={'block text-xs leading-relaxed ' + (
+                                      step.status === 'running'
+                                        ? 'font-medium text-zinc-100'
+                                        : step.status === 'done'
+                                        ? 'text-zinc-400'
+                                        : step.status === 'error'
+                                        ? 'text-red-300'
+                                        : 'text-zinc-500'
+                                    )}>
+                                      {step.liveLabel || step.label}
+                                    </span>
+                                    {step.status === 'done' && (
+                                      <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400">
+                                        <Check className="h-3 w-3" />
+                                        Done
+                                      </span>
+                                    )}
+                                    {step.error && (
+                                      <span className="mt-1 block text-[11px] leading-relaxed text-red-400">
+                                        {step.error}
+                                      </span>
+                                    )}
+                                    {step.status === 'running' && step.elapsedSec !== undefined && (
+                                      <span className="mt-0.5 block text-[10px] text-zinc-600">
+                                        {step.elapsedSec}s
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {composerPlanTodos.map((todo, index) => (
+                              <div key={index} className="flex items-center gap-2 text-xs text-zinc-400">
+                                <Loader2 className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
+                                <span>{todo}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <form
                   onSubmit={handleSendChat}
                   className="relative bg-[#1A1A1A] border border-white/[0.09] focus-within:border-white/25 shadow-[0_20px_55px_-28px_rgba(0,0,0,0.8)] rounded-[20px] p-3 sm:p-4 transition-colors duration-150 ease-out"

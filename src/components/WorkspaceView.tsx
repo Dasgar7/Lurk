@@ -138,6 +138,7 @@ interface WorkspaceViewProps {
   onUserTyping?: () => void;
   onRetryAutoFix?: () => void;
   isAgentBusy: boolean;
+  onStopAgent?: () => void;
   storageError?: string | null;
   onDismissStorageError?: () => void;
   selectedModelId?: string;
@@ -2350,14 +2351,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <Mic className="w-5 h-5" />
                       </button>
                       <button
-                        type={chatInput.trim() ? "submit" : "button"}
-                        disabled={chatInput.trim() ? isAgentBusy : isAgentBusy && !isVoiceCallActive}
-                        onClick={chatInput.trim() ? undefined : handleToggleMic}
-                        aria-label={chatInput.trim() ? "Send" : isVoiceCallActive ? "End voice call with Lurk" : "Start voice call with Lurk"}
-                        title={chatInput.trim() ? "Send message" : isVoiceCallActive ? "End voice call" : "Voice call (spoken replies)"}
-                        className="h-10 w-10 rounded-full shrink-0 inline-flex items-center justify-center border border-transparent bg-violet-600 text-white hover:bg-violet-500 active:bg-violet-700 disabled:opacity-35 disabled:cursor-not-allowed transition-none"
+                        type={isAgentBusy ? "button" : chatInput.trim() ? "submit" : "button"}
+                        disabled={!isAgentBusy && !chatInput.trim() && !isVoiceCallActive}
+                        onClick={isAgentBusy ? () => onStopAgent?.() : chatInput.trim() ? undefined : handleToggleMic}
+                        aria-label={isAgentBusy ? "Stop Lurk response" : chatInput.trim() ? "Send" : isVoiceCallActive ? "End voice call with Lurk" : "Start voice call with Lurk"}
+                        title={isAgentBusy ? "Stop response" : chatInput.trim() ? "Send message" : isVoiceCallActive ? "End voice call" : "Voice call (spoken replies)"}
+                        className={`h-10 w-10 rounded-full shrink-0 inline-flex items-center justify-center border border-transparent text-white transition-colors ${isAgentBusy ? 'bg-zinc-700 hover:bg-red-600' : 'bg-violet-600 hover:bg-violet-500 active:bg-violet-700'} disabled:opacity-35 disabled:cursor-not-allowed`}
                       >
-                        {chatInput.trim() && isAgentBusy ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : chatInput.trim() ? <ArrowUp className="w-5 h-5" strokeWidth={2.25} /> : isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <AudioLines className="w-5 h-5" strokeWidth={2.1} />}
+                        {isAgentBusy ? <span className="block h-3.5 w-3.5 rounded-[3px] bg-white" aria-hidden="true" /> : chatInput.trim() ? <ArrowUp className="w-5 h-5" strokeWidth={2.25} /> : isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <AudioLines className="w-5 h-5" strokeWidth={2.1} />}
                       </button>
                     </div>
                   </div>

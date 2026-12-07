@@ -95,7 +95,7 @@ export async function searchWithGnxSearch(query: string): Promise<GnxSearchResul
   const selected = discovery.sources.slice(0, MAX_SOURCES);
   const read = await Promise.all(selected.map(async (source) => {
     const excerpt = await readPublicPage(source.uri);
-    return { ...source, excerpt: excerpt || discovery.summary.slice(0, 900), fetched: Boolean(excerpt) };
+    return { ...source, excerpt: excerpt || source.snippet || "", fetched: Boolean(excerpt) };
   }));
 
   const summary = read.map((source, index) =>

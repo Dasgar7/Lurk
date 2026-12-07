@@ -24,6 +24,7 @@ import {
   PhoneCall,
   PhoneOff,
   Mic,
+  AudioLines,
   Plus,
   ChevronsUpDown,
   ChevronDown,

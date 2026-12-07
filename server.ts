@@ -1096,6 +1096,27 @@ function resolveHonestModelUsed(): string {
   return activeRoute().label;
 }
 
+function resolvePublicEngineName(modelId?: string): string {
+  if (modelId === "gnx-smith") return "GNX SMITH";
+  if (modelId === "gnx-search") return "GNX Search 1.0";
+  return resolveHonestModelUsed();
+}
+
+function formatPublicEngineStatus(message: string, modelId?: string): string {
+  if (modelId === "gnx-smith") {
+    if (/^Waiting for /i.test(message)) return message.replace(/^Waiting for .*?(?=…)/, "Waiting for GNX SMITH");
+    if (/ is thinking/i.test(message)) return "GNX SMITH is thinking…";
+    if (/^Planning the build with /i.test(message)) return message.replace(/^Planning the build with .*?(?=…)/, "GNX SMITH is planning the build");
+    if (/ is writing /i.test(message)) return message.replace(/^.+? is writing /i, "GNX SMITH is writing ");
+    if (/ is checking /i.test(message)) return message.replace(/^.+? is checking /i, "GNX SMITH is checking ");
+  }
+  if (modelId === "gnx-search") {
+    if (/^Waiting for /i.test(message)) return "Waiting for GNX Search 1.0…";
+    if (/ is thinking/i.test(message)) return "GNX Search 1.0 is researching…";
+  }
+  return message;
+}
+
 function activeDisplayLabel(): string {
   const store = als.getStore();
   if (store && store.actualModels.size > 0) {
@@ -8302,7 +8323,7 @@ complete repaired code
             writeEvent({
               type: "status",
               stepId: currentStepId,
-              message: msg,
+              message: formatPublicEngineStatus(msg, modelId),
             });
           },
         },
@@ -8965,7 +8986,7 @@ complete repaired code
           todos: planData.todos,
           suggestions: planData.suggestions,
           files,
-          modelUsed: resolveHonestModelUsed(),
+          modelUsed: resolvePublicEngineName(modelId),
           creditsUsed: als.getStore()?.jobCreditsSpent || 0,
           creditsRemaining,
         };
@@ -9984,7 +10005,7 @@ Output ONLY a single block:
             updatedFiles: mergedFiles,
             deletedFiles: planData.deletedFiles || [],
             lastChangedPaths: Array.from(lastChangedPaths),
-            modelUsed: resolveHonestModelUsed(),
+            modelUsed: resolvePublicEngineName(modelId),
             creditsUsed: als.getStore()?.jobCreditsSpent || 0,
             creditsRemaining,
           },
@@ -10124,7 +10145,7 @@ Output ONLY a single block:
           fixedFile: repairRes.fixedFile || (isReact ? "src/App.tsx" : "app.js"),
           patches: repairRes.patches || [],
           updatedFiles: repairedFiles,
-          modelUsed: resolveHonestModelUsed(),
+          modelUsed: resolvePublicEngineName(modelId),
         });
       } catch (error: unknown) {
         const stage =
@@ -10794,7 +10815,7 @@ Output ONLY a single block:
             const chatStore = als.getStore();
             if (chatStore) {
               chatStore.onStatus = (line: string) =>
-                writeChatEvent({ type: "status", stepId: "chat", message: line });
+                writeChatEvent({ type: "status", stepId: "chat", message: formatPublicEngineStatus(line, modelId) });
             }
 
             chatReasoningSink.setStep("chat");
@@ -10829,7 +10850,7 @@ Output ONLY a single block:
               data: {
                 intent: "question",
                 reply: safeReply,
-                modelUsed: resolveHonestModelUsed(),
+                modelUsed: resolvePublicEngineName(modelId),
                 sources: chatSources,
               },
             });

@@ -669,6 +669,7 @@ async function runAgentJob<T>(
         events?: Array<Record<string, any>>;
         next?: number;
         done?: boolean;
+        cancelled?: boolean;
       } | null = null;
       let isNotFound = false;
 
@@ -717,6 +718,9 @@ async function runAgentJob<T>(
       }
 
       lastSuccessAt = Date.now();
+      if (pollData?.cancelled) {
+        return { intent: 'cancelled', stopped: true } as T;
+      }
       const wasReconnecting = consecutiveFailures > 0;
       consecutiveFailures = 0;
 

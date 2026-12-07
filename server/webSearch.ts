@@ -255,6 +255,12 @@ export async function searchWebWithDuckDuckGo(
   if (!trimmedQuery) {
     throw new Error('A search query is required.');
   }
+  const searchQuery =
+    trimmedQuery
+      .replace(/^(?:please\\s+)?(?:search(?:\\s+the\\s+web)?|look\\s+up|find|research)\\s+(?:for\\s+)?/i, "")
+      .replace(/\\b(?:summarize|summary|explain|tell\\s+me|what\\s+are|what\\s+is|give\\s+me|main\\s+changes|in\\s+detail|briefly)\\b/gi, " ")
+      .replace(/\\s+/g, " ")
+      .trim() || trimmedQuery;
 
   if (/\b(mdn|mozilla)\b/i.test(trimmedQuery)) {
     try {
@@ -265,7 +271,7 @@ export async function searchWebWithDuckDuckGo(
   }
 
   try {
-    return await searchWebWithBing(trimmedQuery, Math.min(timeoutMs, 6500));
+    return await searchWebWithBing(searchQuery, Math.min(timeoutMs, 6500));
   } catch {
     // Use the DuckDuckGo adapter if Bing is unavailable.
   }
@@ -273,7 +279,7 @@ export async function searchWebWithDuckDuckGo(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const body = new URLSearchParams({ q: trimmedQuery, kl: 'wt-wt' });
+    const body = new URLSearchParams({ q: searchQuery, kl: 'wt-wt' });
     let response: globalThis.Response;
     try {
       response = await fetch(DUCKDUCKGO_ENDPOINT, {
@@ -306,10 +312,10 @@ export async function searchWebWithDuckDuckGo(
     const html = await response.text();
     const results = parseDuckDuckGoHtml(html);
     if (results.length === 0) {
-      throw new Error(`Web search returned no results for "${trimmedQuery}".`);
+      throw new Error(`Web search returned no results for "${searchQuery}".`);
     }
     return {
-      summary: formatSearchSummary(trimmedQuery, results),
+      summary: formatSearchSummary(searchQuery, results),
       sources: results.map((result) => ({
         uri: result.uri,
         title: result.title,

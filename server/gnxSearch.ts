@@ -139,7 +139,7 @@ async function searchWikipedia(query: string): Promise<GnxSearchResult> {
   extractsUrl.searchParams.set("action", "query");
   extractsUrl.searchParams.set("prop", "extracts");
   extractsUrl.searchParams.set("explaintext", "1");
-  extractsUrl.searchParams.set("exchars", "7000");
+  extractsUrl.searchParams.set("exchars", "1200");
   extractsUrl.searchParams.set("pageids", pageIds);
   extractsUrl.searchParams.set("format", "json");
 
@@ -159,7 +159,7 @@ async function searchWikipedia(query: string): Promise<GnxSearchResult> {
       title,
       uri,
       snippet,
-      excerpt: String(page.extract || snippet).slice(0, 7000),
+      excerpt: String(page.extract || snippet).slice(0, 1200),
       fetched: Boolean(page.extract),
     };
   });

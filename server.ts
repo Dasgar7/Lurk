@@ -10537,32 +10537,32 @@ Output ONLY a single block:
           }
 
           if (relevantSources.length > 0) {
-            const candidates = relevantSources.flatMap((source) =>
-              (source.excerpt || "")
-                .split(/(?<=[.!?])\s+|[\r\n]+/)
-                .map((sentence) => sentence.trim())
-                .filter((sentence) => sentence.length >= 35)
-                .map((sentence) => {
-                  const words = new Set(sentence.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
-                  let overlap = 0;
-                  for (const term of queryTerms) if (words.has(term)) overlap += 1;
-                  return { sentence, overlap };
-                })
-                .filter((item) => item.overlap >= requiredMatches)
-            );
-            const selected = candidates
+            const primarySource = relevantSources[0];
+            const candidates = (primarySource.excerpt || "")
+              .split(/(?<=[.!?])\s+|[\r\n]+/)
+              .map((sentence) => sentence.trim())
+              .filter((sentence) => sentence.length >= 35)
+              .map((sentence) => {
+                const words = new Set(sentence.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
+                let overlap = 0;
+                for (const term of queryTerms) if (words.has(term)) overlap += 1;
+                return { sentence, overlap };
+              })
+              .filter((item) => item.overlap >= 1)
               .sort((a, b) => b.overlap - a.overlap)
-              .filter((item, index, all) => all.findIndex((other) => other.sentence === item.sentence) === index)
               .slice(0, 5);
-            const findings = selected.map((item) => item.sentence).join("\n\n")
-              || relevantSources.slice(0, 2).map((source) => (source.excerpt || "").slice(0, 600)).filter(Boolean).join("\n\n");
-            const sourceList = relevantSources.slice(0, 4)
+            const asksWho = /^(?:who|which person)\b/i.test(searchQuery.trim());
+            const findings = asksWho
+              ? (primarySource.excerpt || "").slice(0, 1000)
+              : candidates.map((item) => item.sentence).join("\n\n")
+                || (primarySource.excerpt || "").slice(0, 700);
+            const sourceList = [primarySource]
               .map((source, index) => (index + 1) + ". " + source.title + " — " + source.uri)
               .join("\n");
-            reply = "I checked GNX Search 1.0. Here are the relevant findings I could verify:\n\n" + findings
-              + (sourceList ? "\n\nSources:\n" + sourceList : "");
+            reply = "I checked GNX Search 1.0. Here’s what I found:\n\n" + findings
+              + (sourceList ? "\n\nSource:\n" + sourceList : "");
             confidence = "grounded";
-            knowledgeSources = relevantSources;
+            knowledgeSources = [primarySource];
             toolsUsed.push("gnx_search_1_0");
           } else {
             reply = "I searched with GNX Search 1.0, but the results weren’t relevant enough to trust. Try a more specific question.";

@@ -67,6 +67,55 @@ import {
 export type WorkspacePanelTab = 'chat' | 'preview';
 export type WorkspaceSubTab = 'preview' | 'browser' | 'code' | 'files' | 'terminal' | 'integrations' | 'console';
 
+/** Reveals the exact file content received from the agent inside the chat activity. */
+const ChatLiveCodeBlock: React.FC<{
+  path: string;
+  content: string;
+  status: 'running' | 'done';
+}> = ({ path, content, status }) => {
+  const [visibleChars, setVisibleChars] = useState(0);
+
+  useEffect(() => {
+    setVisibleChars(0);
+    if (!content) return;
+    let count = 0;
+    const timer = window.setInterval(() => {
+      count = Math.min(content.length, count + 24);
+      setVisibleChars(count);
+      if (count >= content.length) window.clearInterval(timer);
+    }, 24);
+    return () => window.clearInterval(timer);
+  }, [path, content]);
+
+  const visibleCode = content.slice(0, visibleChars);
+  const lines = visibleCode.split('\\n');
+
+  return (
+    <div className="mt-2 ml-5 max-w-3xl overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090d]">
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#111116] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Code2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+          <span className="truncate font-mono text-[11px] text-zinc-300">{path}</span>
+        </div>
+        <span className="shrink-0 text-[10px] text-zinc-500">
+          {visibleChars < content.length ? 'WRITING CODE' : status === 'running' ? 'SAVED · PROCESSING' : 'SAVED'}
+        </span>
+      </div>
+      <div className="max-h-64 overflow-auto py-2 font-mono text-[11px] leading-[1.65]">
+        <div className="flex min-w-max">
+          <div className="sticky left-0 select-none border-r border-zinc-800/70 bg-[#09090d] px-3 text-right text-zinc-600">
+            {lines.map((_, index) => <div key={index}>{index + 1}</div>)}
+          </div>
+          <pre className="min-w-0 whitespace-pre px-3 text-zinc-300">{visibleCode}
+            {visibleChars < content.length && <span className="ml-0.5 animate-pulse text-violet-400">▍</span>}
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
 interface WorkspaceViewProps {
   project: Project;
   settings: WorkspaceSettings;
@@ -1752,34 +1801,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               )}
 
                               {project.summary === "Chat conversation" && isWriting && isExpanded && (
-                                <div className="mt-2 ml-5 max-w-3xl overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090d]">
-                                  <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#111116] px-3 py-2">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      <Code2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
-                                      <span className="truncate font-mono text-[11px] text-zinc-300">{targetCodePath || 'Source code'}</span>
-                                    </div>
-                                    <span className="shrink-0 text-[10px] text-zinc-500">{liveCodeFile ? (step.status === 'running' ? 'LIVE FILE' : 'FILE WRITTEN') : 'WAITING FOR CODE'}</span>
+                                liveCodeFile && liveCodeFile.encoding !== 'base64' && liveCodeFile.language !== 'asset' ? (
+                                  <ChatLiveCodeBlock
+                                    key={`${targetCodePath}:${liveCodeFile.updatedAt}`}
+                                    path={targetCodePath}
+                                    content={liveCodeFile.content}
+                                    status={step.status === 'running' ? 'running' : 'done'}
+                                  />
+                                ) : (
+                                  <div className="mt-2 ml-5 max-w-3xl rounded-xl border border-zinc-800/90 bg-[#09090d] px-3 py-3 font-mono text-[11px] text-zinc-500">
+                                    {step.liveLabel || 'Waiting for code…'}
+                                    <span className="ml-1 animate-pulse text-violet-400">▍</span>
                                   </div>
-                                  {liveCodeFile && liveCodeFile.encoding !== 'base64' && liveCodeFile.language !== 'asset' ? (
-                                    <div className="max-h-64 overflow-auto py-2 font-mono text-[11px] leading-[1.65]">
-                                      <div className="flex min-w-max">
-                                        <div className="sticky left-0 select-none border-r border-zinc-800/70 bg-[#09090d] px-3 text-right text-zinc-600">
-                                          {liveCodeFile.content.split('\\n').map((_, lineIndex) => (
-                                            <div key={lineIndex}>{lineIndex + 1}</div>
-                                          ))}
-                                        </div>
-                                        <pre className="min-w-0 whitespace-pre px-3 text-zinc-300">{liveCodeFile.content}{step.status === 'running' && <span className="ml-0.5 animate-pulse text-violet-400">▍</span>}</pre>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div className="px-3 py-3 text-[11px] text-zinc-500">
-                                      {step.liveLabel || 'Waiting for the first code chunk…'}
-                                      <span className="ml-1 animate-pulse text-violet-400">▍</span>
-                                    </div>
-                                  )}
-                                </div>
+                                )
                               )}
-
                               {/* Expandable Rich Activity Details (Terminal, Tests, Code, Thinking, Media) */}
                               {project.summary !== "Chat conversation" && isExpanded && (
                                 <div className="mt-2.5 ml-5 space-y-2 font-sans text-xs">

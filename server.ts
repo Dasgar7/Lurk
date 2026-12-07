@@ -10544,7 +10544,6 @@ Output ONLY a single block:
               .filter((item) => item.overlap >= 1)
               .sort((a, b) => b.overlap - a.overlap)
               .slice(0, 5);
-            const asksWho = /^(?:who|which person)\b/i.test(searchQuery.trim());
             const findings = asksWho
               ? (primarySource.excerpt || "").slice(0, 1000)
               : candidates.map((item) => item.sentence).join("\n\n")

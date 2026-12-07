@@ -259,9 +259,11 @@ function answerGnxSmithSmallTalk(message: string): string | null {
   if (/^(?:what do you think|what's your opinion|whats your opinion)$/.test(value)) {
     return "I can give you my take. What are we discussing?";
   }
-  if (/^(?:i am|i'm|im) (?:building|making|creating|working on) (.+?)(?:[.!?].*)?$/.test(value)) {
-    const subject = value.replace(/^(?:i am|i'm|im) (?:building|making|creating|working on) /, "").replace(/[.!?].*$/, "");
-    return `That sounds exciting! What are you making with ${subject}?`;
+  if (/^(?:i am|i'm|im) (?:building|making|creating|working on)\b/.test(value)) {
+    if (/\bwhat do you think\b/.test(value)) {
+      return "That sounds exciting! Building something of your own is a great way to learn. What are you making?";
+    }
+    return "Nice! What are you working on?";
   }
   if (/^(?:i am|i'm|im) (?:happy|excited|proud|curious|tired|nervous|worried)(?:\b.*)?$/.test(value)) {
     return "I’m glad you told me. What’s been going on?";

@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 /**
  * Keyless web search fallback.
  *
@@ -131,9 +133,73 @@ export function formatSearchSummary(
 }
 
 /**
- * Performs a keyless DuckDuckGo search and returns a compact research summary
+ * Performs a keyless web search with Bing and DuckDuckGo fallback, returning a compact research summary
  * plus the source list the UI renders next to the "Searching the web" step.
  */
+function decodeBingHref(href: string): string {
+  const raw = decodeEntities((href || "").trim());
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    const encoded = url.searchParams.get("u");
+    if (encoded?.startsWith("a1")) {
+      const target = Buffer.from(encoded.slice(2), "base64").toString("utf8");
+      if (/^https?:\/\//i.test(target)) return target;
+    }
+    if (url.hostname.endsWith("bing.com")) return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+function parseBingHtml(html: string, limit = DEFAULT_LIMIT): ParsedResult[] {
+  const results: ParsedResult[] = [];
+  const seen = new Set<string>();
+  const itemRe = /<li\b[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+  let item: RegExpExecArray | null;
+  while ((item = itemRe.exec(html)) !== null && results.length < limit) {
+    const block = item[1];
+    const titleMatch = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>\s*<\/h2>/i);
+    if (!titleMatch) continue;
+    const uri = decodeBingHref(titleMatch[1]);
+    const title = stripTags(titleMatch[2]);
+    if (!uri || !title || seen.has(uri)) continue;
+    seen.add(uri);
+    const snippetMatch = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    results.push({ uri, title, snippet: snippetMatch ? stripTags(snippetMatch[1]) : "" });
+  }
+  return results;
+}
+
+async function searchWebWithBing(query: string, timeoutMs = 6500): Promise<WebSearchResultData> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const url = new URL("https://www.bing.com/search");
+    url.searchParams.set("q", query);
+    url.searchParams.set("count", String(DEFAULT_LIMIT));
+    const response = await fetch(url.toString(), {
+      method: "GET",
+      redirect: "follow",
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "User-Agent": "Mozilla/5.0 (compatible; GNXSearch/1.0; +https://lurk-vibe.vercel.app)",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("Bing search failed with HTTP " + response.status + ".");
+    const results = parseBingHtml(await response.text());
+    if (!results.length) throw new Error("Bing search returned no parseable results.");
+    return {
+      summary: formatSearchSummary(query, results),
+      sources: results.map(({ uri, title }) => ({ uri, title })),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function searchWebWithDuckDuckGo(
   query: string,
   timeoutMs = 9000
@@ -141,6 +207,12 @@ export async function searchWebWithDuckDuckGo(
   const trimmedQuery = (query || '').trim();
   if (!trimmedQuery) {
     throw new Error('A search query is required.');
+  }
+
+  try {
+    return await searchWebWithBing(trimmedQuery, Math.min(timeoutMs, 6500));
+  } catch {
+    // Use the DuckDuckGo adapter if Bing is unavailable.
   }
 
   const controller = new AbortController();

@@ -259,6 +259,9 @@ export async function searchWebWithDuckDuckGo(
   const searchQuery =
     trimmedQuery
       .replace(/^(?:please\s+)?(?:search(?:\s+the\s+web)?|look\s+up|find|research)\s+(?:for\s+)?/i, "")
+      .replace(/^(?:who|what|when|where|which|why|how)\s+(?:(?:is|are|was|were|does|do|did|can|could|would|will)\s+)?/i, "")
+      .replace(/^(?:is|are|was|were|does|do|did)\s+/i, "")
+      .replace(/\b(?:the|a|an|current)\b/gi, " ")
       .replace(/\b(?:summarize|summary|explain|tell\s+me|what\s+are|what\s+is|give\s+me|main\s+changes|in\s+detail|briefly)\b/gi, " ")
       .replace(/\s+/g, " ")
       .trim() || trimmedQuery;

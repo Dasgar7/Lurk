@@ -290,6 +290,8 @@ interface AgentJobCallbacks {
   onReconnected?: () => void;
 }
 
+let activeAgentJobId: string | null = null;
+
 interface RunAgentJobOptions {
   projectId?: string;
   kind?: 'generate' | 'iterate' | 'chat';
@@ -583,6 +585,7 @@ async function runAgentJob<T>(
         const startData = await startRes.json();
         if (startData && typeof startData.jobId === 'string') {
           jobId = startData.jobId;
+          activeAgentJobId = jobId;
           break;
         }
         // Some agent endpoints answer immediately (command fast paths).
@@ -3845,6 +3848,14 @@ export default function App() {
             onUpdateSettings={setSettings}
             onOpenConnectors={() => setActiveTab('connectors')}
             isAgentBusy={isAgentBusy}
+            onStopAgent={async () => {
+              const jobId = activeAgentJobId;
+              if (jobId) {
+                await fetch(`/api/agent/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }).catch(() => undefined);
+                activeAgentJobId = null;
+              }
+              setIsAgentBusy(false);
+            }}
             onUpdateFile={(path, newContent) => {
               mutateProject(currentProject.id, (p) => ({
                 ...p,

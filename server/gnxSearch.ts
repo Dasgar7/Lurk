@@ -131,39 +131,41 @@ async function searchWikipedia(query: string): Promise<GnxSearchResult> {
   searchUrl.searchParams.set("utf8", "1");
 
   const searchData = await fetchWikipediaJson(searchUrl);
-  const hits = Array.isArray(searchData?.query?.search) ? searchData.query.search : [];
+  const hits = Array.isArray(searchData?.query?.search) ? searchData.query.search.slice(0, 5) : [];
   if (!hits.length) throw new Error("Wikipedia returned no matching pages.");
 
-  const pageIds = hits.map((hit: any) => String(hit.pageid)).filter(Boolean).join("|");
-  const extractsUrl = new URL("https://en.wikipedia.org/w/api.php");
-  extractsUrl.searchParams.set("action", "query");
-  extractsUrl.searchParams.set("prop", "extracts");
-  extractsUrl.searchParams.set("explaintext", "1");
-  extractsUrl.searchParams.set("exchars", "1200");
-  extractsUrl.searchParams.set("exlimit", "5");
-  extractsUrl.searchParams.set("pageids", pageIds);
-  extractsUrl.searchParams.set("format", "json");
+  // Fetch each title separately. This avoids the MediaWiki extracts limit
+  // silently returning text for only the first page in a multi-page request.
+  const sources: GnxSearchSource[] = await Promise.all(hits.map(async (hit: any) => {
+    const title = String(hit.title || "Wikipedia article");
+    const extractsUrl = new URL("https://en.wikipedia.org/w/api.php");
+    extractsUrl.searchParams.set("action", "query");
+    extractsUrl.searchParams.set("prop", "extracts");
+    extractsUrl.searchParams.set("explaintext", "1");
+    extractsUrl.searchParams.set("exchars", "1200");
+    extractsUrl.searchParams.set("exlimit", "1");
+    extractsUrl.searchParams.set("titles", title);
+    extractsUrl.searchParams.set("format", "json");
 
-  const extractsData = await fetchWikipediaJson(extractsUrl);
-  const pages = Object.values(extractsData?.query?.pages || {}) as Array<{
-    pageid?: number;
-    title?: string;
-    extract?: string;
-  }>;
-  const hitById = new Map(hits.map((hit: any) => [Number(hit.pageid), hit]));
-  const sources: GnxSearchSource[] = pages.map((page) => {
-    const hit = hitById.get(Number(page.pageid)) as any;
-    const title = String(page.title || hit?.title || "Wikipedia article");
+    let extract = "";
+    try {
+      const extractsData = await fetchWikipediaJson(extractsUrl);
+      const page = Object.values(extractsData?.query?.pages || {})[0] as { extract?: string } | undefined;
+      extract = String(page?.extract || "");
+    } catch {
+      // The search-result snippet remains available if an article extract fails.
+    }
+
     const uri = "https://en.wikipedia.org/wiki/" + encodeURIComponent(title.replace(/ /g, "_"));
-    const snippet = cleanWikipediaMarkup(String(hit?.snippet || ""));
+    const snippet = cleanWikipediaMarkup(String(hit.snippet || ""));
     return {
       title,
       uri,
       snippet,
-      excerpt: String(page.extract || snippet).slice(0, 1200),
-      fetched: Boolean(page.extract),
+      excerpt: (extract || snippet).slice(0, 1200),
+      fetched: Boolean(extract),
     };
-  });
+  }));
 
   return {
     engine: "GNX Search 1.0",
@@ -200,12 +202,22 @@ export async function searchWithGnxSearch(query: string): Promise<GnxSearchResul
     return terms.filter((term) => sourceTerms.has(term)).length >= required;
   });
 
-  if (relevant.length === 0) {
+  const hasReadableSource = relevant.some((source) => source.fetched && source.excerpt.length > 180);
+  if (relevant.length === 0 || !hasReadableSource) {
     try {
-      return await searchWikipedia(cleanQuery);
+      const fallback = await searchWikipedia(cleanQuery);
+      const fallbackRelevant = fallback.sources.filter((source) => {
+        if (required === 0) return true;
+        const text = (source.title + " " + (source.excerpt || "")).toLowerCase();
+        const words = new Set(text.match(/[\p{L}\p{N}]{3,}/gu) || []);
+        return terms.filter((term) => words.has(term)).length >= required;
+      });
+      if (fallbackRelevant.length > 0) {
+        return { ...fallback, sources: fallbackRelevant };
+      }
     } catch {
       // Keep the original search result set so the caller can report that
-      // it could not verify a relevant answer rather than inventing one.
+      // it could not verify an answer rather than inventing one.
     }
   }
 

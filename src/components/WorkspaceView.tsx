@@ -2117,20 +2117,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Mic stays fixed; the second action switches between voice call and Send */}
+                    {/* Keep the action button mounted; swap only its icon to avoid a flash on typing. */}
                     <div className="flex items-center gap-1 shrink-0">
-                      <button type="button" disabled={isAgentBusy || isListening} onClick={handlePushToTalk} aria-label="Speak a message to Lurk" title="Speak a message (text reply)" className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center text-white hover:bg-white/[0.06] ${isListening ? 'bg-white/10 text-violet-300' : 'bg-transparent'}`}>
+                      <button type="button" disabled={isAgentBusy || isListening} onClick={handlePushToTalk} aria-label="Speak a message to Lurk" title="Speak a message (text reply)" className={`h-10 w-10 rounded-full shrink-0 inline-flex items-center justify-center text-white hover:bg-white/[0.06] transition-none ${isListening ? 'bg-white/10 text-violet-300' : 'bg-transparent'}`}>
                         <Mic className="w-5 h-5" />
                       </button>
-                      {chatInput.trim() ? (
-                        <button type="submit" disabled={isAgentBusy} aria-label="Send" title="Send message" className="h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center bg-violet-600 text-white shadow-none transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed hover:bg-violet-500 active:bg-violet-700 cursor-pointer">
-                          {isAgentBusy ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : <ArrowUp className="w-5 h-5" strokeWidth={2.25} />}
-                        </button>
-                      ) : (
-                        <button type="button" disabled={isAgentBusy && !isVoiceCallActive} onClick={handleToggleMic} aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'} title={isVoiceCallActive ? 'End voice call' : 'Voice call (spoken replies)'} className={`h-10 w-10 rounded-xl shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'}`}>
-                          {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
-                        </button>
-                      )}
+                      <button
+                        type={chatInput.trim() ? "submit" : "button"}
+                        disabled={chatInput.trim() ? isAgentBusy : isAgentBusy && !isVoiceCallActive}
+                        onClick={chatInput.trim() ? undefined : handleToggleMic}
+                        aria-label={chatInput.trim() ? "Send" : isVoiceCallActive ? "End voice call with Lurk" : "Start voice call with Lurk"}
+                        title={chatInput.trim() ? "Send message" : isVoiceCallActive ? "End voice call" : "Voice call (spoken replies)"}
+                        className="h-10 w-10 rounded-full shrink-0 inline-flex items-center justify-center border border-transparent bg-violet-600 text-white hover:bg-violet-500 active:bg-violet-700 disabled:opacity-35 disabled:cursor-not-allowed transition-none"
+                      >
+                        {chatInput.trim() && isAgentBusy ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> : chatInput.trim() ? <ArrowUp className="w-5 h-5" strokeWidth={2.25} /> : isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <AudioLines className="w-5 h-5" strokeWidth={2.1} />}
+                      </button>
                     </div>
                   </div>
                 </form>

@@ -912,7 +912,21 @@ export default function App() {
         const storedProjects = await loadProjectsFromIdb();
         if (cancelled) return;
         if (storedProjects) {
-          setProjects(storedProjects);
+          // Keep projects created while IndexedDB is still loading. Without this
+          // merge, a homepage chat/build can navigate to a new project and then
+          // get that project erased by the late hydration result, leaving the
+          // workspace with no active project (a blank screen).
+          const initialProjectIds = new Set(projects.map((project) => project.id));
+          setProjects((currentProjects) => {
+            const createdDuringHydration = currentProjects.filter(
+              (project) => !initialProjectIds.has(project.id)
+            );
+            const storedIds = new Set(storedProjects.map((project) => project.id));
+            return [
+              ...createdDuringHydration.filter((project) => !storedIds.has(project.id)),
+              ...storedProjects,
+            ];
+          });
         } else {
           const legacy = projects;
           if (legacy.length) await saveProjectsToIdb(legacy);

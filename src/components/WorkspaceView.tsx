@@ -971,11 +971,30 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     focusPreviewIframe();
   };
 
+  const [queuedMessages, setQueuedMessages] = useState<string[]>([]);
+  const queueDispatchRef = useRef(false);
+
+  useEffect(() => {
+    if (isAgentBusy) {
+      queueDispatchRef.current = false;
+      return;
+    }
+    if (queueDispatchRef.current || queuedMessages.length === 0) return;
+    queueDispatchRef.current = true;
+    const [nextMessage, ...remaining] = queuedMessages;
+    setQueuedMessages(remaining);
+    onIterateProject(nextMessage);
+  }, [isAgentBusy, queuedMessages, onIterateProject]);
+
   const handleSendChat = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = chatInput.trim();
-    if (!trimmed || isAgentBusy) return;
+    if (!trimmed) return;
     setChatInput('');
+    if (isAgentBusy || queueDispatchRef.current) {
+      setQueuedMessages((prev) => [...prev, trimmed]);
+      return;
+    }
     onIterateProject(trimmed);
   };
 
@@ -2277,6 +2296,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     </div>
                   )}
                   {/* Compact composer bottom toolbar row */}
+                    {queuedMessages.length > 0 && (
+                      <div className="absolute left-3 right-3 -top-10 flex items-center justify-between rounded-xl border border-white/10 bg-[#242424] px-3 py-2 text-xs text-zinc-300 shadow-lg">
+                        <span>{queuedMessages.length} message{queuedMessages.length === 1 ? '' : 's'} queued</span>
+                        <button type="button" onClick={() => setQueuedMessages([])} className="text-zinc-400 hover:text-white">Clear queue</button>
+                      </div>
+                    )}
                   <div className="flex items-center justify-between gap-2 mt-2 select-none">
                     {/* Left Group: (+) Plus, Model Selector, Plan */}
                     <div className="flex items-center gap-1 min-w-0">

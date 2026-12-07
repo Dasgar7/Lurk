@@ -42,7 +42,7 @@ import {
   verifyRenderedProject,
   skippedRenderResult,
 } from "./server/renderVerify";
-import { searchWebWithDuckDuckGo } from "./server/webSearch";
+import { searchWithGnxSearch } from "./server/gnxSearch";
 import { workspaceService } from "./server/workspaceService";
 import { databaseManager } from "./server/databaseAdapter";
 import { paymentManager } from "./server/paymentAdapter";
@@ -6926,56 +6926,10 @@ RULES:
     summary: string;
     sources: Array<{ uri: string; title: string }>;
   }> {
-    // Search must keep working when only a non-Gemini provider is configured,
-    // so fall back to a keyless search instead of failing the tool step.
-    if (!hasValidGeminiKey()) {
-      return searchWebWithDuckDuckGo(query);
-    }
-    ensureGeminiKeyConfigured();
-    const ai = getGeminiClient();
-    let response: any;
-    try {
-      response = await ai.models.generateContent({
-        model: providerConfig.geminiModel,
-        contents: `Search the web and provide a short factual summary (key facts, numbers, rules, or API details) relevant to building a web app or game for this query:\n\nQuery: ${query}`,
-        config: {
-          tools: [{ googleSearch: {} }],
-        },
-      });
-    } catch (groundedErr) {
-      console.log(
-        `[Search] Gemini grounding failed (${
-          groundedErr instanceof Error ? groundedErr.message : String(groundedErr)
-        }); using keyless web search.`
-      );
-      return searchWebWithDuckDuckGo(query);
-    }
-    const summary = (response.text || "").trim();
-    const chunks =
-      response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-    const sources: Array<{ uri: string; title: string }> = [];
-    const seen = new Set<string>();
-    for (const chunk of chunks) {
-      const uri = chunk?.web?.uri;
-      if (typeof uri === "string" && uri.trim() && !seen.has(uri.trim())) {
-        seen.add(uri.trim());
-        sources.push({
-          uri: uri.trim(),
-          title:
-            typeof chunk?.web?.title === "string" && chunk.web.title.trim()
-              ? chunk.web.title.trim()
-              : uri.trim(),
-        });
-      }
-    }
-    if (!summary && sources.length === 0) {
-      throw new Error(
-        `Model "${providerConfig.geminiModel}" returned an empty search result for "${query}".`
-      );
-    }
+    const research = await searchWithGnxSearch(query);
     return {
-      summary: summary || `Search completed for "${query}".`,
-      sources,
+      summary: research.summary,
+      sources: research.sources.map(({ uri, title }) => ({ uri, title })),
     };
   }
 

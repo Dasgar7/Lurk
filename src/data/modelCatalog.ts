@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL_ID = 'auto';
+export const DEFAULT_MODEL_ID = 'gnx-smith';
 
 export type ModelAccess = 'free' | 'paid';
 export type ModelVia = 'gemini' | 'nvidia' | 'openrouter' | 'groq' | 'coarena' | 'gnx';
@@ -164,7 +164,7 @@ export const MODEL_PROVIDERS: CatalogProvider[] = [
         providerId: 'genex',
         via: 'gnx',
         access: 'free',
-        note: 'GNX local knowledge engine · experimental preview',
+        note: 'GNX static-web builder with automatic free-model failover and local knowledge tools',
       },
       {
         id: 'gnx-pal',

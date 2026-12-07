@@ -136,6 +136,49 @@ export function formatSearchSummary(
  * Performs a keyless web search with Bing and DuckDuckGo fallback, returning a compact research summary
  * plus the source list the UI renders next to the "Searching the web" step.
  */
+async function searchWebWithMdn(query: string, timeoutMs = 5000): Promise<WebSearchResultData> {
+  const cleaned = query
+    .replace(/\bMDN\b/gi, " ")
+    .replace(/\b(documentation|docs|about|summarize|when|to|use|it|search|the web|for)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const url = new URL("https://developer.mozilla.org/api/v1/search");
+    url.searchParams.set("q", cleaned || query);
+    url.searchParams.set("locale", "en-US");
+    const response = await fetch(url.toString(), {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; GNXSearch/1.0; +https://lurk-vibe.vercel.app)",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("MDN search failed with HTTP " + response.status + ".");
+    const payload = await response.json() as {
+      documents?: Array<{ mdn_url?: string; title?: string; summary?: string }>;
+    };
+    const results: ParsedResult[] = (payload.documents || [])
+      .filter((doc) => typeof doc.mdn_url === "string" && typeof doc.title === "string")
+      .slice(0, DEFAULT_LIMIT)
+      .map((doc) => ({
+        uri: doc.mdn_url!.startsWith("http")
+          ? doc.mdn_url!
+          : "https://developer.mozilla.org" + doc.mdn_url,
+        title: stripTags(doc.title!),
+        snippet: typeof doc.summary === "string" ? stripTags(doc.summary) : "",
+      }));
+    if (!results.length) throw new Error("MDN search returned no matching documentation.");
+    return {
+      summary: formatSearchSummary(cleaned || query, results),
+      sources: results.map(({ uri, title }) => ({ uri, title })),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function decodeBingHref(href: string): string {
   const raw = decodeEntities((href || "").trim());
   if (!raw) return "";
@@ -207,6 +250,14 @@ export async function searchWebWithDuckDuckGo(
   const trimmedQuery = (query || '').trim();
   if (!trimmedQuery) {
     throw new Error('A search query is required.');
+  }
+
+  if (/\b(mdn|mozilla)\b/i.test(trimmedQuery)) {
+    try {
+      return await searchWebWithMdn(trimmedQuery);
+    } catch {
+      // Continue with general web search when MDN has no relevant result.
+    }
   }
 
   try {

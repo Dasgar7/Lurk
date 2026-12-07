@@ -7930,6 +7930,18 @@ complete repaired code
     return null;
   }
 
+  app.post("/api/agent/jobs/:id/cancel", (req: Request, res: Response) => {
+    const job = agentJobs.get(req.params.id);
+    if (!job) {
+      res.status(404).json({ error: "Job not found" });
+      return;
+    }
+    job.done = true;
+    job.updatedAt = Date.now();
+    job.events.push({ type: "cancelled", message: "Stopped by user" });
+    res.json({ success: true, stopped: true });
+  });
+
   app.get("/api/agent/jobs/:id", (req: Request, res: Response) => {
     cleanupAgentJobs();
     const job = agentJobs.get(req.params.id);

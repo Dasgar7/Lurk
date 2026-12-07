@@ -10485,28 +10485,86 @@ Output ONLY a single block:
     if (modelId === "gnx-smith") {
       const prompt = String(message || "").trim();
       if (!prompt) { res.status(400).json({ error: "Message is required" }); return; }
-      const result = answerWithGnxSmith(prompt);
-      // GNX SMITH is strictly local-only: never fall through to the external
-      // model router, even when its local tools/knowledge base cannot answer.
-      const isGrounded = result.confidence === "grounded";
+      const smithHistory = Array.isArray(history)
+        ? history
+            .filter((item) => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string")
+            .slice(-12)
+            .map((item) => ({ role: item.role, content: item.content.slice(0, 2000) }))
+        : [];
+      const result = answerWithGnxSmith(prompt, smithHistory);
+      let reply = result.reply;
+      let confidence = result.confidence;
+      let toolsUsed = [...(result.toolsUsed || [])];
+      let knowledgeSources: Array<{ title: string; uri: string; excerpt?: string; fetched?: boolean }> = [];
+
+      // Smith handles ordinary conversation locally. Only unresolved factual
+      // requests are delegated to Genex's own GNX Search 1.0 research engine.
+      if (result.needsSearch) {
+        const searchQuery = result.searchQuery || prompt;
+        try {
+          const found = await searchWithGnxSearch(searchQuery);
+          knowledgeSources = found.sources.map((source) => ({
+            title: source.title,
+            uri: source.uri,
+            excerpt: source.excerpt,
+            fetched: source.fetched,
+          }));
+
+          if (knowledgeSources.length > 0) {
+            const queryTerms = new Set((searchQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []));
+            const candidates = found.sources.flatMap((source, sourceIndex) =>
+              (source.excerpt || "")
+                .split(/(?<=[.!?])\s+|[\r\n]+/)
+                .map((sentence) => sentence.trim())
+                .filter((sentence) => sentence.length >= 45)
+                .map((sentence) => {
+                  const words = sentence.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
+                  const overlap = words.filter((word) => queryTerms.has(word)).length;
+                  return { sentence, sourceIndex, score: overlap / Math.max(1, queryTerms.size) };
+                })
+            );
+            const selected = candidates
+              .sort((a, b) => b.score - a.score)
+              .filter((item, index, all) => all.findIndex((other) => other.sentence === item.sentence) === index)
+              .slice(0, 4);
+            const findings = selected.map((item) => item.sentence).join("\n\n")
+              || knowledgeSources.slice(0, 2).map((source) => (source.excerpt || "").slice(0, 500)).filter(Boolean).join("\n\n");
+            const sourceList = knowledgeSources.slice(0, 4)
+              .map((source, index) => (index + 1) + ". " + source.title + " — " + source.uri)
+              .join("\n");
+            reply = "I checked GNX Search 1.0. Here’s what I found:\n\n" + findings
+              + (sourceList ? "\n\nSources:\n" + sourceList : "");
+            confidence = "grounded";
+            toolsUsed.push("gnx_search_1_0");
+          } else {
+            reply = "I couldn’t find reliable results for that just now. You can rephrase the question or try again in a moment.";
+            confidence = "limited";
+          }
+        } catch (searchError: unknown) {
+          console.warn("[GNX SMITH] GNX Search 1.0 request failed:", searchError instanceof Error ? searchError.message : String(searchError));
+          reply = "I couldn’t reach GNX Search 1.0 just now. Your question is still here — try again in a moment.";
+          confidence = "limited";
+        }
+      }
+
       res.json({
         intent: "question",
-        reply: isGrounded
-          ? result.reply
-          : "GNX SMITH is running in local-only mode. I don't have a locally supported answer for that yet, and external AI providers are disabled for this model. My independent generation engine is still under development.",
+        reply,
         model: "GNX SMITH",
-        knowledgeSources: result.sources,
-        confidence: result.confidence,
-        ...(result.toolsUsed ? { toolsUsed: result.toolsUsed } : {}),
-        thinkingSummary: result.toolsUsed?.includes("greeting")
-          ? "Answered locally using GNX SMITH's greeting handler."
-          : result.toolsUsed?.includes("calculator")
-          ? "Calculated locally with GNX SMITH."
-          : result.toolsUsed?.includes("unit_converter")
-            ? "Converted units locally with GNX SMITH."
-            : isGrounded
-              ? "Retrieved an answer from GNX SMITH's local knowledge base."
-              : "No external model was called; GNX SMITH checked its local capabilities.",
+        knowledgeSources,
+        confidence,
+        ...(toolsUsed.length ? { toolsUsed } : {}),
+        thinkingSummary: result.needsSearch
+          ? (toolsUsed.includes("gnx_search_1_0")
+              ? "GNX SMITH identified a knowledge gap and retrieved current sources with GNX Search 1.0."
+              : "GNX SMITH tried to use GNX Search 1.0, but could not verify an answer.")
+          : toolsUsed.includes("greeting") || toolsUsed.includes("conversation")
+            ? "Replied conversationally without starting a web search."
+            : toolsUsed.includes("calculator")
+              ? "Calculated locally with GNX SMITH."
+              : toolsUsed.includes("unit_converter")
+                ? "Converted units locally with GNX SMITH."
+                : "Retrieved an answer from GNX SMITH's local knowledge base."
       });
       return;
     }

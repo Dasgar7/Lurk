@@ -221,7 +221,11 @@ async function searchWebWithBing(query: string, timeoutMs = 6500): Promise<WebSe
   try {
     const url = new URL("https://www.bing.com/search");
     url.searchParams.set("q", query);
-    url.searchParams.set("count", String(DEFAULT_LIMIT));
+    url.searchParams.set("count", "10");
+    url.searchParams.set("mkt", "en-US");
+    url.searchParams.set("cc", "US");
+    url.searchParams.set("setlang", "en-US");
+    url.searchParams.set("form", "QBLH");
     const response = await fetch(url.toString(), {
       method: "GET",
       redirect: "follow",

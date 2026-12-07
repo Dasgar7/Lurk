@@ -10781,6 +10781,14 @@ Output ONLY a single block:
                   },
                 });
               }
+              if (modelId === "gnx-search" && chatSources.length === 0) {
+                writeChatEvent({
+                  type: "error",
+                  stage: "web_search",
+                  message: "GNX Search could not retrieve live sources, so it did not generate an unsourced research answer. Please retry shortly.",
+                });
+                return;
+              }
             }
 
             const chatStore = als.getStore();

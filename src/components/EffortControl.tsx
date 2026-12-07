@@ -1,5 +1,5 @@
 import React from 'react';
-import { PhoneCall, PhoneOff, Mic, ArrowUp, Loader2 } from 'lucide-react';
+import { AudioLines, PhoneOff, Mic, ArrowUp, Loader2 } from 'lucide-react';
 
 export type EffortStep = 'low' | 'medium' | 'high' | 'max';
 
@@ -47,8 +47,8 @@ export const EffortControl: React.FC<EffortControlProps> = ({
         {isAgentBusy ? <Loader2 className="w-[18px] h-[18px] animate-spin" /> : <ArrowUp className="w-5 h-5" strokeWidth={2.25} />}
       </button>
     ) : onToggleVoiceCall ? (
-      <button type="button" disabled={isAgentBusy && !isVoiceCallActive} onClick={onToggleVoiceCall} aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'} title={isVoiceCallActive ? 'End voice call' : 'Voice call (spoken replies)'} className={`h-10 w-10 rounded-full shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${isVoiceCallActive ? 'bg-violet-600 text-white hover:bg-violet-500' : 'bg-transparent text-white hover:bg-white/[0.06]'}`}>
-        {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
+      <button type="button" disabled={isAgentBusy && !isVoiceCallActive} onClick={onToggleVoiceCall} aria-label={isVoiceCallActive ? 'End voice call with Lurk' : 'Start voice call with Lurk'} title={isVoiceCallActive ? 'End voice call' : 'Voice call (spoken replies)'} className={`h-10 w-10 rounded-full shrink-0 inline-flex items-center justify-center transition-colors duration-150 border border-transparent ${isVoiceCallActive ? 'bg-violet-700 text-white hover:bg-violet-600' : 'bg-violet-600 text-white hover:bg-violet-500 active:bg-violet-700'}`}>
+        {isVoiceCallActive ? <PhoneOff className="w-5 h-5" /> : <AudioLines className="w-5 h-5" strokeWidth={2.1} />}
       </button>
     ) : null}
   </div>

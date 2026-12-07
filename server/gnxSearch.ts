@@ -202,8 +202,16 @@ export async function searchWithGnxSearch(query: string): Promise<GnxSearchResul
     return terms.filter((term) => sourceTerms.has(term)).length >= required;
   });
 
-  const hasReadableSource = relevant.some((source) => source.fetched && source.excerpt.length > 180);
-  if (relevant.length === 0 || !hasReadableSource) {
+  const asksWho = /^(?:who|which person)\b/i.test(cleanQuery);
+  const orderedRelevant = asksWho
+    ? [...relevant].sort((a, b) => {
+        const score = (source: GnxSearchSource) =>
+          terms.filter((term) => source.title.toLowerCase().includes(term)).length;
+        return score(b) - score(a) || a.title.length - b.title.length;
+      })
+    : relevant;
+  const hasReadablePrimary = Boolean(orderedRelevant[0]?.fetched && orderedRelevant[0].excerpt.length > 180);
+  if (relevant.length === 0 || !hasReadablePrimary) {
     try {
       const fallback = await searchWikipedia(cleanQuery);
       const fallbackRelevant = fallback.sources.filter((source) => {

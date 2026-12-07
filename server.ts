@@ -8268,7 +8268,7 @@ complete repaired code
     const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
-      const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
+      const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
       if (resolved.missingDiscoveredError) {
         writeEvent({
           type: "error",
@@ -9074,7 +9074,7 @@ complete repaired code
     const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
-      const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
+      const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
       if (resolved.missingDiscoveredError) {
         writeEvent({
           type: "error",
@@ -10031,7 +10031,7 @@ Output ONLY a single block:
     const errPayload =
       error || (errorMessage ? { message: errorMessage } : undefined);
 
-    const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
+    const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
     if (resolved.missingDiscoveredError) {
       res.status(404).json({
         stage: "model_not_found",
@@ -10500,7 +10500,7 @@ Output ONLY a single block:
       return;
     }
 
-    const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
+    const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
     if (resolved.missingDiscoveredError) {
       res.status(404).json({ error: resolved.missingDiscoveredError });
       return;
@@ -10725,7 +10725,7 @@ Output ONLY a single block:
             });
 
             // Factual / time-sensitive questions get a real web search step.
-            const chatNeedsSearch =
+            const chatNeedsSearch = modelId === "gnx-search" ||
               /\b(latest|newest|current|today|tonight|news|weather|forecast|price|stock|score|who is|release date|released|version|changelog|docs|documentation|api reference|search|look up|find out|compare|2025|2026)\b/i.test(
                 lower
               );

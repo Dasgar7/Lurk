@@ -10523,7 +10523,7 @@ Output ONLY a single block:
           });
 
           if (relevantSources.length > 0) {
-            const candidates = relevantSources.flatMap((source, sourceIndex) =>
+            const candidates = relevantSources.flatMap((source) =>
               (source.excerpt || "")
                 .split(/(?<=[.!?])\s+|[\r\n]+/)
                 .map((sentence) => sentence.trim())

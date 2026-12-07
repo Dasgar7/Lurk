@@ -8268,7 +8268,7 @@ complete repaired code
     const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
-      const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
+      const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "gemini-4-hydrogen" : modelId);
       if (resolved.missingDiscoveredError) {
         writeEvent({
           type: "error",
@@ -9074,7 +9074,7 @@ complete repaired code
     const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
-      const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
+      const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "gemini-4-hydrogen" : modelId);
       if (resolved.missingDiscoveredError) {
         writeEvent({
           type: "error",
@@ -10031,7 +10031,7 @@ Output ONLY a single block:
     const errPayload =
       error || (errorMessage ? { message: errorMessage } : undefined);
 
-    const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
+    const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "gemini-4-hydrogen" : modelId);
     if (resolved.missingDiscoveredError) {
       res.status(404).json({
         stage: "model_not_found",
@@ -10500,7 +10500,7 @@ Output ONLY a single block:
       return;
     }
 
-    const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "auto" : modelId);
+    const resolved = await ensureRouteResolved(modelId === "gnx-smith" || modelId === "gnx-search" ? "gemini-4-hydrogen" : modelId);
     if (resolved.missingDiscoveredError) {
       res.status(404).json({ error: resolved.missingDiscoveredError });
       return;

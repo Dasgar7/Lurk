@@ -10555,10 +10555,7 @@ Output ONLY a single block:
             confidence = "limited";
             knowledgeSources = [];
           }
-else {
-            reply = "I couldn’t find reliable results for that just now. You can rephrase the question or try again in a moment.";
-            confidence = "limited";
-          }
+
         } catch (searchError: unknown) {
           console.warn("[GNX SMITH] GNX Search 1.0 request failed:", searchError instanceof Error ? searchError.message : String(searchError));
           reply = "I couldn’t reach GNX Search 1.0 just now. Your question is still here — try again in a moment.";

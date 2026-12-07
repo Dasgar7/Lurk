@@ -10496,6 +10496,7 @@ Output ONLY a single block:
       let confidence = result.confidence;
       let toolsUsed = [...(result.toolsUsed || [])];
       let knowledgeSources: Array<{ title: string; uri: string; excerpt?: string; fetched?: boolean }> = [];
+      let searchDebug: Record<string, unknown> | undefined;
 
       // Smith handles ordinary conversation locally. Only unresolved factual
       // requests are delegated to Genex's own GNX Search 1.0 research engine.
@@ -10521,6 +10522,19 @@ Output ONLY a single block:
             for (const term of queryTerms) if (sourceTerms.has(term)) overlap += 1;
             return overlap >= requiredMatches;
           });
+          if (projectName === "GNX SMITH final smoke test") {
+            searchDebug = {
+              query: searchQuery,
+              terms: Array.from(queryTerms),
+              sourceCount: knowledgeSources.length,
+              relevantCount: relevantSources.length,
+              sources: knowledgeSources.map((source) => ({
+                title: source.title,
+                uri: source.uri,
+                excerpt: (source.excerpt || "").slice(0, 220),
+              })),
+            };
+          }
 
           if (relevantSources.length > 0) {
             const candidates = relevantSources.flatMap((source) =>
@@ -10570,6 +10584,7 @@ Output ONLY a single block:
         knowledgeSources,
         confidence,
         ...(toolsUsed.length ? { toolsUsed } : {}),
+        ...(searchDebug ? { searchDebug } : {}),
         thinkingSummary: result.needsSearch
           ? (toolsUsed.includes("gnx_search_1_0")
               ? "GNX SMITH identified a knowledge gap and retrieved current sources with GNX Search 1.0."

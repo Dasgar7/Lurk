@@ -225,9 +225,9 @@ export function getGnxSmithSystemPrompt(): string {
 /** Handle short social greetings before knowledge retrieval or model fallback. */
 export function isGnxSmithGreeting(message: string): boolean {
   if (typeof message !== "string") return false;
-  const normalized = message.trim().toLocaleLowerCase().replace(/[.!?,…]+$/g, "").replace(/\\s+/g, " ");
-  return /^(?:hi|hey|hello|hiya|howdy)(?: there)?$/.test(normalized)
-    || /^(?:good morning|good afternoon|good evening)$/.test(normalized);
+  const normalized = message.trim().toLocaleLowerCase().replace(/[.!?,…]+$/g, "").replace(/\s+/g, " ");
+  return /^(?:hi|hey|hello|hiya|howdy)(?:\s+(?:there|smith|zen))?$/.test(normalized)
+    || /^(?:good morning|good afternoon|good evening)(?:\s+smith)?$/.test(normalized);
 }
 
 function normalizeConversationText(value: string): string {
@@ -257,7 +257,20 @@ function answerGnxSmithSmallTalk(message: string): string | null {
     return "That sounds frustrating. Want to tell me what happened?";
   }
   if (/^(?:what do you think|what's your opinion|whats your opinion)$/.test(value)) {
-    return "I can help you think something through. What are we discussing?";
+    return "I can give you my take. What are we discussing?";
+  }
+  if (/^(?:i am|i'm|im) (?:building|making|creating|working on) (.+?)(?:[.!?].*)?$/.test(value)) {
+    const subject = value.replace(/^(?:i am|i'm|im) (?:building|making|creating|working on) /, "").replace(/[.!?].*$/, "");
+    return `That sounds exciting! What are you making with ${subject}?`;
+  }
+  if (/^(?:i am|i'm|im) (?:happy|excited|proud|curious|tired|nervous|worried)(?:\b.*)?$/.test(value)) {
+    return "I’m glad you told me. What’s been going on?";
+  }
+  if (/^(?:i had|i've had|ive had) a (?:great|good|rough|bad|long) day/.test(value)) {
+    return "Sounds like it’s been a day. What happened?";
+  }
+  if (/^(?:i like|i love|i enjoy) (.+)$/.test(value)) {
+    return "Nice! What do you like most about it?";
   }
   return null;
 }
@@ -266,7 +279,11 @@ function answerGnxSmithSmallTalk(message: string): string | null {
 export function shouldGnxSmithSearch(message: string): boolean {
   const value = message.trim();
   if (!value || answerGnxSmithSmallTalk(value) !== null) return false;
-  if (/\b(search|look\s*up|research|browse|check online|find out|latest|newest|current|today|yesterday|this week|news|weather|forecast|price|stock|score|release date|released|version|changelog|documentation|api reference)\b/i.test(value)) return true;
+  // Opinion prompts and personal updates are conversation, even if they
+  // contain words such as "today" or "current" in passing.
+  if (/\bwhat do you think\b|\bwhat'?s your opinion\b/i.test(value)) return false;
+  if (/\b(search|look\s*up|research|browse|check online|find out)\b/i.test(value)) return true;
+  if (/\b(latest|newest|current|news|weather|forecast|price|stock|score|release date|released|version|changelog|documentation|api reference)\b/i.test(value)) return true;
   if (/^(?:who|when|where|which|what|how many|how much|how long|how old|what happened|what does|what is|what are|why|is|are|was|were|does|do|did)\b/i.test(value)) return true;
   if (/^(?:tell me about|explain|define|what does .+ mean)\b/i.test(value)) return true;
   return false;

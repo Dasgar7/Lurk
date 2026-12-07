@@ -1609,13 +1609,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           const isReading = step.status === 'running' && !isWebSearch && /\b(reading|opening|inspecting|loading|analyzing|reviewing|fetching|browsing)\b/i.test(activityLabel);
                           const isDocumentActivity = isWriting || isReading || isWebSearch;
                           const isThinking = step.toolType === 'thinking' || /thinking/i.test(activityLabel);
-                          const isExpanded = expandedStepIds[step.id] ?? isThinking;
+                          const isExpanded = expandedStepIds[step.id] ?? (isThinking || isWriting);
                           const displayLabel =
                             project.summary === 'Chat conversation' && step.status === 'running'
                               ? (isThinking ? 'Thinking' : isDocumentActivity ? activityLabel : activityLabel && activityLabel !== step.label ? activityLabel : 'Working')
                               : step.status === 'running' && step.liveLabel
                               ? step.liveLabel
                               : step.label;
+                          const targetCodePath = step.id.startsWith('file:')
+                            ? step.id.slice(5)
+                            : (activityLabel.match(/(?:Editing|Creating|Writing|Updating)\\s+(.+?)(?:…|$)/i)?.[1] || '');
+                          const liveCodeFile = isWriting && targetCodePath
+                            ? project.files.find((f) =>
+                                normalizeAssetPath(f.path).toLowerCase() ===
+                                normalizeAssetPath(targetCodePath).toLowerCase()
+                              )
+                            : undefined;
                           const matchedAssetFile =
                             step.assetPath && step.status === 'done'
                               ? project.files.find(
@@ -1739,6 +1748,35 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 <div className="mt-2 ml-5 max-w-3xl text-[13px] leading-relaxed text-zinc-400 whitespace-pre-wrap">
                                   {step.thinkingSummary || step.summary || "Analyzing your request, identifying the main requirements, and preparing the steps before building."}
                                   {step.status === 'running' && <span className="ml-0.5 text-zinc-500 animate-pulse" aria-hidden="true">▍</span>}
+                                </div>
+                              )}
+
+                              {project.summary === "Chat conversation" && isWriting && isExpanded && (
+                                <div className="mt-2 ml-5 max-w-3xl overflow-hidden rounded-xl border border-zinc-800/90 bg-[#09090d]">
+                                  <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#111116] px-3 py-2">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <Code2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                                      <span className="truncate font-mono text-[11px] text-zinc-300">{targetCodePath || 'Source code'}</span>
+                                    </div>
+                                    <span className="shrink-0 text-[10px] text-zinc-500">{liveCodeFile ? 'LIVE FILE' : 'WAITING FOR CODE'}</span>
+                                  </div>
+                                  {liveCodeFile && liveCodeFile.encoding !== 'base64' && liveCodeFile.language !== 'asset' ? (
+                                    <div className="max-h-64 overflow-auto py-2 font-mono text-[11px] leading-[1.65]">
+                                      <div className="flex min-w-max">
+                                        <div className="sticky left-0 select-none border-r border-zinc-800/70 bg-[#09090d] px-3 text-right text-zinc-600">
+                                          {liveCodeFile.content.split('\\n').map((_, lineIndex) => (
+                                            <div key={lineIndex}>{lineIndex + 1}</div>
+                                          ))}
+                                        </div>
+                                        <pre className="min-w-0 whitespace-pre px-3 text-zinc-300">{liveCodeFile.content}<span className="ml-0.5 animate-pulse text-violet-400">▍</span></pre>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="px-3 py-3 text-[11px] text-zinc-500">
+                                      {step.liveLabel || 'Waiting for the first code chunk…'}
+                                      <span className="ml-1 animate-pulse text-violet-400">▍</span>
+                                    </div>
+                                  )}
                                 </div>
                               )}
 

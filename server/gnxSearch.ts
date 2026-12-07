@@ -83,6 +83,97 @@ async function readPublicPage(uri: string): Promise<string> {
   }
 }
 
+function cleanWikipediaMarkup(value: string): string {
+  return value
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchWikipediaJson(url: URL): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "GNX-Search/1.0 (https://lurk-vibe.vercel.app)",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("Wikipedia API returned HTTP " + response.status + ".");
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWikipedia(query: string): Promise<GnxSearchResult> {
+  const normalized = query
+    .replace(/^(?:who|what|when|where|which|why|how)\s+(?:(?:is|are|was|were|does|do|did|can|could|would|will)\s+)?/i, "")
+    .replace(/\b(?:the|a|an|current|latest)\b/gi, " ")
+    .replace(/[?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() || query;
+
+  const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
+  searchUrl.searchParams.set("action", "query");
+  searchUrl.searchParams.set("list", "search");
+  searchUrl.searchParams.set("srsearch", normalized);
+  searchUrl.searchParams.set("srlimit", "5");
+  searchUrl.searchParams.set("format", "json");
+  searchUrl.searchParams.set("utf8", "1");
+
+  const searchData = await fetchWikipediaJson(searchUrl);
+  const hits = Array.isArray(searchData?.query?.search) ? searchData.query.search : [];
+  if (!hits.length) throw new Error("Wikipedia returned no matching pages.");
+
+  const pageIds = hits.map((hit: any) => String(hit.pageid)).filter(Boolean).join("|");
+  const extractsUrl = new URL("https://en.wikipedia.org/w/api.php");
+  extractsUrl.searchParams.set("action", "query");
+  extractsUrl.searchParams.set("prop", "extracts");
+  extractsUrl.searchParams.set("explaintext", "1");
+  extractsUrl.searchParams.set("exchars", "7000");
+  extractsUrl.searchParams.set("pageids", pageIds);
+  extractsUrl.searchParams.set("format", "json");
+
+  const extractsData = await fetchWikipediaJson(extractsUrl);
+  const pages = Object.values(extractsData?.query?.pages || {}) as Array<{
+    pageid?: number;
+    title?: string;
+    extract?: string;
+  }>;
+  const hitById = new Map(hits.map((hit: any) => [Number(hit.pageid), hit]));
+  const sources: GnxSearchSource[] = pages.map((page) => {
+    const hit = hitById.get(Number(page.pageid)) as any;
+    const title = String(page.title || hit?.title || "Wikipedia article");
+    const uri = "https://en.wikipedia.org/wiki/" + encodeURIComponent(title.replace(/ /g, "_"));
+    const snippet = cleanWikipediaMarkup(String(hit?.snippet || ""));
+    return {
+      title,
+      uri,
+      snippet,
+      excerpt: String(page.extract || snippet).slice(0, 7000),
+      fetched: Boolean(page.extract),
+    };
+  });
+
+  return {
+    engine: "GNX Search 1.0",
+    query: normalized,
+    summary: sources.map((source, index) =>
+      "[Source " + (index + 1) + "] " + source.title + "\nURL: " + source.uri + "\n" + (source.excerpt || "")
+    ).join("\n\n"),
+    sources,
+  };
+}
+
 /**
  * Runs a real web search and reads a small number of public source pages.
  * Search results remain useful if a publisher blocks automated page reading.
@@ -98,14 +189,33 @@ export async function searchWithGnxSearch(query: string): Promise<GnxSearchResul
     return { ...source, excerpt: excerpt || source.snippet || "", fetched: Boolean(excerpt) };
   }));
 
-  const summary = read.map((source, index) =>
-    `[Source ${index + 1}] ${source.title}\nURL: ${source.uri}\n${source.excerpt}`
+  const ignored = new Set(["who","what","when","where","which","why","how","many","much","long","old","does","did","is","are","was","were","the","a","an","and","for","from","with","about","into","that","this","these","those","have","has","had","will","would","could","should","please","tell","me","find","search","look","up","current","latest","newest","today","yesterday","news","of"]);
+  const terms = (cleanQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter((term) => !ignored.has(term));
+  const required = Math.min(2, terms.length);
+  const relevant = read.filter((source) => {
+    if (required === 0) return read.length > 0;
+    const sourceText = (source.title + " " + (source.excerpt || "") + " " + (source.snippet || "")).toLowerCase();
+    const sourceTerms = new Set(sourceText.match(/[\p{L}\p{N}]{3,}/gu) || []);
+    return terms.filter((term) => sourceTerms.has(term)).length >= required;
+  });
+
+  if (relevant.length === 0) {
+    try {
+      return await searchWikipedia(cleanQuery);
+    } catch {
+      // Keep the original search result set so the caller can report that
+      // it could not verify a relevant answer rather than inventing one.
+    }
+  }
+
+  const summary = relevant.map((source, index) =>
+    "[Source " + (index + 1) + "] " + source.title + "\nURL: " + source.uri + "\n" + source.excerpt
   ).join("\n\n");
 
   return {
     engine: "GNX Search 1.0",
     query: cleanQuery,
     summary,
-    sources: read,
+    sources: relevant,
   };
 }

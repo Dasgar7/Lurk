@@ -140,6 +140,7 @@ async function searchWikipedia(query: string): Promise<GnxSearchResult> {
   extractsUrl.searchParams.set("prop", "extracts");
   extractsUrl.searchParams.set("explaintext", "1");
   extractsUrl.searchParams.set("exchars", "1200");
+  extractsUrl.searchParams.set("exlimit", "5");
   extractsUrl.searchParams.set("pageids", pageIds);
   extractsUrl.searchParams.set("format", "json");
 

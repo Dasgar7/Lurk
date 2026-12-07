@@ -17,6 +17,7 @@ const MAX_SUMMARY_CHARS = 1600;
 export interface WebSearchSource {
   uri: string;
   title: string;
+  snippet?: string;
 }
 
 export interface WebSearchResultData {
@@ -172,7 +173,7 @@ async function searchWebWithMdn(query: string, timeoutMs = 5000): Promise<WebSea
     if (!results.length) throw new Error("MDN search returned no matching documentation.");
     return {
       summary: formatSearchSummary(cleaned || query, results),
-      sources: results.map(({ uri, title }) => ({ uri, title })),
+      sources: results.map(({ uri, title, snippet }) => ({ uri, title, snippet })),
     };
   } finally {
     clearTimeout(timer);
@@ -319,6 +320,7 @@ export async function searchWebWithDuckDuckGo(
       sources: results.map((result) => ({
         uri: result.uri,
         title: result.title,
+        snippet: result.snippet,
       })),
     };
   } finally {

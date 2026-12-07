@@ -782,6 +782,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   }, []);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollContainerRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollChatRef = useRef(true);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const overflowMenuRef = useRef<HTMLDivElement>(null);
@@ -854,12 +856,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setPreviewKey((k) => k + 1);
   }, [filesSignature]);
 
-  // Smooth scroll to bottom when new messages arrive
+  // Keep following streamed content only while the user is already near the bottom.
+  // Scrolling upward to read earlier messages must never be overridden by new tokens.
   useEffect(() => {
-    if (isDesktop || activePanel === 'chat') {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [project.messages, activePanel, isDesktop]);
+    const container = chatScrollContainerRef.current;
+    if (!container || !(isDesktop || activePanel === 'chat') || !shouldAutoScrollChatRef.current) return;
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: isAgentBusy ? 'auto' : 'smooth',
+    });
+  }, [project.messages, activePanel, isDesktop, isAgentBusy]);
 
   // Listen for browser automation results from iframe
   useEffect(() => {
@@ -1629,7 +1635,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             )}
 
             {/* Continuous Conversation Message List (Spacious & Minimal) */}
-            <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-5 py-5 sm:py-6 space-y-7 max-w-2xl w-full mx-auto">
+            <div
+              ref={chatScrollContainerRef}
+              onScroll={(event) => {
+                const element = event.currentTarget;
+                shouldAutoScrollChatRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+              }}
+              className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-5 py-5 sm:py-6 space-y-7 max-w-2xl w-full mx-auto"
+            >
               {project.messages.map((msg, msgIndex) => {
                 if (msg.role === 'user') {
                   return (

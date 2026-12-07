@@ -274,19 +274,14 @@ export async function searchWebWithDuckDuckGo(
     }
   }
 
+  // DuckDuckGo's HTML index is the primary keyless provider. It handles
+  // natural-language queries more consistently than Bing for country facts.
   try {
-    return await searchWebWithBing(searchQuery, Math.min(timeoutMs, 6500));
-  } catch {
-    // Use the DuckDuckGo adapter if Bing is unavailable.
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const body = new URLSearchParams({ q: searchQuery, kl: 'wt-wt' });
-    let response: globalThis.Response;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      response = await fetch(DUCKDUCKGO_ENDPOINT, {
+      const body = new URLSearchParams({ q: searchQuery, kl: 'wt-wt' });
+      const response = await fetch(DUCKDUCKGO_ENDPOINT, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -297,36 +292,24 @@ export async function searchWebWithDuckDuckGo(
         body: body.toString(),
         signal: controller.signal,
       });
-    } catch (fetchErr) {
-      const reason =
-        controller.signal.aborted
-          ? `timed out after ${Math.round(timeoutMs / 1000)}s`
-          : fetchErr instanceof Error
-          ? fetchErr.message
-          : String(fetchErr);
-      throw new Error(
-        `Could not reach the web search provider (${reason}). Add a GEMINI_API_KEY to enable grounded Google search.`
-      );
+      if (!response.ok) throw new Error('DuckDuckGo search failed with HTTP ' + response.status + '.');
+      const html = await response.text();
+      const results = parseDuckDuckGoHtml(html);
+      if (results.length === 0) throw new Error('DuckDuckGo returned no results for "' + searchQuery + '".');
+      return {
+        summary: formatSearchSummary(searchQuery, results),
+        sources: results.map((result) => ({
+          uri: result.uri,
+          title: result.title,
+          snippet: result.snippet,
+        })),
+      };
+    } finally {
+      clearTimeout(timer);
     }
-
-    if (!response.ok) {
-      throw new Error(`Web search failed with HTTP ${response.status}.`);
-    }
-
-    const html = await response.text();
-    const results = parseDuckDuckGoHtml(html);
-    if (results.length === 0) {
-      throw new Error(`Web search returned no results for "${searchQuery}".`);
-    }
-    return {
-      summary: formatSearchSummary(searchQuery, results),
-      sources: results.map((result) => ({
-        uri: result.uri,
-        title: result.title,
-        snippet: result.snippet,
-      })),
-    };
-  } finally {
-    clearTimeout(timer);
+  } catch {
+    // Fall back to Bing if DuckDuckGo blocks or fails to return parseable results.
   }
+
+  return await searchWebWithBing(searchQuery, Math.min(timeoutMs, 6500));
 }

@@ -10510,33 +10510,52 @@ Output ONLY a single block:
             fetched: source.fetched,
           }));
 
-          if (knowledgeSources.length > 0) {
-            const queryTerms = new Set((searchQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []));
-            const candidates = found.sources.flatMap((source, sourceIndex) =>
+          const ignored = new Set(["who","what","when","where","which","how","many","much","long","old","does","did","is","are","was","were","the","and","for","from","with","about","into","that","this","these","those","have","has","had","will","would","could","should","please","tell","me","find","search","look","up","current","latest","newest","today","yesterday","news"]);
+          const queryTerms = new Set((searchQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter((term) => !ignored.has(term)));
+          const requiredMatches = Math.min(2, queryTerms.size);
+          const relevantSources = knowledgeSources.filter((source) => {
+            if (requiredMatches === 0) return false;
+            const text = (source.title + " " + (source.excerpt || "")).toLowerCase();
+            const sourceTerms = new Set(text.match(/[\p{L}\p{N}]{3,}/gu) || []);
+            let overlap = 0;
+            for (const term of queryTerms) if (sourceTerms.has(term)) overlap += 1;
+            return overlap >= requiredMatches;
+          });
+
+          if (relevantSources.length > 0) {
+            const candidates = relevantSources.flatMap((source, sourceIndex) =>
               (source.excerpt || "")
                 .split(/(?<=[.!?])\s+|[\r\n]+/)
                 .map((sentence) => sentence.trim())
-                .filter((sentence) => sentence.length >= 45)
+                .filter((sentence) => sentence.length >= 35)
                 .map((sentence) => {
-                  const words = sentence.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
-                  const overlap = words.filter((word) => queryTerms.has(word)).length;
-                  return { sentence, sourceIndex, score: overlap / Math.max(1, queryTerms.size) };
+                  const words = new Set(sentence.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
+                  let overlap = 0;
+                  for (const term of queryTerms) if (words.has(term)) overlap += 1;
+                  return { sentence, sourceIndex, overlap };
                 })
+                .filter((item) => item.overlap >= requiredMatches)
             );
             const selected = candidates
-              .sort((a, b) => b.score - a.score)
+              .sort((a, b) => b.overlap - a.overlap)
               .filter((item, index, all) => all.findIndex((other) => other.sentence === item.sentence) === index)
-              .slice(0, 4);
+              .slice(0, 5);
             const findings = selected.map((item) => item.sentence).join("\n\n")
-              || knowledgeSources.slice(0, 2).map((source) => (source.excerpt || "").slice(0, 500)).filter(Boolean).join("\n\n");
-            const sourceList = knowledgeSources.slice(0, 4)
+              || relevantSources.slice(0, 2).map((source) => (source.excerpt || "").slice(0, 600)).filter(Boolean).join("\n\n");
+            const sourceList = relevantSources.slice(0, 4)
               .map((source, index) => (index + 1) + ". " + source.title + " — " + source.uri)
               .join("\n");
-            reply = "I checked GNX Search 1.0. Here’s what I found:\n\n" + findings
+            reply = "I checked GNX Search 1.0. Here are the relevant findings I could verify:\n\n" + findings
               + (sourceList ? "\n\nSources:\n" + sourceList : "");
             confidence = "grounded";
+            knowledgeSources = relevantSources;
             toolsUsed.push("gnx_search_1_0");
           } else {
+            reply = "I searched with GNX Search 1.0, but the results weren’t relevant enough to trust. Try a more specific question.";
+            confidence = "limited";
+            knowledgeSources = [];
+          }
+else {
             reply = "I couldn’t find reliable results for that just now. You can rephrase the question or try again in a moment.";
             confidence = "limited";
           }

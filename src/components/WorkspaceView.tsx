@@ -1602,10 +1602,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     {/* Inline activity feed: muted text, no card or progress container */}
                     {msg.buildSteps && msg.buildSteps.length > 0 && (
                       <div className="space-y-1.5 font-sans text-[13px] text-zinc-500">
-                        {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' || step.toolType === 'web_search' || /\b(web search|searching (the )?web)\b/i.test(step.liveLabel || step.label) : step.status !== 'pending').map((step) => {
+                        {msg.buildSteps.filter((step) => project.summary === 'Chat conversation' ? step.status === 'running' || (step.status === 'done' && step.id.startsWith('file:')) || step.toolType === 'web_search' || /\b(web search|searching (the )?web)\b/i.test(step.liveLabel || step.label) : step.status !== 'pending').map((step) => {
                           const activityLabel = step.liveLabel || step.label;
                           const isWebSearch = step.toolType === 'web_search' || /\b(web search|searching (the )?web)\b/i.test(activityLabel);
-                          const isWriting = step.status === 'running' && /\b(writing|editing|creating|generating|typing|updating|implementing|coding)\b/i.test(activityLabel);
+                          const isWriting = (step.status === 'running' || step.status === 'done') && /\b(writing|editing|creating|generating|typing|updating|implementing|coding)\b/i.test(activityLabel);
                           const isReading = step.status === 'running' && !isWebSearch && /\b(reading|opening|inspecting|loading|analyzing|reviewing|fetching|browsing)\b/i.test(activityLabel);
                           const isDocumentActivity = isWriting || isReading || isWebSearch;
                           const isThinking = step.toolType === 'thinking' || /thinking/i.test(activityLabel);
@@ -1758,7 +1758,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                       <Code2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
                                       <span className="truncate font-mono text-[11px] text-zinc-300">{targetCodePath || 'Source code'}</span>
                                     </div>
-                                    <span className="shrink-0 text-[10px] text-zinc-500">{liveCodeFile ? 'LIVE FILE' : 'WAITING FOR CODE'}</span>
+                                    <span className="shrink-0 text-[10px] text-zinc-500">{liveCodeFile ? (step.status === 'running' ? 'LIVE FILE' : 'FILE WRITTEN') : 'WAITING FOR CODE'}</span>
                                   </div>
                                   {liveCodeFile && liveCodeFile.encoding !== 'base64' && liveCodeFile.language !== 'asset' ? (
                                     <div className="max-h-64 overflow-auto py-2 font-mono text-[11px] leading-[1.65]">
@@ -1768,7 +1768,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                             <div key={lineIndex}>{lineIndex + 1}</div>
                                           ))}
                                         </div>
-                                        <pre className="min-w-0 whitespace-pre px-3 text-zinc-300">{liveCodeFile.content}<span className="ml-0.5 animate-pulse text-violet-400">▍</span></pre>
+                                        <pre className="min-w-0 whitespace-pre px-3 text-zinc-300">{liveCodeFile.content}{step.status === 'running' && <span className="ml-0.5 animate-pulse text-violet-400">▍</span>}</pre>
                                       </div>
                                     </div>
                                   ) : (

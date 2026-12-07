@@ -10486,27 +10486,29 @@ Output ONLY a single block:
       const prompt = String(message || "").trim();
       if (!prompt) { res.status(400).json({ error: "Message is required" }); return; }
       const result = answerWithGnxSmith(prompt);
-      // Keep deterministic, high-confidence local answers instant. For anything
-      // the small retrieval corpus cannot answer, continue into Lurk's real
-      // generation pipeline instead of returning a canned "I don't know".
-      if (result.confidence === "grounded") {
-        res.json({
-          intent: "question",
-          reply: result.reply,
-          model: "GNX SMITH",
-          knowledgeSources: result.sources,
-          confidence: result.confidence,
-          ...(result.toolsUsed ? { toolsUsed: result.toolsUsed } : {}),
-          thinkingSummary: result.toolsUsed?.includes("greeting")
-            ? "Answered instantly using GNX SMITH's local greeting handler."
-            : result.toolsUsed?.includes("calculator")
-            ? "Calculated locally with GNX SMITH."
-            : result.toolsUsed?.includes("unit_converter")
-              ? "Converted units locally with GNX SMITH."
-              : "Retrieved a high-confidence answer from GNX SMITH's local knowledge base.",
-        });
-        return;
-      }
+      // GNX SMITH is strictly local-only: never fall through to the external
+      // model router, even when its local tools/knowledge base cannot answer.
+      const isGrounded = result.confidence === "grounded";
+      res.json({
+        intent: "question",
+        reply: isGrounded
+          ? result.reply
+          : "GNX SMITH is running in local-only mode. I don't have a locally supported answer for that yet, and external AI providers are disabled for this model. My independent generation engine is still under development.",
+        model: "GNX SMITH",
+        knowledgeSources: result.sources,
+        confidence: result.confidence,
+        ...(result.toolsUsed ? { toolsUsed: result.toolsUsed } : {}),
+        thinkingSummary: result.toolsUsed?.includes("greeting")
+          ? "Answered locally using GNX SMITH's greeting handler."
+          : result.toolsUsed?.includes("calculator")
+          ? "Calculated locally with GNX SMITH."
+          : result.toolsUsed?.includes("unit_converter")
+            ? "Converted units locally with GNX SMITH."
+            : isGrounded
+              ? "Retrieved an answer from GNX SMITH's local knowledge base."
+              : "No external model was called; GNX SMITH checked its local capabilities.",
+      });
+      return;
     }
     const day = getUtcDayKey();
     const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);

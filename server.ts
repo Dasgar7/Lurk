@@ -8268,7 +8268,7 @@ complete repaired code
     const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
-      const resolved = await ensureRouteResolved(modelId);
+      const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
       if (resolved.missingDiscoveredError) {
         writeEvent({
           type: "error",
@@ -9074,7 +9074,7 @@ complete repaired code
     const reasoning = makeReasoningSink(writeEvent);
 
     void (async () => {
-      const resolved = await ensureRouteResolved(modelId);
+      const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
       if (resolved.missingDiscoveredError) {
         writeEvent({
           type: "error",
@@ -10031,7 +10031,7 @@ Output ONLY a single block:
     const errPayload =
       error || (errorMessage ? { message: errorMessage } : undefined);
 
-    const resolved = await ensureRouteResolved(modelId);
+    const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
     if (resolved.missingDiscoveredError) {
       res.status(404).json({
         stage: "model_not_found",
@@ -10465,24 +10465,27 @@ Output ONLY a single block:
       const prompt = String(message || "").trim();
       if (!prompt) { res.status(400).json({ error: "Message is required" }); return; }
       const result = answerWithGnxSmith(prompt);
-      res.json({
-        intent: "question",
-        reply: result.reply,
-        model: "GNX SMITH",
-        knowledgeSources: result.sources,
-        confidence: result.confidence,
-        ...(result.toolsUsed ? { toolsUsed: result.toolsUsed } : {}),
-        thinkingSummary: result.toolsUsed?.includes("greeting")
-          ? "Recognized a simple greeting and replied directly without knowledge retrieval."
-          : result.toolsUsed?.includes("calculator")
-          ? "Recognized the arithmetic expression and calculated it with GNX SMITH’s local calculator."
-          : result.toolsUsed?.includes("unit_converter")
-            ? "Recognized the requested units and converted them with GNX SMITH’s offline unit converter."
-            : result.toolsUsed?.includes("knowledge_retrieval")
-              ? "Searched GNX SMITH’s authored conversation examples and selected a high-confidence answer."
-              : `Searched ${result.sources.length} local knowledge section(s) and ranked matching passages.`,
-      });
-      return;
+      // Keep deterministic, high-confidence local answers instant. For anything
+      // the small retrieval corpus cannot answer, continue into Lurk's real
+      // generation pipeline instead of returning a canned "I don't know".
+      if (result.confidence === "grounded") {
+        res.json({
+          intent: "question",
+          reply: result.reply,
+          model: "GNX SMITH",
+          knowledgeSources: result.sources,
+          confidence: result.confidence,
+          ...(result.toolsUsed ? { toolsUsed: result.toolsUsed } : {}),
+          thinkingSummary: result.toolsUsed?.includes("greeting")
+            ? "Answered instantly using GNX SMITH's local greeting handler."
+            : result.toolsUsed?.includes("calculator")
+            ? "Calculated locally with GNX SMITH."
+            : result.toolsUsed?.includes("unit_converter")
+              ? "Converted units locally with GNX SMITH."
+              : "Retrieved a high-confidence answer from GNX SMITH's local knowledge base.",
+        });
+        return;
+      }
     }
     const day = getUtcDayKey();
     const dailyCreditLimit = await getDailyCreditLimit(user.id, DAILY_CREDITS);
@@ -10497,7 +10500,7 @@ Output ONLY a single block:
       return;
     }
 
-    const resolved = await ensureRouteResolved(modelId);
+    const resolved = await ensureRouteResolved(modelId === "gnx-smith" ? "auto" : modelId);
     if (resolved.missingDiscoveredError) {
       res.status(404).json({ error: resolved.missingDiscoveredError });
       return;

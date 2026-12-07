@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
-export interface GnxSmithAnswer { reply: string; sources: string[]; confidence: "grounded" | "limited"; toolsUsed?: string[]; }
+export interface GnxSmithAnswer { reply: string; sources: string[]; confidence: "grounded" | "limited"; toolsUsed?: string[]; needsSearch?: boolean; searchQuery?: string; }
 
 interface ConversationExample { question: string; answer: string; }
 
@@ -230,11 +230,75 @@ export function isGnxSmithGreeting(message: string): boolean {
     || /^(?:good morning|good afternoon|good evening)$/.test(normalized);
 }
 
-export function answerWithGnxSmith(question: string): GnxSmithAnswer {
-  if (isGnxSmithGreeting(question)) {
-    return { reply: "Hi! How can I help you today?", sources: [], confidence: "grounded", toolsUsed: ["greeting"] };
+function normalizeConversationText(value: string): string {
+  return value.trim().toLocaleLowerCase().replace(/[.!?,…]+$/g, "").replace(/\s+/g, " ");
+}
+
+/** Casual conversation should stay local and must not trigger web research. */
+function answerGnxSmithSmallTalk(message: string): string | null {
+  const value = normalizeConversationText(message);
+  if (isGnxSmithGreeting(message)) return "Hey! Good to hear from you. What’s on your mind?";
+  if (/^(?:how are you|how're you|how are things|how's it going|how is it going)$/.test(value)) {
+    return "I’m doing well and ready to chat. How are things going with you?";
   }
-  const prompt = question.trim().replace(/^(?:hey|hi|hello|hiya|howdy)[,\s!]+/i, "").trim() || question;
+  if (/^(?:what's up|whats up|sup|what are you doing)$/.test(value)) {
+    return "Not much — I’m here and ready to talk. What’s happening?";
+  }
+  if (/^(?:thanks|thank you|thx|ty)$/.test(value)) return "You’re welcome!";
+  if (/^(?:bye|goodbye|see you|see ya|talk later)$/.test(value)) return "See you later!";
+  if (/^(?:can we talk|let's talk|lets talk|i want to talk)$/.test(value)) {
+    return "Of course. What’s on your mind?";
+  }
+  if (/^(?:i'm bored|im bored|i am bored)$/.test(value)) {
+    return "We can chat, brainstorm an idea, or play a quick word game. What sounds good?";
+  }
+  if (/^(?:lol|lmao|haha+|😂+|💀+)$/.test(value)) return "😄";
+  if (/^(?:i'm frustrated|im frustrated|i am frustrated|this is frustrating)$/.test(value)) {
+    return "That sounds frustrating. Want to tell me what happened?";
+  }
+  if (/^(?:what do you think|what's your opinion|whats your opinion)$/.test(value)) {
+    return "I can help you think something through. What are we discussing?";
+  }
+  return null;
+}
+
+/** Decide whether an unknown request is asking for facts rather than conversation or creation. */
+export function shouldGnxSmithSearch(message: string): boolean {
+  const value = message.trim();
+  if (!value || answerGnxSmithSmallTalk(value) !== null) return false;
+  if (/\b(search|look\s*up|research|browse|check online|find out|latest|newest|current|today|yesterday|this week|news|weather|forecast|price|stock|score|release date|released|version|changelog|documentation|api reference)\b/i.test(value)) return true;
+  if (/^(?:who|when|where|which|what|how many|how much|how long|how old|what happened|what does|what is|what are|why|is|are|was|were|does|do|did)\b/i.test(value)) return true;
+  if (/^(?:tell me about|explain|define|what does .+ mean)\b/i.test(value)) return true;
+  return false;
+}
+
+function buildContextualSearchQuery(question: string, history: Array<{ role: string; content: string }>): string {
+  const previousUser = [...history].reverse().find((item) => item.role === "user" && item.content.trim());
+  if (!previousUser) return question;
+  const followUp = /^(?:and|what about|how about|why|when|where|which one|the same|that|it|they|those|these|there|then|what if)\b/i.test(question.trim())
+    || (question.trim().length < 48 && /\b(it|that|they|those|these|there|one|same|more|also)\b/i.test(question));
+  return followUp ? previousUser.content.trim() + "\nFollow-up: " + question.trim() : question;
+}
+
+export function answerWithGnxSmith(
+  question: string,
+  history: Array<{ role: string; content: string }> = []
+): GnxSmithAnswer {
+  const cleanQuestion = question.trim();
+  if (!cleanQuestion) {
+    return { reply: "I’m here. What would you like to talk about?", sources: [], confidence: "grounded" };
+  }
+
+  const smallTalk = answerGnxSmithSmallTalk(cleanQuestion);
+  if (smallTalk) {
+    return { reply: smallTalk, sources: [], confidence: "grounded", toolsUsed: ["conversation"] };
+  }
+
+  const contextualQuestion = buildContextualSearchQuery(
+    cleanQuestion,
+    history.filter((item) => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string").slice(-12)
+  );
+  const prompt = cleanQuestion.replace(/^(?:hey|hi|hello|hiya|howdy)[,\s!]+/i, "").trim() || cleanQuestion;
   const calculation = calculateGnxSmithArithmetic(prompt);
   if (calculation !== null) {
     return { reply: calculation, sources: [], confidence: "grounded", toolsUsed: ["calculator"] };
@@ -244,7 +308,7 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
     return { reply: conversion, sources: [], confidence: "grounded", toolsUsed: ["unit_converter"] };
   }
 
-  const example = retrieveExample(prompt);
+  const example = retrieveExample(prompt) || retrieveExample(contextualQuestion);
   if (example) {
     return {
       reply: example.answer,
@@ -254,10 +318,20 @@ export function answerWithGnxSmith(question: string): GnxSmithAnswer {
     };
   }
 
-  // Do not dump behavior documents into chat as a substitute for an answer.
+  if (shouldGnxSmithSearch(cleanQuestion)) {
+    return {
+      reply: "",
+      sources: [],
+      confidence: "limited",
+      needsSearch: true,
+      searchQuery: contextualQuestion,
+    };
+  }
+
   return {
-    reply: "I’m not sure about that yet. Could you rephrase it or add a little context?",
+    reply: "I’m here to chat. Tell me a little more about what you mean, and I’ll do my best with what I know.",
     sources: [],
     confidence: "limited",
+    toolsUsed: ["conversation"],
   };
 }

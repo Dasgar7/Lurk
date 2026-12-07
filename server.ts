@@ -10532,7 +10532,7 @@ Output ONLY a single block:
                   const words = new Set(sentence.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
                   let overlap = 0;
                   for (const term of queryTerms) if (words.has(term)) overlap += 1;
-                  return { sentence, sourceIndex, overlap };
+                  return { sentence, overlap };
                 })
                 .filter((item) => item.overlap >= requiredMatches)
             );

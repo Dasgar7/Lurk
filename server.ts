@@ -5855,6 +5855,7 @@ async function startServer() {
     done: boolean;
     createdAt: number;
     updatedAt: number;
+    cancelled: boolean;
   }
 
   const agentJobs = new Map<string, AgentJob>();
@@ -5900,6 +5901,7 @@ async function startServer() {
       userId,
       events: [],
       done: false,
+      cancelled: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -7936,10 +7938,13 @@ complete repaired code
       res.status(404).json({ error: "Job not found" });
       return;
     }
-    job.done = true;
-    job.updatedAt = Date.now();
-    job.events.push({ type: "cancelled", message: "Stopped by user" });
-    res.json({ success: true, stopped: true });
+    if (!job.done) {
+      job.cancelled = true;
+      job.done = true;
+      job.updatedAt = Date.now();
+      job.events.push({ type: "cancelled", message: "Stopped by user" });
+    }
+    res.json({ success: true, stopped: true, cancelled: job.cancelled });
   });
 
   app.get("/api/agent/jobs/:id", (req: Request, res: Response) => {
@@ -7960,6 +7965,7 @@ complete repaired code
       events: job.events.slice(after),
       next: job.events.length,
       done: job.done,
+      cancelled: job.cancelled,
     });
   });
 

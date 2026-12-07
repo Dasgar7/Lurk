@@ -241,7 +241,7 @@ async function searchWebWithBing(query: string, timeoutMs = 6500): Promise<WebSe
     if (!results.length) throw new Error("Bing search returned no parseable results.");
     return {
       summary: formatSearchSummary(query, results),
-      sources: results.map(({ uri, title }) => ({ uri, title })),
+      sources: results.map(({ uri, title, snippet }) => ({ uri, title, snippet })),
     };
   } finally {
     clearTimeout(timer);

@@ -1352,6 +1352,7 @@ a {
     padding-top: 16px;
   }
   .home-scrim { display: none; }
+  .home-drawer .drawer-head .icon-btn { display: none; }
   .home-topbar { left: 270px; padding: 12px 24px; }
   .home-topbar > .icon-btn:first-child { display: none; }
   .home-main { margin-left: 270px; max-width: 1000px; padding: 44px 28px 64px; }

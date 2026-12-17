@@ -170,11 +170,12 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
         (next.tabs.length === 1 && (!next.tabs[0].url || next.tabs[0].url === 'about:blank'));
       const wasBooted = bootedRef.current;
       bootedRef.current = true;
-      applyState(next);
       if (onlyBlank && !wasBooted) {
+        // First visit: go straight to the project so the user never sees a black blank frame.
         await openProject();
         return;
       }
+      applyState(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reach the browser service.');
       setState({ ok: false, available: false, error: 'Could not reach the browser service.', activeTabId: null, tabs: [], viewport: 'desktop', snapshot: null });

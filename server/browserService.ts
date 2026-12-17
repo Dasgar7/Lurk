@@ -117,8 +117,8 @@ function previewHostAllowed(rawUrl: string): boolean {
 
 export function normalizeAddress(input: string): string {
   const raw = (input || '').trim();
-  if (!raw) return 'about:blank';
-  if (raw === 'about:blank' || raw.startsWith('project://')) return 'project://preview';
+  if (!raw || raw === 'about:blank') return 'about:blank';
+  if (raw.startsWith('project://')) return 'project://preview';
   if (/^(https?:)\/\//i.test(raw)) return raw;
   if (/^(javascript|file|data|chrome|edge|about):/i.test(raw)) return raw;
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(raw) || /^localhost(:\d+)?(\/.*)?$/i.test(raw)) {

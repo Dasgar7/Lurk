@@ -274,7 +274,7 @@ export function applyEditToSpec(spec: ProjectSpec, message: string): ProjectSpec
     next.primary = PALETTES[palette].primary;
     next.accent = PALETTES[palette].accent;
   }
-  const rename = message.match(/\b(?:rename|call|change (?:the )?(?:name|title) to)\s+(?:it\s+|to\s+)?["“']?([^"”'\n.,]{2,42})/i);
+  const rename = message.match(/\b(?:rename|call|change (?:the )?(?:name|title) to)\s+(?:(?:it|this|the app)\s+)?(?:to\s+)?["“']?([^"”'\n.,]{2,42}?)(?=\s+(?:and|then|with|make|add|change|set)\b|$)/i);
   if (rename) {
     next.name = rename[1].trim().replace(/\b\w/g, (c) => c.toUpperCase());
     next.storageKey = `lurk_${next.archetype}_${next.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24) || 'app'}`;

@@ -142,12 +142,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastUpdatedRef = useRef(project.updatedAt);
+  const draftTouchedRef = useRef(false);
 
   const selectedFile = useMemo(
     () => project.files.find((f) => f.path === selectedPath) || null,
     [project.files, selectedPath]
   );
-  const dirty = Boolean(selectedFile) && draft !== selectedFile?.content;
+  const dirty = Boolean(selectedFile) && draftTouchedRef.current && draft !== selectedFile?.content;
 
   useEffect(() => {
     const files = project.files;
@@ -162,8 +163,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (project.updatedAt !== lastUpdatedRef.current) {
       lastUpdatedRef.current = project.updatedAt;
       setPreviewNonce((n) => n + 1);
+      // New build result or saved file: show the saved content, not a stale draft.
+      draftTouchedRef.current = false;
     }
   }, [project.updatedAt]);
+
+  // Load the selected file into the editor when files first arrive or change on disk,
+  // unless the user is in the middle of typing in that file.
+  useEffect(() => {
+    if (!selectedFile) {
+      setDraft('');
+      return;
+    }
+    if (!draftTouchedRef.current) setDraft(selectedFile.content);
+  }, [selectedFile?.path, selectedFile?.content]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
@@ -190,8 +203,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   };
 
   const pickFile = (path: string) => {
-    if (dirty && path !== selectedPath && !window.confirm('Discard unsaved changes in this file?')) return;
+    if (path === selectedPath) return;
+    if (dirty && !window.confirm('Discard unsaved changes in this file?')) return;
     const file = project.files.find((f) => f.path === path);
+    draftTouchedRef.current = false;
     setSelectedPath(path);
     setDraft(file?.content || '');
   };
@@ -200,6 +215,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (!selectedFile) return;
     const now = Date.now();
     const next = project.files.map((f) => (f.path === selectedPath ? { ...f, content: draft, updatedAt: now } : f));
+    draftTouchedRef.current = false;
     onSaveFiles(next);
   };
 
@@ -219,6 +235,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     const next = existing
       ? project.files.map((f) => (f.path === path ? { ...f, content: code, updatedAt: now } : f))
       : [...project.files, { path, language: inferenceLanguage(path), content: code, updatedAt: now }];
+    draftTouchedRef.current = false;
     onSaveFiles(next);
     setSelectedPath(path);
     setDraft(code);
@@ -464,7 +481,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   <textarea
                     className="code-editor"
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => {
+                      draftTouchedRef.current = true;
+                      setDraft(e.target.value);
+                    }}
                     spellCheck={false}
                     autoCapitalize="off"
                     autoCorrect="off"
@@ -507,13 +527,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           type="button"
                           className="btn btn-sm"
                           onClick={() => {
-                            if (dirty && file.path !== selectedPath) {
-                              // Opening a different file replaces the draft; keep edits safe with a confirm.
-                              pickFile(file.path);
-                            } else {
-                              pickFile(file.path);
-                            }
-                            setDraft(file.content);
+                            pickFile(file.path);
                             openTab('code');
                           }}
                         >

@@ -1,12 +1,11 @@
 import crypto from 'node:crypto';
-import type { Request, Response, NextFunction } from 'express';
+import type { Request, Response } from 'express';
 import { config } from './config';
 
 export interface LurkUser {
   id: string;
   ip: string;
   kind: 'anon' | 'user';
-  owner: boolean;
   isNewUid?: boolean;
   email?: string;
   displayName?: string;
@@ -23,84 +22,27 @@ export interface AuthSessionData {
   exp: number;
 }
 
-/**
- * Timing-safe owner verification checking 'x-lurk-owner' against LURK_OWNER_TOKEN.
- * If LURK_OWNER_TOKEN is unset or placeholder, always returns false.
- */
-export function isOwnerRequest(req: Request): boolean {
-  const token = (config.ownerToken || '').trim();
-  if (!token || token === 'YOUR_OWNER_TOKEN') {
-    return false;
-  }
-  const headerVal = req.headers['x-lurk-owner'];
-  if (typeof headerVal !== 'string' || !headerVal) {
-    return false;
-  }
-
-  const a = Buffer.from(headerVal);
-  const b = Buffer.from(token);
-  if (a.length !== b.length) {
-    return false;
-  }
-  try {
-    return crypto.timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Express middleware enforcing owner authorization.
- * Non-owners or requests when owner token is unset receive 403 Forbidden.
- */
-export function requireOwner(req: Request, res: Response, next: NextFunction): void {
-  if (isOwnerRequest(req)) {
-    next();
-    return;
-  }
-  res.status(403).json({
-    error: 'Forbidden: Owner authentication required.',
-    stage: 'auth',
-    status: 403,
-  });
-}
-
-/**
- * Sign an anonymous user identifier using HMAC SHA-256.
- * Format: <uid>.<hmacHex>
- */
 export function signUid(uid: string, secret = config.cookieSecret): string {
   const hmac = crypto.createHmac('sha256', secret).update(uid).digest('hex');
   return `${uid}.${hmac}`;
 }
 
-/**
- * Verify signed uid string. Returns original uid if signature is valid, or null if tampered/invalid.
- */
 export function verifyUid(signedVal: string, secret = config.cookieSecret): string | null {
   if (!signedVal || typeof signedVal !== 'string') return null;
   const dotIdx = signedVal.lastIndexOf('.');
   if (dotIdx === -1) return null;
-
   const uid = signedVal.slice(0, dotIdx);
   const sig = signedVal.slice(dotIdx + 1);
-
   if (!uid || !sig) return null;
-
-  const expectedSig = crypto.createHmac('sha256', secret).update(uid).digest('hex');
-
+  const expected = crypto.createHmac('sha256', secret).update(uid).digest('hex');
   const a = Buffer.from(sig);
-  const b = Buffer.from(expectedSig);
+  const b = Buffer.from(expected);
   if (a.length !== b.length) return null;
-
   try {
-    if (crypto.timingSafeEqual(a, b)) {
-      return uid;
-    }
+    return crypto.timingSafeEqual(a, b) ? uid : null;
   } catch {
     return null;
   }
-  return null;
 }
 
 export function parseCookieHeader(cookieHeader?: string): Record<string, string> {
@@ -108,12 +50,14 @@ export function parseCookieHeader(cookieHeader?: string): Record<string, string>
   if (!cookieHeader) return cookies;
   for (const pair of cookieHeader.split(';')) {
     const idx = pair.indexOf('=');
-    if (idx !== -1) {
-      const key = pair.slice(0, idx).trim();
-      const val = pair.slice(idx + 1).trim();
-      if (key) {
-        cookies[key] = decodeURIComponent(val);
-      }
+    if (idx === -1) continue;
+    const key = pair.slice(0, idx).trim();
+    const val = pair.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
     }
   }
   return cookies;
@@ -128,25 +72,21 @@ export function getEffectiveIp(req: Request): string {
   return (req.ip || req.socket.remoteAddress || '127.0.0.1').replace(/^::ffff:/, '');
 }
 
-/**
- * Attaches signed lurk_uid cookie to response
- */
 function appendSetCookieHeader(res: Response, cookieStr: string): void {
   const existing = res.getHeader('Set-Cookie');
-  if (!existing) {
-    res.setHeader('Set-Cookie', cookieStr);
-  } else if (Array.isArray(existing)) {
-    res.setHeader('Set-Cookie', [...existing, cookieStr]);
-  } else {
-    res.setHeader('Set-Cookie', [String(existing), cookieStr]);
-  }
+  if (!existing) res.setHeader('Set-Cookie', cookieStr);
+  else if (Array.isArray(existing)) res.setHeader('Set-Cookie', [...existing, cookieStr]);
+  else res.setHeader('Set-Cookie', [String(existing), cookieStr]);
+}
+
+function cookieSecurity(req: Request): string {
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  return isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
 }
 
 export function attachLurkUidCookie(req: Request, res: Response, uid: string): void {
   const signed = signUid(uid);
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  const sameSiteAttr = isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
-  const cookieStr = `lurk_uid=${encodeURIComponent(signed)}; Path=/; HttpOnly; ${sameSiteAttr}; Max-Age=31536000`;
+  const cookieStr = `lurk_uid=${encodeURIComponent(signed)}; Path=/; HttpOnly; ${cookieSecurity(req)}; Max-Age=31536000`;
   appendSetCookieHeader(res, cookieStr);
 }
 
@@ -160,16 +100,13 @@ export function verifyAuthSession(token: string, secret = config.cookieSecret): 
   if (!token || typeof token !== 'string') return null;
   const dotIdx = token.lastIndexOf('.');
   if (dotIdx === -1) return null;
-
   const dataB64 = token.slice(0, dotIdx);
   const sig = token.slice(dotIdx + 1);
   if (!dataB64 || !sig) return null;
-
-  const expectedSig = crypto.createHmac('sha256', secret).update(dataB64).digest('hex');
+  const expected = crypto.createHmac('sha256', secret).update(dataB64).digest('hex');
   const a = Buffer.from(sig);
-  const b = Buffer.from(expectedSig);
+  const b = Buffer.from(expected);
   if (a.length !== b.length) return null;
-
   try {
     if (!crypto.timingSafeEqual(a, b)) return null;
     const parsed = JSON.parse(Buffer.from(dataB64, 'base64url').toString('utf8')) as AuthSessionData;
@@ -187,43 +124,26 @@ export function attachAuthSessionCookie(
   session: Omit<AuthSessionData, 'exp'>,
   ttlMs = 7 * 24 * 60 * 60 * 1000
 ): void {
-  const payload: AuthSessionData = {
-    ...session,
-    exp: Date.now() + ttlMs,
-  };
+  const payload: AuthSessionData = { ...session, exp: Date.now() + ttlMs };
   const token = signAuthSession(payload);
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  const sameSiteAttr = isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
-  const maxAgeSec = Math.floor(ttlMs / 1000);
-  const cookieStr = `lurk_auth=${encodeURIComponent(token)}; Path=/; HttpOnly; ${sameSiteAttr}; Max-Age=${maxAgeSec}`;
+  const cookieStr = `lurk_auth=${encodeURIComponent(token)}; Path=/; HttpOnly; ${cookieSecurity(req)}; Max-Age=${Math.floor(ttlMs / 1000)}`;
   appendSetCookieHeader(res, cookieStr);
 }
 
 export function clearAuthSessionCookie(req: Request, res: Response): void {
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  const sameSiteAttr = isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
-  const cookieStr = `lurk_auth=; Path=/; HttpOnly; ${sameSiteAttr}; Max-Age=0`;
+  const cookieStr = `lurk_auth=; Path=/; HttpOnly; ${cookieSecurity(req)}; Max-Age=0`;
   appendSetCookieHeader(res, cookieStr);
 }
 
-/**
- * Extracts and validates the Lurk user from request cookies and headers.
- * Checks authenticated 'lurk_auth' session first, then falls back to anonymous 'lurk_uid'.
- */
 export function getUser(req: Request, res?: Response): LurkUser {
-  if ((req as any)._lurkUser) {
-    return (req as any)._lurkUser;
-  }
-
+  if ((req as any)._lurkUser) return (req as any)._lurkUser;
   const cookies = parseCookieHeader(req.headers.cookie);
   const ip = getEffectiveIp(req);
-  const owner = isOwnerRequest(req);
   const authorization = req.headers.authorization;
   const bearer = typeof authorization === 'string' && /^Bearer\s+/i.test(authorization)
     ? authorization.replace(/^Bearer\s+/i, '').trim()
     : '';
-
-  const rawAuthCookie = cookies['lurk_auth'] || (bearer && bearer.startsWith('auth.') ? bearer.slice(5) : '');
+  const rawAuthCookie = cookies['lurk_auth'] || (bearer.startsWith('auth.') ? bearer.slice(5) : '');
   if (rawAuthCookie) {
     const authSession = verifyAuthSession(rawAuthCookie);
     if (authSession) {
@@ -231,7 +151,6 @@ export function getUser(req: Request, res?: Response): LurkUser {
         id: authSession.uid,
         ip,
         kind: 'user',
-        owner,
         email: authSession.email,
         displayName: authSession.displayName,
         photoURL: authSession.photoURL,
@@ -245,27 +164,13 @@ export function getUser(req: Request, res?: Response): LurkUser {
   const rawCookie = cookies['lurk_uid'];
   let uid: string | null = bearer && !bearer.startsWith('auth.') ? verifyUid(bearer) : null;
   let isNewUid = false;
-
-  if (!uid && rawCookie) {
-    uid = verifyUid(rawCookie);
-  }
-
+  if (!uid && rawCookie) uid = verifyUid(rawCookie);
   if (!uid) {
     uid = crypto.randomUUID();
     isNewUid = true;
-    if (res) {
-      attachLurkUidCookie(req, res, uid);
-    }
+    if (res) attachLurkUidCookie(req, res, uid);
   }
-
-  const user: LurkUser = {
-    id: uid,
-    ip,
-    kind: 'anon',
-    owner,
-    isNewUid,
-  };
-
+  const user: LurkUser = { id: uid, ip, kind: 'anon', isNewUid };
   (req as any)._lurkUser = user;
   return user;
 }

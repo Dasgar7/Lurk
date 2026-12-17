@@ -308,6 +308,9 @@ export function answerWithGnxSmith(
     return { reply: "I’m here. What would you like to talk about?", sources: [], confidence: "grounded" };
   }
 
+  if (isGnxSmithGreeting(cleanQuestion)) {
+    return { reply: "Hi! How can I help you today?", sources: [], confidence: "grounded", toolsUsed: ["greeting"] };
+  }
   const smallTalk = answerGnxSmithSmallTalk(cleanQuestion);
   if (smallTalk) {
     return { reply: smallTalk, sources: [], confidence: "grounded", toolsUsed: ["conversation"] };

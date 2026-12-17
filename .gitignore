@@ -11,3 +11,5 @@ coverage/
 .aistudio/
 data/usage.json
 data/*.tmp.*
+
+.lurk_data/

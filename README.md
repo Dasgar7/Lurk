@@ -1,60 +1,43 @@
-# Lurk — Autonomous AI Web & Game Builder
+# Lurk — Build apps, sites, tools and games with GNX Smith
 
-Lurk is an AI development workspace and autonomous software agent. It turns natural language prompts into complete, verified, responsive web applications and games with a real browser automation workspace.
+Lurk is a free AI builder powered only by **GNX Smith** (Genex's small, free model on a chat-completions server at `https://smith-63p0.onrender.com`). Describe what you want, and Lurk plans it, writes a multi-file project, validates the code, tests it in a real Chromium browser, fixes issues it finds, and shows every step live.
 
----
+## What is inside
 
-## Key Capabilities
+- **GNX Smith only**: one model brain, no API keys, no other text providers. It retries 502/503 wake-ups (about 8 seconds, up to 5 attempts), streams answers, removes leading refusal phrases, and falls back to a deterministic planner if the small model is asleep.
+- **Agent builder**: 19 working archetypes (todo, notes, expense tracker, calculator, pomodoro, habit tracker, quiz, weather, recipe, events, chat, landing page, portfolio, online store, snake, 2048, memory, tic-tac-toe, breakout). Every build produces `index.html`, `styles.css`, `app.js`, and `README.md`, runs code checks, tests in a real browser on desktop and phone widths, and repairs/retests once if needed.
+- **Real browser workspace**: address bar, tabs, back/forward/reload, new tab, desktop/tablet/phone viewports, click, type, key presses, screenshots, console logs, and failed-request inspection. The agent drives an isolated test page, so tests never touch your tabs or logins.
+- **Private per-user browser profile**: sign in to your own accounts on the visible page (never type passwords into chat). Cookies and local storage are saved per Lurk account, so the signed-in session persists and no other user can see it. "Clear browser data" wipes it.
+- **Dictation mic**: typing only, live into the message box. It never sends the message. Tap again to stop, edit, then send yourself. Unsupported or blocked microphones show a clear message.
+- **Light and dark themes**: semantic color tokens for every screen, panel, modal, chat bubble, code block, browser chrome, and empty state, at phone and desktop sizes. The purple swirl dark look is preserved.
+- **Code blocks and export**: whole code blocks are never clipped and include Copy and Edit buttons. Files can be edited in the Code tab and downloaded as a ZIP.
+- **Free for everyone**: every feature is open to all users.
 
-- **Autonomous Agent**: Understands prompts, drafts plans, writes code files, runs diagnostics, inspects DOM elements, and fixes errors in a verification loop.
-- **Real Browser Automation**: Built on Playwright Chromium with real navigation, element inspection, clicking, typing, scrolling, responsive viewport modes (Desktop, Mobile, Tablet), console error capturing, and screenshot generation.
-- **Sandboxed Workspace**: Isolated file system per project under `.lurk_workspaces/` with strictly enforced command allowlisting (`npm`, `node`, `npx`, `git`, `ls`, etc.) and path containment checks preventing directory traversal.
-- **Multi-Model Routing**: Supports Google Gemini, NVIDIA NIM (Kimi K3, DeepSeek, Nemotron), OpenRouter, and Groq with automatic fallback routing.
-- **Enterprise-Grade Security**:
-  - `x-lurk-owner` authentication middleware with timing-safe comparison protecting administrative endpoints.
-  - Strict SSRF protection on Playwright navigation and server-side fetch (blocking loopback, private IPv4/IPv6, link-local, and CGNAT IP ranges).
-  - Restrictive iframe sandboxing on rendered user applications.
-  - HMAC-SHA256 signed identity cookies with dual UID + IP daily quota tracking to prevent reset abuse.
-  - Concurrency-safe atomic usage store with write serialization and per-job overdraft protection.
-  - Automatic secret masking across all server logs.
+## Quick start
 
----
-
-## Quick Start
-
-### 1. Install Dependencies
 ```bash
 npm install
+npx playwright install chromium     # browser engine (or use PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
+npm run dev                         # http://localhost:3000
 ```
 
-### 2. Configure Environment
-Copy `.env.example` to `.env` and set your API keys:
-```bash
-cp .env.example .env
-```
-Provide at least `GEMINI_API_KEY` or `NVIDIA_API_KEY`, along with `LURK_OWNER_TOKEN` and `COOKIE_SECRET`.
+Production build:
 
-### 3. Start Development Server
-```bash
-npm run dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### 4. Build for Production
 ```bash
 npm run build
 npm start
 ```
 
----
+Environment variables are listed in `.env.example`. No AI provider keys are needed. Set `COOKIE_SECRET` in production. Sign-in uses the existing public Firebase web config in `firebase-applet-config.json`; add your deployed domains to Firebase Authentication's authorized domains.
 
-## Testing & Verification
+## Checks
 
-Run the test suite with Vitest:
 ```bash
-npm test
+npm run lint     # typecheck
+npm test         # unit tests
+npm run build    # client + server bundles
 ```
-Typecheck the codebase:
-```bash
-npm run lint
-```
+
+## Deployment
+
+The frontend is static (`dist/`) and can be served by Vercel, which rewrites `/api/*` to the container backend. The backend needs a Docker/Linux host because it runs Playwright Chromium and stores per-user browser state on disk. See `DEPLOY.md`.

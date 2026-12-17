@@ -1,79 +1,47 @@
 # Deploying Lurk
 
-Lurk is a full-stack AI development workspace featuring an autonomous coding agent, an integrated Playwright browser automation runtime, and a sandboxed project workspace.
+Lurk has two parts:
 
-Because Lurk runs persistent Playwright browser sessions and Node.js child processes in an isolated environment, it requires a **containerized environment (Docker / Linux)** rather than a static CDN or serverless edge function.
+1. **Web app** (`dist/`) — static Vite build, deployed on Vercel (`lurk-7.vercel.app`, `k-vibe.vercel.app`). `vercel.json` rewrites `/api/*` to the backend service.
+2. **Backend** (`server.ts` → `dist-server/server.js`) — Node.js container with Playwright Chromium. It needs a long-running Linux/Docker host because the real browser and per-user persistent sessions use disk and processes. Vercel serverless functions are not suitable.
 
----
+## Backend on Render (Docker)
 
-## 1. Quick Deploy with Docker
+The existing backend service is `https://lurk-backend-od55.onrender.com`. Use the repo `Dockerfile` (it installs Chromium's system libraries, `fontconfig`, and fonts, then runs `npx playwright install chromium`).
 
-### Build the Image
-```bash
-docker build -t lurk-app .
-```
-
-### Run the Container
-```bash
-docker run -d \
-  --name lurk \
-  -p 3000:3000 \
-  -e LURK_OWNER_TOKEN="your-secure-owner-token" \
-  -e COOKIE_SECRET="your-secure-cookie-secret" \
-  -e GEMINI_API_KEY="your-gemini-key" \
-  -e NVIDIA_API_KEY="your-nvidia-key" \
-  -v $(pwd)/data:/app/data \
-  lurk-app
-```
-
----
-
-## 2. Deploy to Google Cloud Run
-
-Google Cloud Run is an ideal deployment target for Lurk's containerized Playwright architecture:
-
-1. **Build and push to Artifact Registry**:
-   ```bash
-   gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/lurk:latest
-   ```
-
-2. **Deploy Service**:
-   ```bash
-   gcloud run deploy lurk \
-     --image gcr.io/YOUR_PROJECT_ID/lurk:latest \
-     --platform managed \
-     --region us-central1 \
-     --port 3000 \
-     --memory 2Gi \
-     --cpu 2 \
-     --set-env-vars="LURK_OWNER_TOKEN=your-token,COOKIE_SECRET=your-cookie-secret,GEMINI_API_KEY=your-gemini-key" \
-     --allow-unauthenticated
-   ```
-
-*(Note: Allocate at least 2 GiB memory and 2 vCPUs so Playwright Chromium has ample memory for headless DOM rendering).*
-
----
-
-## 3. Deploy to Railway or Render
-
-1. Create a new project connected to your GitHub repository.
-2. Select **Docker** as the deployment format (Railway and Render will automatically detect the `Dockerfile`).
-3. Set the following environment variables in your project dashboard:
-   - `LURK_OWNER_TOKEN` (Required for administrative endpoints)
-   - `COOKIE_SECRET` (Required for HMAC-signed user cookies)
-   - `GEMINI_API_KEY` (Required for autonomous coding & models)
-   - `NVIDIA_API_KEY` or `OPENROUTER_API_KEY` (Optional provider keys)
-4. Set health check path to `/api/health`.
-
----
-
-## 4. Key Security Environment Variables
+Environment variables:
 
 | Variable | Required | Description |
 |---|---|---|
-| `LURK_OWNER_TOKEN` | Yes | Token required in `x-lurk-owner` header to access admin endpoints (command execution, integration settings, model management). Non-owners receive HTTP 403 Forbidden. |
-| `COOKIE_SECRET` | Yes | Secret key used to HMAC-SHA256 sign `lurk_uid` cookies, preventing quota-bypass attacks. |
-| `ALLOWED_PROVIDER_HOSTS` | No | Comma-separated allowlist of permitted hosts for dynamic model endpoints (prevents SSRF). |
-| `CORS_ORIGINS` | No | Comma-separated list of permitted CORS origins. Defaults to same-origin. |
-| `DAILY_CREDITS` | No | Daily free credits allocated per user/IP (default: `500`). |
-| `MIN_START_CREDITS` | No | Minimum credits required to initiate an agent run (default: `25`). |
+| `COOKIE_SECRET` | Yes | Long random secret for signing cookies and preview links. |
+| `PORT` | No | Listen port, default `3000` (Render sets it). |
+| `NODE_ENV` | No | `production` for the built client + API server. |
+| `APP_URL` | No | Public URL of the backend or frontend. |
+| `CORS_ORIGINS` | No | Extra comma-separated browser origins allowed by CORS. |
+| `GNX_SMITH_URL` | No | Defaults to `https://smith-63p0.onrender.com`. |
+| `GNX_SMITH_MODEL` | No | Defaults to `smith`. |
+| `LURK_DATA_DIR` | No | Store for projects and private browser profiles. Use a persistent disk in production so projects and sign-ins survive restarts. |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Optional system Chromium path. |
+
+No AI provider keys and no payment keys are required or read.
+
+If Render deploys from a Blueprint or service settings, use **Docker** and health check `/api/health`. The container runs as the non-root `node` user; mount a persistent disk at `/app/.lurk_data` if you want data to survive redeploys.
+
+## Frontend on Vercel
+
+`vercel.json` sends `/api/*` to `https://lurk-backend-od55.onrender.com/api/*` and serves the SPA for all other routes. Build command `npm run build:client`, output `dist`.
+
+For sign-in (Google/GitHub), add every frontend domain (`lurk-7.vercel.app`, `k-vibe.vercel.app`, custom domains) to Firebase Authentication → Settings → Authorized domains. The public Firebase web config is already in `firebase-applet-config.json`.
+
+## Local Docker check
+
+```bash
+docker build -t lurk-app .
+docker run -p 3000:3000 \
+  -e COOKIE_SECRET="$(openssl rand -hex 32)" \
+  -e NODE_ENV=production \
+  -v "$(pwd)/.lurk_data:/app/.lurk_data" \
+  lurk-app
+```
+
+Then open `http://localhost:3000` and check `GET /api/health`.

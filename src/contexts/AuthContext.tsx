@@ -1,37 +1,13 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  useCallback,
-} from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
-  linkWithPopup,
-  updateProfile as firebaseUpdateProfile,
-  sendSignInLinkToEmail,
-  isSignInWithEmailLink,
-  signInWithEmailLink,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
-import {
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  deleteField,
-  serverTimestamp,
-} from 'firebase/firestore';
-import {
-  auth,
-  db,
-  googleProvider,
-  githubProvider,
-  OperationType,
-  handleFirestoreError,
-} from '../lib/firebase';
+import { auth, googleProvider, githubProvider } from '../lib/firebase';
 
 export interface AuthUser {
   uid: string;
@@ -42,72 +18,37 @@ export interface AuthUser {
   providerIds: string[];
 }
 
+type AuthAction = 'google' | 'github' | null;
+
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  authActionLoading: 'google' | 'github' | 'email' | null;
+  authActionLoading: AuthAction;
   error: string | null;
   clearError: () => void;
   isAuthModalOpen: boolean;
+  /** Bumps when the server-side login cookie may have changed. */
+  sessionEpoch: number;
   openAuthModal: () => void;
   closeAuthModal: () => void;
   signInWithGoogle: () => Promise<void>;
   signInWithGithub: () => Promise<void>;
-  sendEmailSignIn: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
-  linkGoogle: () => Promise<void>;
-  linkGithub: () => Promise<void>;
-  updateProfile: (displayName: string, photoURL: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function normalizeProviderId(fbUser: User): 'google.com' | 'github.com' | 'firebase' {
-  const first = fbUser.providerData[0]?.providerId;
-  if (first === 'google.com' || first === 'github.com') {
-    return first;
-  }
-  return 'firebase';
-}
-
 function toAuthUser(fbUser: User): AuthUser {
+  const first = fbUser.providerData[0]?.providerId;
+  const providerId = first === 'google.com' || first === 'github.com' ? first : 'firebase';
   return {
     uid: fbUser.uid,
     email: fbUser.email || null,
-    displayName:
-      fbUser.displayName ||
-      fbUser.email?.split('@')[0] ||
-      'Developer',
+    displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Builder',
     photoURL: fbUser.photoURL || null,
-    providerId: normalizeProviderId(fbUser),
-    providerIds: fbUser.providerData.map((item) => item.providerId),
+    providerId,
+    providerIds: fbUser.providerData.map((p) => p.providerId),
   };
-}
-
-function formatAuthError(err: unknown, providerLabel: string): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code || '')
-      : '';
-  const msg = err instanceof Error ? err.message : String(err);
-
-  switch (code) {
-    case 'auth/popup-closed-by-user':
-    case 'auth/cancelled-popup-request':
-      return `${providerLabel} sign-in popup was closed before completing.`;
-    case 'auth/popup-blocked':
-      return 'Popup was blocked by your browser. Please allow popups for this site and try again.';
-    case 'auth/account-exists-with-different-credential':
-      return 'An account already exists with the same email under a different sign-in provider.';
-    case 'auth/operation-not-allowed':
-      return `${providerLabel} sign-in is not enabled in Firebase Authentication yet. Enable it in Firebase Console → Authentication → Sign-in method.`;
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase Authentication settings.';
-    case 'auth/network-request-failed':
-      return 'Network error while contacting Firebase Authentication.';
-    default:
-      return msg || `Failed to sign in with ${providerLabel}.`;
-  }
 }
 
 async function syncBackendSession(fbUser: User): Promise<void> {
@@ -120,110 +61,57 @@ async function syncBackendSession(fbUser: User): Promise<void> {
       body: JSON.stringify({ idToken }),
     });
   } catch {
-    // Non-blocking: Firebase client session still active
+    // Non-blocking: the Firebase client session is still active.
   }
 }
 
-async function syncUserProfileToFirestore(fbUser: User): Promise<void> {
-  const providerId = normalizeProviderId(fbUser);
-  const rawName =
-    fbUser.displayName ||
-    fbUser.email?.split('@')[0] ||
-    'Developer';
-  const displayName = rawName.trim().slice(0, 100) || 'Developer';
-  const photoURL =
-    fbUser.photoURL && fbUser.photoURL.length <= 512
-      ? fbUser.photoURL
-      : undefined;
-  const email =
-    fbUser.email && fbUser.email.length <= 254
-      ? fbUser.email
-      : undefined;
-
-  const publicRef = doc(db, 'users', fbUser.uid);
-  const publicPath = `users/${fbUser.uid}`;
-
-  try {
-    const publicSnap = await getDoc(publicRef);
-    if (!publicSnap.exists()) {
-      await setDoc(publicRef, {
-        uid: fbUser.uid,
-        displayName,
-        ...(photoURL ? { photoURL } : {}),
-        providerId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(publicRef, {
-        displayName,
-        ...(photoURL ? { photoURL } : {}),
-        providerId,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      err.message.toLowerCase().includes('permission')
-    ) {
-      handleFirestoreError(err, OperationType.WRITE, publicPath);
-    }
-    console.warn('Firestore public profile sync skipped:', err);
-  }
-
-  const privateRef = doc(db, 'users', fbUser.uid, 'private', 'info');
-  const privatePath = `users/${fbUser.uid}/private/info`;
-
-  try {
-    const privateSnap = await getDoc(privateRef);
-    if (!privateSnap.exists()) {
-      await setDoc(privateRef, {
-        uid: fbUser.uid,
-        ...(email ? { email } : {}),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(privateRef, {
-        ...(email ? { email } : {}),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      err.message.toLowerCase().includes('permission')
-    ) {
-      handleFirestoreError(err, OperationType.WRITE, privatePath);
-    }
-    console.warn('Firestore private profile sync skipped:', err);
+function friendlyAuthError(error: unknown, label: string): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as any).code || '') : '';
+  const message = error instanceof Error ? error.message : String(error || '');
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return `${label} sign-in was closed before it finished. Tap the button to try again.`;
+    case 'auth/popup-blocked':
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Your browser blocked the sign-in window. Allow pop-ups for Lurk and try again.';
+    case 'auth/unauthorized-domain':
+      return 'Sign-in is not yet allowed for this web address. Add it in Firebase Authentication settings.';
+    case 'auth/network-request-failed':
+      return 'Network problem while signing in. Check your connection and try again.';
+    case 'auth/account-exists-with-different-credential':
+      return 'This email already uses another sign-in method. Try the other button.';
+    default:
+      return message || `${label} sign-in did not finish. Please try again.`;
   }
 }
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => {
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [authActionLoading, setAuthActionLoading] = useState<
-    'google' | 'github' | 'email' | null
-  >(null);
+  const [loading, setLoading] = useState(true);
+  const [authActionLoading, setAuthActionLoading] = useState<AuthAction>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+    let active = true;
+    void getRedirectResult(auth).catch(() => undefined);
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!active) return;
       if (fbUser) {
         setUser(toAuthUser(fbUser));
         setLoading(false);
-        void syncBackendSession(fbUser);
-        void syncUserProfileToFirestore(fbUser).catch(() => {});
+        void syncBackendSession(fbUser).finally(() => setSessionEpoch((n) => n + 1));
       } else {
         setUser(null);
         setLoading(false);
       }
     });
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
@@ -236,139 +124,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsAuthModalOpen(false);
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const runSignIn = useCallback(async (provider: typeof googleProvider | typeof githubProvider, label: 'Google' | 'GitHub', action: Exclude<AuthAction, null>) => {
     if (authActionLoading) return;
     setError(null);
-    setAuthActionLoading('google');
+    setAuthActionLoading(action);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      setUser(toAuthUser(cred.user));
-      await syncBackendSession(cred.user);
-      void syncUserProfileToFirestore(cred.user).catch(() => {});
-      setIsAuthModalOpen(false);
-    } catch (err) {
-      setError(formatAuthError(err, 'Google'));
-    } finally {
-      setAuthActionLoading(null);
-    }
-  }, [authActionLoading]);
-
-  const signInWithGithub = useCallback(async () => {
-    if (authActionLoading) return;
-    setError(null);
-    setAuthActionLoading('github');
-    try {
-      const cred = await signInWithPopup(auth, githubProvider);
-      setUser(toAuthUser(cred.user));
-      await syncBackendSession(cred.user);
-      void syncUserProfileToFirestore(cred.user).catch(() => {});
-      setIsAuthModalOpen(false);
-    } catch (err) {
-      setError(formatAuthError(err, 'GitHub'));
-    } finally {
-      setAuthActionLoading(null);
-    }
-  }, [authActionLoading]);
-
-  const sendEmailSignIn = useCallback(async (email: string) => {
-    if (authActionLoading) return;
-    setError(null);
-    setAuthActionLoading('email');
-    try {
-      const actionCodeSettings = {
-        url: window.location.origin,
-        handleCodeInApp: true,
-      };
-      await sendSignInLinkToEmail(auth, email.trim(), actionCodeSettings);
-      window.sessionStorage.setItem('lurk-email-for-signin', email.trim());
-    } catch (err) {
-      setError(formatAuthError(err, 'Email'));
-      throw err;
-    } finally {
-      setAuthActionLoading(null);
-    }
-  }, [authActionLoading]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !isSignInWithEmailLink(auth, window.location.href)) return;
-    const email = window.sessionStorage.getItem('lurk-email-for-signin');
-    if (!email) {
-      setError('Please enter the email address where you received the sign-in link.');
-      setIsAuthModalOpen(true);
-      return;
-    }
-    setAuthActionLoading('email');
-    void signInWithEmailLink(auth, email, window.location.href)
-      .then(async (cred) => {
-        window.sessionStorage.removeItem('lurk-email-for-signin');
-        setUser(toAuthUser(cred.user));
-        await syncBackendSession(cred.user);
-        void syncUserProfileToFirestore(cred.user).catch(() => {});
-        window.history.replaceState({}, document.title, window.location.pathname);
-        setIsAuthModalOpen(false);
-      })
-      .catch((err) => setError(formatAuthError(err, 'Email')))
-      .finally(() => setAuthActionLoading(null));
-  }, []);
-
-
-  const linkProvider = useCallback(async (provider: typeof googleProvider | typeof githubProvider, label: 'Google' | 'GitHub') => {
-    const fbUser = auth.currentUser;
-    if (!fbUser) throw new Error('Please sign in before linking another provider.');
-    if (fbUser.providerData.some((item) => item.providerId === (label === 'Google' ? 'google.com' : 'github.com'))) {
-      throw new Error(label + ' is already linked to this account.');
-    }
-    setError(null);
-    setAuthActionLoading(label === 'Google' ? 'google' : 'github');
-    try {
-      const credential = await linkWithPopup(fbUser, provider);
-      setUser(toAuthUser(credential.user));
-      await syncUserProfileToFirestore(credential.user);
-    } catch (err) {
-      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as {code?: unknown}).code || '') : '';
-      if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
-        setError('That ' + label + ' identity belongs to another Lurk account. Sign in to that account or contact support.');
-      } else {
-        setError(formatAuthError(err, label + ' linking'));
+      let cred;
+      try {
+        cred = await signInWithPopup(auth, provider);
+      } catch (err: any) {
+        const code = String(err?.code || '');
+        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+          await signInWithRedirect(auth, provider);
+          return;
+        }
+        throw err;
       }
-      throw err;
+      setUser(toAuthUser(cred.user));
+      await syncBackendSession(cred.user);
+      setSessionEpoch((n) => n + 1);
+      setIsAuthModalOpen(false);
+    } catch (err) {
+      setError(friendlyAuthError(err, label));
     } finally {
       setAuthActionLoading(null);
     }
-  }, []);
+  }, [authActionLoading]);
 
-  const linkGoogle = useCallback(() => linkProvider(googleProvider, 'Google'), [linkProvider]);
-  const linkGithub = useCallback(() => linkProvider(githubProvider, 'GitHub'), [linkProvider]);
-
-  const updateProfile = useCallback(async (displayName: string, photoURL: string) => {
-    const fbUser = auth.currentUser;
-    if (!fbUser) throw new Error('Please sign in again to edit your profile.');
-    const cleanName = displayName.trim().slice(0, 100);
-    const cleanPhoto = photoURL.trim();
-    if (!cleanName) throw new Error('Display name cannot be empty.');
-    if (cleanPhoto && (!/^https:\/\//i.test(cleanPhoto) || cleanPhoto.length > 512)) {
-      throw new Error('Avatar must be an HTTPS image URL under 512 characters.');
-    }
-    await firebaseUpdateProfile(fbUser, { displayName: cleanName, photoURL: cleanPhoto || null });
-    const publicRef = doc(db, 'users', fbUser.uid);
-    await updateDoc(publicRef, { displayName: cleanName, photoURL: cleanPhoto ? cleanPhoto : deleteField(), updatedAt: serverTimestamp() });
-    setUser(toAuthUser(fbUser));
-  }, []);
+  const signInWithGoogle = useCallback(() => runSignIn(googleProvider, 'Google', 'google'), [runSignIn]);
+  const signInWithGithub = useCallback(() => runSignIn(githubProvider, 'GitHub', 'github'), [runSignIn]);
 
   const signOut = useCallback(async () => {
     setError(null);
     try {
       await firebaseSignOut(auth);
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-      });
-      setUser(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to sign out cleanly.'
-      );
+    } catch {
+      // ignore
     }
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    setUser(null);
+    setSessionEpoch((n) => n + 1);
   }, []);
 
   return (
@@ -380,15 +175,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         error,
         clearError,
         isAuthModalOpen,
+        sessionEpoch,
         openAuthModal,
         closeAuthModal,
         signInWithGoogle,
         signInWithGithub,
-        sendEmailSignIn,
         signOut,
-        linkGoogle,
-        linkGithub,
-        updateProfile,
       }}
     >
       {children}
@@ -398,8 +190,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 }

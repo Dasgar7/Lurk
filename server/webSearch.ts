@@ -1,13 +1,10 @@
 import { Buffer } from "node:buffer";
 
 /**
- * Keyless web search fallback.
+ * Keyless web search.
  *
- * The primary search path uses Gemini's Google Search grounding, which requires
- * a GEMINI_API_KEY. When that key is missing (or the grounded call fails) the
- * agent still needs real search results for its "Searching the web" step, so we
- * query DuckDuckGo's no-JS HTML endpoint and extract the result titles,
- * snippets, and URLs.
+ * Queries DuckDuckGo's no-JS HTML endpoint and extracts result titles,
+ * snippets, and URLs. No API key is needed.
  */
 
 const DUCKDUCKGO_ENDPOINT = 'https://html.duckduckgo.com/html/';

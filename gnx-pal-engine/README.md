@@ -11,7 +11,7 @@ The production backend uses these environment variables:
 
 Create a Cloudflare API token with the minimum Workers AI run permission and add both values to the Lurk backend's environment settings. Never put the token in frontend code, a public repository, or chat.
 
-**Use a Cloudflare Workers Free account/plan only.** Workers AI currently includes 10,000 Neurons per day on the Free plan. The allowance resets at 00:00 UTC; when it is exhausted, Cloudflare Free requests fail until reset. Do not switch to Workers Paid, add prepaid AI credits, or configure any paid fallback. If the account is on a paid Workers plan, usage above the included daily allocation can be billed, so verify the plan before enabling the credentials.
+**Use a Cloudflare Workers Free account/plan only.** Workers AI currently includes 10,000 Neurons per day on the Free plan. The allowance resets at 00:00 UTC; when it is exhausted, Cloudflare Free requests fail until reset. Do not switch to Workers Paid or configure any paid usage or paid fallback. If the account is on a paid Workers plan, usage above the included daily allocation can be billed, so verify the plan before enabling the credentials.
 
 Official references:
 - [FLUX.1 Schnell model and REST API](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/)
@@ -23,7 +23,7 @@ Official references:
 - Default inference: 4 steps; higher Lurk quality settings request 6 or 8 steps and consume more free Neurons
 - Cloudflare's documented output is base64 JPEG
 - The model card documents prompt and steps; it does not document native aspect-ratio controls, so this integration reports the actual square output rather than claiming the requested ratio was generated natively
-- No Gemini, self-hosted GPU, rented GPU, paid API, or automatic paid fallback is used by the GNX PAL route
+- No other text model provider, self-hosted GPU, rented GPU, paid API, or automatic paid fallback is used by the GNX PAL route
 - When credentials are missing or the free quota is exhausted, generation stops and returns an explanatory error
 
 ## Model provenance

@@ -32,8 +32,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libcairo2 \
     libasound2 \
     fonts-liberation \
+    fonts-dejavu-core \
+    fontconfig \
     libxshmfence1 \
     && rm -rf /var/lib/apt/lists/*
+
+# Make sure fontconfig resolves fonts for headless Chromium screenshots
+RUN fc-cache -f
 
 WORKDIR /app
 
@@ -54,7 +59,7 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 # Setup runtime directories with appropriate permissions for non-root node user
-RUN mkdir -p data .lurk_workspaces && chown -R node:node /app
+RUN mkdir -p data .lurk_workspaces .lurk_data && chown -R node:node /app
 
 USER node
 

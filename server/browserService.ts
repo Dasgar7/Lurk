@@ -1,23 +1,27 @@
-import fs from 'fs';
-import path from 'path';
-import { chromium, Browser, BrowserContext, Page } from 'playwright';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { config } from './config';
 import { validateUrlForSsrf } from './ssrf';
 
-export interface BrowserInteractiveElement {
-  id?: string;
-  tagName: string;
-  type?: string;
-  role?: string;
-  text?: string;
-  selector: string;
-  href?: string;
-  value?: string;
-  placeholder?: string;
-  isVisible: boolean;
-  isEnabled: boolean;
+export type ViewportDevice = 'desktop' | 'mobile' | 'tablet';
+
+const VIEWPORTS: Record<ViewportDevice, { width: number; height: number }> = {
+  desktop: { width: 1280, height: 800 },
+  tablet: { width: 820, height: 1080 },
+  mobile: { width: 390, height: 844 },
+};
+
+export interface BrowserTabInfo {
+  id: string;
+  title: string;
+  url: string;
+  isProject: boolean;
+  projectId?: string;
 }
 
-export interface BrowserConsoleMessage {
+export interface BrowserConsoleEntry {
   id: string;
   type: 'log' | 'info' | 'warn' | 'error';
   text: string;
@@ -25,7 +29,7 @@ export interface BrowserConsoleMessage {
   timestamp: number;
 }
 
-export interface NetworkFailure {
+export interface BrowserNetworkEntry {
   url: string;
   method: string;
   status?: number;
@@ -37,509 +41,849 @@ export interface BrowserSnapshot {
   url: string;
   title: string;
   viewport: { width: number; height: number };
+  device: ViewportDevice;
+  canGoBack: boolean;
+  canGoForward: boolean;
   screenshotBase64?: string;
-  interactiveElements: BrowserInteractiveElement[];
-  consoleErrors: BrowserConsoleMessage[];
-  networkFailures: NetworkFailure[];
+  textExcerpt: string;
+  interactiveElements: Array<{
+    tagName: string;
+    type?: string;
+    text?: string;
+    selector: string;
+    href?: string;
+    placeholder?: string;
+    visible: boolean;
+  }>;
+  consoleErrors: BrowserConsoleEntry[];
+  consoleLogs: BrowserConsoleEntry[];
+  networkFailures: BrowserNetworkEntry[];
   pageStructureSummary: string;
 }
 
-export type ViewportDevice = 'desktop' | 'mobile' | 'tablet';
+export interface BrowserState {
+  ok: boolean;
+  available: boolean;
+  error?: string;
+  activeTabId: string | null;
+  tabs: BrowserTabInfo[];
+  viewport: ViewportDevice;
+  snapshot: BrowserSnapshot | null;
+}
 
-const VIEWPORT_PRESETS: Record<ViewportDevice, { width: number; height: number; isMobile?: boolean }> = {
-  desktop: { width: 1280, height: 800, isMobile: false },
-  mobile: { width: 375, height: 667, isMobile: true },
-  tablet: { width: 768, height: 1024, isMobile: true },
-};
+interface TabRecord {
+  id: string;
+  page: Page;
+  projectId?: string;
+  isProject: boolean;
+}
 
-class BrowserSession {
-  public id: string;
-  public context: BrowserContext;
-  public page: Page;
-  public currentUrl: string = 'about:blank';
-  public title: string = 'New Tab';
-  public viewportDevice: ViewportDevice = 'desktop';
-  public consoleLogs: BrowserConsoleMessage[] = [];
-  public networkFailures: NetworkFailure[] = [];
-  public lastActivity: number = Date.now();
-  public history: string[] = ['about:blank'];
-  public historyIndex: number = 0;
+interface UserBrowser {
+  context: BrowserContext;
+  tabs: TabRecord[];
+  activeTabId: string | null;
+  viewport: ViewportDevice;
+  logs: BrowserConsoleEntry[];
+  network: BrowserNetworkEntry[];
+  lastActivity: number;
+  queue: Promise<unknown>;
+  storageFile: string;
+}
 
-  constructor(id: string, context: BrowserContext, page: Page) {
-    this.id = id;
-    this.context = context;
-    this.page = page;
-    this.setupListeners();
+class BrowserUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrowserUnavailableError';
+  }
+}
+
+function uidDir(uid: string): string {
+  const hash = crypto.createHash('sha256').update(uid).digest('hex').slice(0, 40);
+  const dir = path.join(config.dataDir, 'browser', hash);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function previewHostAllowed(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    const isLocal = host === '127.0.0.1' || host === 'localhost';
+    return isLocal && (u.port === String(config.port) || u.port === '') && u.pathname.startsWith('/api/preview/');
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeAddress(input: string): string {
+  const raw = (input || '').trim();
+  if (!raw) return 'about:blank';
+  if (raw === 'about:blank' || raw.startsWith('project://')) return 'project://preview';
+  if (/^(https?:)\/\//i.test(raw)) return raw;
+  if (/^(javascript|file|data|chrome|edge|about):/i.test(raw)) return raw;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(raw) || /^localhost(:\d+)?(\/.*)?$/i.test(raw)) {
+    return `https://${raw}`;
+  }
+  return `https://duckduckgo.com/?q=${encodeURIComponent(raw)}`;
+}
+
+export class BrowserService {
+  private browser: Browser | null = null;
+  private launchError: string | null = null;
+  private launching: Promise<Browser | null> | null = null;
+  private users = new Map<string, UserBrowser>();
+  private hostCache = new Map<string, { allowed: boolean; reason?: string; until: number }>();
+
+  public isAvailable(): boolean {
+    return Boolean(this.browser) || !this.launchError;
   }
 
-  private setupListeners() {
-    this.page.on('console', (msg) => {
-      const type = msg.type() as 'log' | 'info' | 'warn' | 'error';
-      this.consoleLogs.push({
-        id: `con-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        type: type === 'error' || type === 'warn' || type === 'info' ? type : 'log',
-        text: msg.text(),
-        location: msg.location().url ? `${msg.location().url}:${msg.location().lineNumber}` : undefined,
-        timestamp: Date.now(),
-      });
-      if (this.consoleLogs.length > 200) {
-        this.consoleLogs.shift();
-      }
-    });
-
-    this.page.on('pageerror', (err) => {
-      this.consoleLogs.push({
-        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        type: 'error',
-        text: err.message || String(err),
-        location: err.stack?.split('\n')[1]?.trim(),
-        timestamp: Date.now(),
-      });
-    });
-
-    this.page.on('requestfailed', (req) => {
-      this.networkFailures.push({
-        url: req.url(),
-        method: req.method(),
-        failureText: req.failure()?.errorText || 'Failed to load resource',
-        timestamp: Date.now(),
-      });
-      if (this.networkFailures.length > 100) {
-        this.networkFailures.shift();
-      }
-    });
-
-    this.page.on('response', (res) => {
-      if (res.status() >= 400) {
-        this.networkFailures.push({
-          url: res.url(),
-          method: res.request().method(),
-          status: res.status(),
-          failureText: `HTTP ${res.status()}`,
-          timestamp: Date.now(),
+  public async launch(): Promise<Browser | null> {
+    if (this.browser && this.browser.isConnected()) return this.browser;
+    if (this.launching) return this.launching;
+    this.launching = (async () => {
+      try {
+        const args = [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-blink-features=AutomationControlled',
+          '--window-size=1280,900',
+        ];
+        const envPath = (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '').trim();
+        const candidates = [
+          envPath,
+          '/usr/bin/chromium',
+          '/usr/bin/chromium-browser',
+          '/usr/bin/google-chrome',
+          '/usr/bin/google-chrome-stable',
+        ].filter(Boolean);
+        let launched: Browser | null = null;
+        let lastError: unknown = null;
+        try {
+          launched = await chromium.launch({ headless: true, args });
+        } catch (error) {
+          lastError = error;
+        }
+        if (!launched) {
+          for (const executablePath of candidates) {
+            if (!fs.existsSync(executablePath)) continue;
+            try {
+              launched = await chromium.launch({ headless: true, executablePath, args });
+              break;
+            } catch (error) {
+              lastError = error;
+            }
+          }
+        }
+        if (!launched) {
+          this.launchError = `Chromium could not start: ${lastError instanceof Error ? lastError.message.split('\n')[0] : 'not installed'}`;
+          console.warn('[Browser]', this.launchError);
+          return null;
+        }
+        this.browser = launched;
+        this.launchError = null;
+        launched.on('disconnected', () => {
+          this.browser = null;
         });
+        console.log('[Browser] Chromium is ready for per-user browser sessions.');
+        return launched;
+      } finally {
+        this.launching = null;
       }
+    })();
+    return this.launching;
+  }
+
+  private async validateExternalUrl(rawUrl: string): Promise<{ allowed: boolean; url: string; reason?: string }> {
+    let url = rawUrl;
+    if (!/^https?:\/\//i.test(url)) {
+      if (/^(javascript|file|data|chrome|edge):/i.test(url)) {
+        return { allowed: false, url, reason: 'Only http and https addresses are allowed.' };
+      }
+      url = `https://${url}`;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return { allowed: false, url, reason: 'That address is not valid.' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    const cached = this.hostCache.get(host);
+    if (cached && cached.until > Date.now()) {
+      return { allowed: cached.allowed, url: parsed.toString(), reason: cached.reason };
+    }
+    const result = await validateUrlForSsrf(parsed.toString());
+    this.hostCache.set(host, { allowed: result.allowed, reason: result.reason, until: Date.now() + 5 * 60 * 1000 });
+    return { allowed: result.allowed, url: result.normalizedUrl || parsed.toString(), reason: result.reason };
+  }
+
+  private async getUserBrowser(uid: string): Promise<UserBrowser> {
+    const existing = this.users.get(uid);
+    if (existing) {
+      existing.lastActivity = Date.now();
+      if (existing.context.pages().length > 0 && existing.tabs.length > 0) return existing;
+      // Context was closed; recreate below.
+      this.users.delete(uid);
+    }
+    const browser = await this.launch();
+    if (!browser) {
+      throw new BrowserUnavailableError(this.launchError || 'The browser engine is not available.');
+    }
+    const dir = uidDir(uid);
+    const storageFile = path.join(dir, 'storage.json');
+    const viewport = VIEWPORTS.desktop;
+    const context = await browser.newContext({
+      viewport,
+      locale: 'en-US',
+      colorScheme: 'dark',
+      acceptDownloads: true,
+      storageState: fs.existsSync(storageFile) ? storageFile : undefined,
     });
 
-    // Auto-accept simple alert / confirm dialogs to prevent freeze
-    this.page.on('dialog', async (dialog) => {
-      try {
-        await dialog.accept();
-      } catch {
-        // ignore
-      }
-    });
+    const ub: UserBrowser = {
+      context,
+      tabs: [],
+      activeTabId: null,
+      viewport: 'desktop',
+      logs: [],
+      network: [],
+      lastActivity: Date.now(),
+      queue: Promise.resolve(),
+      storageFile,
+    };
 
-    // Subrequest SSRF interception
-    this.page.route('**', async (route) => {
+    await context.route('**/*', async (route) => {
       try {
-        const reqUrl = route.request().url();
-        if (reqUrl === 'about:blank' || reqUrl.startsWith('project://')) {
+        const url = route.request().url();
+        if (url.startsWith('about:') || url.startsWith('blob:') || url.startsWith('data:')) {
           return await route.continue();
         }
-        // Explicitly block file: and data:
-        if (reqUrl.startsWith('file:') || reqUrl.startsWith('data:')) {
-          return await route.abort('blockedbyclient');
+        if (previewHostAllowed(url)) {
+          return await route.continue();
         }
-        const ssrf = await validateUrlForSsrf(reqUrl);
-        if (!ssrf.allowed) {
-          return await route.abort('blockedbyclient');
+        if (url.startsWith('http://') || url.startsWith('https://')) {
+          const check = await this.validateExternalUrl(url);
+          if (!check.allowed) return await route.abort('blockedbyclient');
+          return await route.continue();
         }
-        await route.continue();
+        return await route.abort('blockedbyclient');
       } catch {
         try {
           await route.abort('failed');
         } catch {
-          // ignore
+          // page may already be closed
         }
       }
-    }).catch(() => {});
+    });
+
+    context.on('close', () => {
+      this.users.delete(uid);
+    });
+
+    this.users.set(uid, ub);
+    await this.createTab(uid, ub, 'about:blank');
+    return ub;
   }
 
-  public async setViewport(device: ViewportDevice) {
-    this.viewportDevice = device;
-    const preset = VIEWPORT_PRESETS[device] || VIEWPORT_PRESETS.desktop;
-    await this.page.setViewportSize({ width: preset.width, height: preset.height });
+  private attachPageListeners(ub: UserBrowser, page: Page): void {
+    page.on('console', (msg) => {
+      const rawType = msg.type();
+      const type: BrowserConsoleEntry['type'] =
+        rawType === 'error' ? 'error' : rawType === 'warning' ? 'warn' : rawType === 'info' ? 'info' : 'log';
+      ub.logs.push({
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type,
+        text: msg.text().slice(0, 1200),
+        location: msg.location().url ? `${msg.location().url}:${msg.location().lineNumber}` : undefined,
+        timestamp: Date.now(),
+      });
+      if (ub.logs.length > 200) ub.logs.shift();
+    });
+    page.on('pageerror', (error) => {
+      ub.logs.push({
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'error',
+        text: (error.message || String(error)).slice(0, 1200),
+        timestamp: Date.now(),
+      });
+      if (ub.logs.length > 200) ub.logs.shift();
+    });
+    page.on('requestfailed', (request) => {
+      const failure = request.failure()?.errorText || 'Request failed';
+      if (/ERR_ABORTED|NS_BINDING_ABORTED/i.test(failure) && request.resourceType() !== 'document') return;
+      ub.network.push({
+        url: request.url().slice(0, 500),
+        method: request.method(),
+        failureText: failure,
+        timestamp: Date.now(),
+      });
+      if (ub.network.length > 100) ub.network.shift();
+    });
+    page.on('response', (response) => {
+      if (response.status() >= 400) {
+        const url = response.url();
+        if (url.includes('favicon')) return;
+        ub.network.push({
+          url: url.slice(0, 500),
+          method: response.request().method(),
+          status: response.status(),
+          failureText: `HTTP ${response.status()}`,
+          timestamp: Date.now(),
+        });
+        if (ub.network.length > 100) ub.network.shift();
+      }
+    });
+    page.on('dialog', (dialog) => {
+      dialog.accept().catch(() => {});
+    });
   }
 
-  public async navigate(url: string, rawHtml?: string): Promise<{ success: boolean; url: string; title: string; error?: string }> {
-    this.lastActivity = Date.now();
+  private async createTab(uid: string, ub?: UserBrowser, url = 'about:blank'): Promise<TabRecord> {
+    const state = ub || (await this.getUserBrowser(uid));
+    const page = await state.context.newPage();
+    if (state.viewport !== 'desktop') {
+      await page.setViewportSize(VIEWPORTS[state.viewport]).catch(() => {});
+    }
+    this.attachPageListeners(state, page);
+    const tab: TabRecord = {
+      id: `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      page,
+      isProject: false,
+    };
+    state.tabs.push(tab);
+    state.activeTabId = tab.id;
+    if (url && url !== 'about:blank') {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+    }
+    page.on('close', () => {
+      state.tabs = state.tabs.filter((t) => t.id !== tab.id);
+      if (state.activeTabId === tab.id) {
+        state.activeTabId = state.tabs.length ? state.tabs[state.tabs.length - 1].id : null;
+      }
+    });
+    return tab;
+  }
+
+  private getActiveTab(ub: UserBrowser): TabRecord | null {
+    return ub.tabs.find((t) => t.id === ub.activeTabId) || ub.tabs[ub.tabs.length - 1] || null;
+  }
+
+  private async saveStorage(ub: UserBrowser): Promise<void> {
     try {
-      if (rawHtml) {
-        await this.page.setContent(rawHtml, { waitUntil: 'load', timeout: 15000 });
-        this.currentUrl = url || 'project://preview';
-        this.title = await this.page.title().catch(() => 'Project Preview');
-        this.recordHistory(this.currentUrl);
-        return { success: true, url: this.currentUrl, title: this.title };
-      }
-
-      // Comprehensive SSRF check: resolves DNS, blocks private/reserved/link-local/loopback/CGNAT IPs
-      const ssrf = await validateUrlForSsrf(url);
-      if (!ssrf.allowed) {
-        throw new Error(`SSRF Blocked: ${ssrf.reason || 'Restricted destination'}`);
-      }
-
-      const targetUrl = ssrf.normalizedUrl || url;
-      await this.page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
-      this.currentUrl = this.page.url();
-      this.title = await this.page.title().catch(() => this.currentUrl);
-      this.recordHistory(this.currentUrl);
-      return { success: true, url: this.currentUrl, title: this.title };
-    } catch (err: any) {
-      return {
-        success: false,
-        url: this.currentUrl,
-        title: this.title,
-        error: err.message || String(err),
-      };
+      const state = await ub.context.storageState();
+      fs.writeFileSync(ub.storageFile, JSON.stringify(state), 'utf8');
+    } catch {
+      // ignore
     }
   }
 
-  private recordHistory(url: string) {
-    if (this.history[this.historyIndex] !== url) {
-      this.history = this.history.slice(0, this.historyIndex + 1);
-      this.history.push(url);
-      this.historyIndex = this.history.length - 1;
-    }
-  }
-
-  public async goBack() {
-    if (this.historyIndex > 0) {
-      this.historyIndex--;
-      const target = this.history[this.historyIndex];
-      await this.navigate(target);
-      return true;
-    }
-    return false;
-  }
-
-  public async goForward() {
-    if (this.historyIndex < this.history.length - 1) {
-      this.historyIndex++;
-      const target = this.history[this.historyIndex];
-      await this.navigate(target);
-      return true;
-    }
-    return false;
-  }
-
-  public async reload() {
-    await this.page.reload({ timeout: 15000 }).catch(() => {});
-  }
-
-  public async click(selectorOrText: string): Promise<{ success: boolean; message: string }> {
-    this.lastActivity = Date.now();
-    try {
-      // 1. Try exact selector
-      let locator = this.page.locator(selectorOrText).first();
-      let count = await locator.count();
-
-      // 2. Try text / role matching if raw CSS selector didn't find anything
-      if (count === 0) {
-        locator = this.page.getByRole('button', { name: selectorOrText }).first();
-        count = await locator.count();
-      }
-      if (count === 0) {
-        locator = this.page.getByText(selectorOrText).first();
-        count = await locator.count();
-      }
-      if (count === 0) {
-        // Fallback: look for button or link containing text
-        locator = this.page.locator(`button:has-text("${selectorOrText}"), a:has-text("${selectorOrText}"), input[value*="${selectorOrText}"]`).first();
-        count = await locator.count();
-      }
-
-      if (count === 0) {
-        throw new Error(`Element matching "${selectorOrText}" was not found on the page.`);
-      }
-
-      await locator.scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {});
-      await locator.click({ timeout: 5000 });
-      await this.page.waitForTimeout(300); // brief settling
-      return { success: true, message: `Clicked element: ${selectorOrText}` };
-    } catch (err: any) {
-      return { success: false, message: err.message || String(err) };
-    }
-  }
-
-  public async type(selector: string, text: string): Promise<{ success: boolean; message: string }> {
-    this.lastActivity = Date.now();
-    try {
-      let locator = this.page.locator(selector).first();
-      let count = await locator.count();
-
-      if (count === 0) {
-        locator = this.page.getByPlaceholder(selector).first();
-        count = await locator.count();
-      }
-      if (count === 0) {
-        locator = this.page.getByLabel(selector).first();
-        count = await locator.count();
-      }
-      if (count === 0) {
-        // Try common input fields
-        locator = this.page.locator(`input[name="${selector}"], textarea[name="${selector}"]`).first();
-        count = await locator.count();
-      }
-
-      if (count === 0) {
-        throw new Error(`Input field matching "${selector}" was not found.`);
-      }
-
-      await locator.fill(text, { timeout: 5000 });
-      return { success: true, message: `Filled input "${selector}" with "${text}"` };
-    } catch (err: any) {
-      return { success: false, message: err.message || String(err) };
-    }
-  }
-
-  public async scroll(direction: 'up' | 'down' = 'down', amount: number = 400): Promise<{ success: boolean; message: string }> {
-    this.lastActivity = Date.now();
-    try {
-      const delta = direction === 'down' ? amount : -amount;
-      await this.page.evaluate((d) => window.scrollBy({ top: d, behavior: 'smooth' }), delta);
-      await this.page.waitForTimeout(300);
-      return { success: true, message: `Scrolled ${direction} by ${amount}px` };
-    } catch (err: any) {
-      return { success: false, message: err.message || String(err) };
-    }
-  }
-
-  public async getSnapshot(includeScreenshot: boolean = true): Promise<BrowserSnapshot> {
-    this.lastActivity = Date.now();
-    const url = this.page.url();
-    const title = await this.page.title().catch(() => url);
-    const viewport = this.page.viewportSize() || { width: 1280, height: 800 };
-
-    let screenshotBase64: string | undefined = undefined;
+  private async snapshot(ub: UserBrowser, includeScreenshot = true): Promise<BrowserSnapshot | null> {
+    const tab = this.getActiveTab(ub);
+    if (!tab) return null;
+    const page = tab.page;
+    const url = page.url();
+    const title = await page.title().catch(() => url);
+    const viewport = page.viewportSize() || VIEWPORTS[ub.viewport];
+    let screenshotBase64: string | undefined;
     if (includeScreenshot) {
       try {
-        const buf = await this.page.screenshot({ type: 'png', timeout: 5000 });
-        screenshotBase64 = `data:image/png;base64,${buf.toString('base64')}`;
+        const buf = await page.screenshot({ type: 'jpeg', quality: 72, timeout: 6000 });
+        screenshotBase64 = buf.toString('base64');
       } catch {
-        // ignore screenshot failures on destroyed/loading pages
+        // Screenshot can fail during navigation.
       }
     }
-
-    // Inspect interactive elements
-    const interactiveElements: BrowserInteractiveElement[] = await this.page.evaluate(() => {
-      const items: any[] = [];
-      const nodes = Array.from(
-        document.querySelectorAll(
-          'button, a, input, select, textarea, [role="button"], [role="link"], [role="checkbox"], [tabindex]:not([tabindex="-1"])'
-        )
-      );
-
-      for (const el of nodes.slice(0, 50)) {
-        const rect = el.getBoundingClientRect();
-        const style = window.getComputedStyle(el);
-        const isVisible =
-          rect.width > 0 &&
-          rect.height > 0 &&
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          style.opacity !== '0';
-
-        const tagName = el.tagName.toLowerCase();
-        const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-        const type = (el as HTMLInputElement).type;
-        const role = el.getAttribute('role') || undefined;
-        const id = el.id || undefined;
-        const name = (el as any).name || undefined;
-        const href = (el as HTMLAnchorElement).href || undefined;
-        const placeholder = (el as HTMLInputElement).placeholder || undefined;
-        const value = (el as HTMLInputElement).value || undefined;
-        const isEnabled = !(el as HTMLButtonElement).disabled;
-
-        // Construct stable selector
-        let selector = tagName;
-        if (id) {
-          selector = `#${id}`;
-        } else if (name) {
-          selector = `${tagName}[name="${name}"]`;
-        } else if (type && tagName === 'input') {
-          selector = `input[type="${type}"]`;
-        } else if (text && (tagName === 'button' || tagName === 'a')) {
-          selector = `${tagName}:has-text("${text.slice(0, 20)}")`;
-        }
-
-        items.push({
-          id,
-          tagName,
-          type,
-          role,
-          text,
-          selector,
-          href,
-          value,
-          placeholder,
-          isVisible,
-          isEnabled,
-        });
+    let canGoBack = false;
+    let canGoForward = false;
+    try {
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        const history = (await cdp.send('Page.getNavigationHistory')) as { currentIndex: number; entries: Array<{ id: number }> };
+        canGoBack = history.currentIndex > 0;
+        canGoForward = history.currentIndex >= 0 && history.currentIndex < history.entries.length - 1;
+      } finally {
+        await cdp.detach().catch(() => {});
       }
-      return items;
-    }).catch(() => []);
+    } catch {
+      // History is optional (non-Chromium engines).
+    }
+    const info = await page
+      .evaluate(() => {
+        const compact = (text: string | null | undefined) => (text || '').replace(/\s+/g, ' ').trim();
+        const nodes = Array.from(
+          document.querySelectorAll('a, button, input, select, textarea, [role="button"], [role="link"], [contenteditable="true"]')
+        ).slice(0, 80);
+        const interactiveElements = nodes.map((el) => {
+          const rect = el.getBoundingClientRect();
+          const style = window.getComputedStyle(el);
+          const visible = rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+          const tagName = el.tagName.toLowerCase();
+          const text = compact((el as HTMLElement).innerText || el.getAttribute('aria-label') || (el as HTMLInputElement).placeholder || '').slice(0, 80);
+          const id = el.id ? `#${el.id}` : '';
+          let selector = tagName + id;
+          if (!id) {
+            const name = el.getAttribute('name');
+            if (name) selector = `${tagName}[name="${name.replace(/"/g, '')}"]`;
+            else if (text) selector = `${tagName}:has-text("${text.replace(/"/g, '').slice(0, 30)}")`;
+          }
+          return {
+            tagName,
+            type: (el as HTMLInputElement).type || undefined,
+            text: text || undefined,
+            selector,
+            href: el.getAttribute('href') || undefined,
+            placeholder: (el as HTMLInputElement).placeholder || undefined,
+            visible,
+          };
+        });
+        const headings = Array.from(document.querySelectorAll('h1, h2'))
+          .map((h) => compact(h.textContent).slice(0, 70))
+          .filter(Boolean)
+          .slice(0, 8);
+        return {
+          textExcerpt: compact(document.body?.innerText).slice(0, 5000),
+          interactiveElements,
+          pageStructureSummary: headings.length ? `Headings: ${headings.join(' | ')}` : '',
+        };
+      })
+      .catch(() => ({ textExcerpt: '', interactiveElements: [], pageStructureSummary: '' }));
 
-    // Summary of page layout
-    const pageStructureSummary = await this.page.evaluate(() => {
-      const headings = Array.from(document.querySelectorAll('h1, h2, h3'))
-        .map((h) => `${h.tagName}: ${(h.textContent || '').trim().slice(0, 50)}`)
-        .slice(0, 8);
-      const forms = Array.from(document.querySelectorAll('form')).map((f, i) => {
-        const inputs = Array.from(f.querySelectorAll('input, select, textarea'))
-          .map((inp) => (inp as any).name || (inp as any).type || inp.tagName.toLowerCase())
-          .join(', ');
-        return `Form #${i + 1} (${inputs || 'no inputs'})`;
-      });
-      return [
-        headings.length > 0 ? `Headings: ${headings.join(' | ')}` : null,
-        forms.length > 0 ? `Forms: ${forms.join(' | ')}` : null,
-      ]
-        .filter(Boolean)
-        .join('\n');
-    }).catch(() => '');
-
+    const recentLogs = ub.logs.slice(-100);
     return {
       url,
       title,
       viewport,
+      device: ub.viewport,
+      canGoBack,
+      canGoForward,
       screenshotBase64,
-      interactiveElements,
-      consoleErrors: this.consoleLogs.filter((l) => l.type === 'error'),
-      networkFailures: this.networkFailures,
-      pageStructureSummary,
+      textExcerpt: info.textExcerpt,
+      interactiveElements: info.interactiveElements,
+      consoleErrors: recentLogs.filter((l) => l.type === 'error').slice(-20),
+      consoleLogs: recentLogs,
+      networkFailures: ub.network.slice(-20),
+      pageStructureSummary: info.pageStructureSummary,
     };
   }
 
-  public async evaluate(code: string): Promise<any> {
-    this.lastActivity = Date.now();
-    return await this.page.evaluate(code);
+  private async state(ub: UserBrowser, includeScreenshot = true): Promise<BrowserState> {
+    const snap = await this.snapshot(ub, includeScreenshot);
+    return {
+      ok: true,
+      available: true,
+      activeTabId: ub.activeTabId,
+      tabs: await Promise.all(
+        ub.tabs.map(async (t) => ({
+          id: t.id,
+          title: await t.page.title().catch(() => 'New Tab'),
+          url: t.page.url(),
+          isProject: Boolean(t.projectId),
+          projectId: t.projectId,
+        }))
+      ),
+      viewport: ub.viewport,
+      snapshot: snap,
+    };
   }
 
-  public async close() {
-    await this.page.close().catch(() => {});
-    await this.context.close().catch(() => {});
+  private enqueue<T>(uid: string, task: (ub: UserBrowser) => Promise<T>): Promise<T> {
+    const existing = this.users.get(uid);
+    const run = async (): Promise<T> => {
+      const ub = await this.getUserBrowser(uid);
+      ub.lastActivity = Date.now();
+      return task(ub);
+    };
+    if (!existing) return run();
+    const next = existing.queue.then(run, run);
+    existing.queue = next.catch(() => undefined);
+    return next;
   }
-}
 
-// Global browser instance manager
-class BrowserService {
-  private browser: Browser | null = null;
-  private sessions: Map<string, BrowserSession> = new Map();
-  private isInitializing: boolean = false;
+  private async settle(page: Page, ms = 450): Promise<void> {
+    await page.waitForTimeout(ms).catch(() => {});
+    await page.waitForLoadState('domcontentloaded', { timeout: 2500 }).catch(() => {});
+  }
 
-  private async getBrowser(): Promise<Browser> {
-    if (this.browser) return this.browser;
-    if (this.isInitializing) {
-      while (this.isInitializing) {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      if (this.browser) return this.browser;
-    }
-
-    this.isInitializing = true;
+  public async getState(uid: string, includeScreenshot = true): Promise<BrowserState> {
     try {
-      let executablePath: string | undefined = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-      if (!executablePath) {
-        const candidates = [
-          '/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell',
-          '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
-          '/ms-playwright/chromium-1248/chrome-linux/chrome',
-          '/usr/bin/chromium',
-          '/usr/bin/chromium-browser',
-          '/usr/bin/google-chrome',
-        ];
-        // Also look inside /ms-playwright directory if it exists
-        try {
-          if (fs.existsSync('/ms-playwright')) {
-            const entries = fs.readdirSync('/ms-playwright');
-            for (const entry of entries) {
-              const fullCandidate = path.join('/ms-playwright', entry, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
-              if (fs.existsSync(fullCandidate)) {
-                candidates.unshift(fullCandidate);
-                break;
-              }
-            }
-          }
-        } catch {}
+      return await this.enqueue(uid, (ub) => this.state(ub, includeScreenshot));
+    } catch (error) {
+      return this.errorState(error);
+    }
+  }
 
-        for (const c of candidates) {
-          if (fs.existsSync(c)) {
-            executablePath = c;
-            break;
-          }
+  private errorState(error: unknown): BrowserState {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, available: !(error instanceof BrowserUnavailableError), error: message, activeTabId: null, tabs: [], viewport: 'desktop', snapshot: null };
+  }
+
+  public async newTab(uid: string, url = 'about:blank'): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      await this.createTab(uid, ub, url === 'about:blank' ? 'about:blank' : url);
+      await this.saveStorage(ub);
+      return this.state(ub);
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async selectTab(uid: string, tabId: string): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      if (ub.tabs.some((t) => t.id === tabId)) {
+        ub.activeTabId = tabId;
+        await this.saveStorage(ub);
+      }
+      return this.state(ub);
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async closeTab(uid: string, tabId: string): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      const tab = ub.tabs.find((t) => t.id === tabId);
+      if (tab) {
+        if (ub.tabs.length === 1) {
+          await tab.page.goto('about:blank').catch(() => {});
+          tab.isProject = false;
+          tab.projectId = undefined;
+        } else {
+          await tab.page.close().catch(() => {});
+          ub.tabs = ub.tabs.filter((t) => t.id !== tabId);
+          if (ub.activeTabId === tabId) ub.activeTabId = ub.tabs[ub.tabs.length - 1]?.id || null;
         }
       }
-
-      this.browser = await chromium.launch({
-        headless: true,
-        executablePath,
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-accelerated-2d-canvas',
-          '--no-first-run',
-          '--no-zygote',
-          '--disable-gpu',
-        ],
-      });
-      console.log(`[BrowserService] Playwright Chromium engine launched successfully (executable: ${executablePath || 'default'}).`);
-      return this.browser;
-    } finally {
-      this.isInitializing = false;
-    }
+      return this.state(ub);
+    }).catch((error) => this.errorState(error));
   }
 
-  public async getOrCreateSession(sessionId: string, initialDevice: ViewportDevice = 'desktop'): Promise<BrowserSession> {
-    const existing = this.sessions.get(sessionId);
-    if (existing) {
-      existing.lastActivity = Date.now();
-      return existing;
-    }
-
-    const browser = await this.getBrowser();
-    const preset = VIEWPORT_PRESETS[initialDevice] || VIEWPORT_PRESETS.desktop;
-    const context = await browser.newContext({
-      viewport: { width: preset.width, height: preset.height },
-      userAgent:
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 LurkAgent/1.0',
-    });
-
-    const page = await context.newPage();
-    const session = new BrowserSession(sessionId, context, page);
-    session.viewportDevice = initialDevice;
-    this.sessions.set(sessionId, session);
-    return session;
-  }
-
-  public getSession(sessionId: string): BrowserSession | undefined {
-    return this.sessions.get(sessionId);
-  }
-
-  public async closeSession(sessionId: string): Promise<boolean> {
-    const session = this.sessions.get(sessionId);
-    if (!session) return false;
-    await session.close();
-    this.sessions.delete(sessionId);
-    return true;
-  }
-
-  public async cleanupStaleSessions(maxAgeMs: number = 30 * 60 * 1000) {
-    const now = Date.now();
-    for (const [id, session] of this.sessions.entries()) {
-      if (now - session.lastActivity > maxAgeMs) {
-        console.log(`[BrowserService] Cleaning up inactive session: ${id}`);
-        await session.close().catch(() => {});
-        this.sessions.delete(id);
+  public async navigate(uid: string, rawUrl: string, tabId?: string): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      if (tabId) ub.activeTabId = ub.tabs.some((t) => t.id === tabId) ? tabId : ub.activeTabId;
+      let tab = this.getActiveTab(ub);
+      if (!tab) tab = await this.createTab(uid, ub);
+      const page = tab.page;
+      const normalized = normalizeAddress(rawUrl);
+      if (normalized === 'project://preview') {
+        return this.state(ub);
       }
+      ub.logs = [];
+      ub.network = [];
+      let error: string | undefined;
+      if (normalized === 'about:blank') {
+        await page.goto('about:blank').catch(() => {});
+      } else if (previewHostAllowed(normalized)) {
+        await page.goto(normalized, { waitUntil: 'load', timeout: 25000 }).catch((err) => { error = err instanceof Error ? err.message : String(err); });
+      } else {
+        const check = await this.validateExternalUrl(normalized);
+        if (!check.allowed) {
+          const st = await this.state(ub);
+          st.error = check.reason || 'That address is blocked for safety.';
+          return st;
+        }
+        await page.goto(check.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch((err) => { error = err instanceof Error ? err.message : String(err); });
+      }
+      tab.isProject = previewHostAllowed(page.url());
+      tab.projectId = undefined;
+      await this.settle(page, 500);
+      await this.saveStorage(ub);
+      const st = await this.state(ub);
+      if (error) st.error = error;
+      return st;
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async openProject(uid: string, projectId: string, previewUrl: string): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      let tab = ub.tabs.find((t) => t.projectId === projectId);
+      if (!tab) {
+        const active = this.getActiveTab(ub);
+        if (active && !active.projectId && active.page.url() === 'about:blank') tab = active;
+        else tab = await this.createTab(uid, ub);
+      }
+      ub.activeTabId = tab.id;
+      tab.isProject = true;
+      tab.projectId = projectId;
+      ub.logs = [];
+      ub.network = [];
+      let error: string | undefined;
+      await tab.page.goto(previewUrl, { waitUntil: 'load', timeout: 25000 }).catch((err) => { error = err instanceof Error ? err.message : String(err); });
+      await this.settle(tab.page, 500);
+      const st = await this.state(ub);
+      if (error) st.error = error;
+      return st;
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async action(uid: string, payload: { action: string; tabId?: string; x?: number; y?: number; selector?: string; text?: string; key?: string; deltaY?: number }): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      if (payload.tabId && ub.tabs.some((t) => t.id === payload.tabId)) ub.activeTabId = payload.tabId;
+      const tab = this.getActiveTab(ub);
+      if (!tab) throw new BrowserUnavailableError('No browser tab is open.');
+      const page = tab.page;
+      let error: string | undefined;
+      try {
+        switch (payload.action) {
+          case 'click': {
+            const x = Number(payload.x);
+            const y = Number(payload.y);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Click coordinates are missing.');
+            await page.mouse.click(x, y);
+            break;
+          }
+          case 'clickSelector': {
+            const target = String(payload.selector || '').trim();
+            if (!target) throw new Error('No element target was given.');
+            let locator = page.locator(target).first();
+            let count = await locator.count().catch(() => 0);
+            if (!count) {
+              locator = page.getByRole('button', { name: target }).first();
+              count = await locator.count().catch(() => 0);
+            }
+            if (!count) {
+              locator = page.getByText(target).first();
+              count = await locator.count().catch(() => 0);
+            }
+            if (!count) throw new Error(`Element "${target}" was not found.`);
+            await locator.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+            await locator.click({ timeout: 6000 });
+            break;
+          }
+          case 'fill': {
+            const target = String(payload.selector || '').trim();
+            const text = String(payload.text ?? '');
+            if (!target) throw new Error('No input target was given.');
+            let locator = page.locator(target).first();
+            let count = await locator.count().catch(() => 0);
+            if (!count) {
+              locator = page.getByPlaceholder(target).first();
+              count = await locator.count().catch(() => 0);
+            }
+            if (!count) {
+              locator = page.getByLabel(target).first();
+              count = await locator.count().catch(() => 0);
+            }
+            if (!count) throw new Error(`Input "${target}" was not found.`);
+            await locator.fill(text, { timeout: 6000 });
+            break;
+          }
+          case 'type': {
+            const text = String(payload.text ?? '');
+            if (!text) break;
+            await page.keyboard.insertText(text);
+            break;
+          }
+          case 'key': {
+            const key = String(payload.key || 'Enter');
+            await page.keyboard.press(key);
+            break;
+          }
+          case 'scroll': {
+            const deltaY = Number(payload.deltaY ?? 420);
+            await page.evaluate((dy) => window.scrollBy(0, dy), deltaY).catch(() => {});
+            break;
+          }
+          case 'back': {
+            await page.goBack({ timeout: 10000, waitUntil: 'domcontentloaded' }).catch(() => {});
+            break;
+          }
+          case 'forward': {
+            await page.goForward({ timeout: 10000, waitUntil: 'domcontentloaded' }).catch(() => {});
+            break;
+          }
+          case 'reload': {
+            await page.reload({ timeout: 20000, waitUntil: 'domcontentloaded' }).catch(() => {});
+            break;
+          }
+          case 'stop': {
+            await page.evaluate(() => window.stop()).catch(() => {});
+            break;
+          }
+          default:
+            throw new Error(`Unknown browser action: ${payload.action}`);
+        }
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+      }
+      await this.settle(page, payload.action === 'type' || payload.action === 'key' ? 180 : 420);
+      await this.saveStorage(ub);
+      const st = await this.state(ub);
+      if (error) st.error = error;
+      return st;
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async setViewport(uid: string, device: ViewportDevice): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      ub.viewport = device in VIEWPORTS ? device : 'desktop';
+      const vp = VIEWPORTS[ub.viewport];
+      for (const tab of ub.tabs) {
+        await tab.page.setViewportSize(vp).catch(() => {});
+      }
+      const tab = this.getActiveTab(ub);
+      if (tab) await this.settle(tab.page, 250);
+      await this.saveStorage(ub);
+      return this.state(ub);
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async reset(uid: string): Promise<BrowserState> {
+    return this.enqueue(uid, async (ub) => {
+      await ub.context.clearCookies().catch(() => {});
+      for (const tab of ub.tabs) await tab.page.goto('about:blank').catch(() => {});
+      ub.logs = [];
+      ub.network = [];
+      await ub.context.storageState({ path: ub.storageFile }).catch(() => {});
+      return this.state(ub);
+    }).catch((error) => this.errorState(error));
+  }
+
+  public async clearLogs(uid: string): Promise<void> {
+    const ub = this.users.get(uid);
+    if (ub) {
+      ub.logs = [];
+      ub.network = [];
     }
+  }
+
+  /** Direct Playwright access for the Lurk agent. Runs serialized per user. */
+  public async withPage<T>(uid: string, fn: (page: Page, ub: { clearLogs: () => void; logs: BrowserConsoleEntry[]; network: BrowserNetworkEntry[] }) => Promise<T>): Promise<T> {
+    return this.enqueue(uid, async (ub) => {
+      const tab = this.getActiveTab(ub) || (await this.createTab(uid, ub));
+      return fn(tab.page, {
+        clearLogs: () => {
+          ub.logs = [];
+          ub.network = [];
+        },
+        logs: ub.logs,
+        network: ub.network,
+      });
+    });
+  }
+
+  /**
+   * Isolated browser page for agent smoke tests. It never touches the user's tabs,
+   * cookies, or signed-in sessions, and closes when the test finishes.
+   */
+  public async withIsolatedPage<T>(
+    fn: (
+      page: Page,
+      logs: { clearLogs: () => void; logEntries: BrowserConsoleEntry[]; networkEntries: BrowserNetworkEntry[] }
+    ) => Promise<T>
+  ): Promise<T> {
+    const browser = await this.launch();
+    if (!browser) throw new BrowserUnavailableError(this.launchError || 'The browser engine is not available.');
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      locale: 'en-US',
+      acceptDownloads: true,
+    });
+    const logEntries: BrowserConsoleEntry[] = [];
+    const networkEntries: BrowserNetworkEntry[] = [];
+    try {
+      await context.route('**/*', async (route) => {
+        try {
+          const url = route.request().url();
+          if (url.startsWith('about:') || url.startsWith('blob:') || url.startsWith('data:')) return await route.continue();
+          if (previewHostAllowed(url)) return await route.continue();
+          if (url.startsWith('http://') || url.startsWith('https://')) {
+            const check = await this.validateExternalUrl(url);
+            if (!check.allowed) return await route.abort('blockedbyclient');
+            return await route.continue();
+          }
+          return await route.abort('blockedbyclient');
+        } catch {
+          try {
+            await route.abort('failed');
+          } catch {
+            // ignore
+          }
+        }
+      });
+      const page = await context.newPage();
+      page.on('console', (msg) => {
+        const rawType = msg.type();
+        const type: BrowserConsoleEntry['type'] =
+          rawType === 'error' ? 'error' : rawType === 'warning' ? 'warn' : rawType === 'info' ? 'info' : 'log';
+        logEntries.push({
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          type,
+          text: msg.text().slice(0, 1200),
+          location: msg.location().url ? `${msg.location().url}:${msg.location().lineNumber}` : undefined,
+          timestamp: Date.now(),
+        });
+        if (logEntries.length > 200) logEntries.shift();
+      });
+      page.on('pageerror', (error) => {
+        logEntries.push({
+          id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          type: 'error',
+          text: (error.message || String(error)).slice(0, 1200),
+          timestamp: Date.now(),
+        });
+        if (logEntries.length > 200) logEntries.shift();
+      });
+      page.on('requestfailed', (request) => {
+        const failure = request.failure()?.errorText || 'Request failed';
+        if (/ERR_ABORTED|NS_BINDING_ABORTED/i.test(failure) && request.resourceType() !== 'document') return;
+        networkEntries.push({
+          url: request.url().slice(0, 500),
+          method: request.method(),
+          failureText: failure,
+          timestamp: Date.now(),
+        });
+        if (networkEntries.length > 100) networkEntries.shift();
+      });
+      page.on('response', (response) => {
+        if (response.status() >= 400) {
+          const url = response.url();
+          if (url.includes('favicon')) return;
+          networkEntries.push({
+            url: url.slice(0, 500),
+            method: response.request().method(),
+            status: response.status(),
+            failureText: `HTTP ${response.status()}`,
+            timestamp: Date.now(),
+          });
+          if (networkEntries.length > 100) networkEntries.shift();
+        }
+      });
+      page.on('dialog', (dialog) => {
+        dialog.accept().catch(() => {});
+      });
+      return await fn(page, {
+        clearLogs: () => {
+          logEntries.length = 0;
+          networkEntries.length = 0;
+        },
+        logEntries,
+        networkEntries,
+      });
+    } finally {
+      await context.close().catch(() => {});
+    }
+  }
+
+  public async getLogs(uid: string): Promise<{ consoleErrors: BrowserConsoleEntry[]; networkFailures: BrowserNetworkEntry[] }> {
+    const ub = this.users.get(uid);
+    if (!ub) return { consoleErrors: [], networkFailures: [] };
+    return {
+      consoleErrors: ub.logs.filter((l) => l.type === 'error').slice(-20),
+      networkFailures: ub.network.slice(-20),
+    };
+  }
+
+  public async closeUser(uid: string): Promise<void> {
+    const ub = this.users.get(uid);
+    if (!ub) return;
+    this.users.delete(uid);
+    await ub.context.close().catch(() => {});
   }
 
   public async closeAll(): Promise<void> {
-    for (const [id, session] of this.sessions.entries()) {
-      await session.close().catch(() => {});
-      this.sessions.delete(id);
+    for (const [uid] of this.users.entries()) {
+      await this.closeUser(uid);
     }
     if (this.browser) {
       await this.browser.close().catch(() => {});

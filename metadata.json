@@ -1,6 +1,6 @@
 {
   "name": "Lurk",
-  "description": "AI-powered browser app and game builder that plans, codes, tests, previews, and iterates on full web projects from natural language.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "description": "Free AI builder powered only by GNX Smith. Describe an app, website, tool, or game and Lurk writes it, tests it in a real browser, and fixes what it finds.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GNX_SMITH"]
 }

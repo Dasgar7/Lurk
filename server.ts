@@ -310,6 +310,7 @@ async function startServer() {
       smithReachable: smith.ok,
       smithStatus: smith.status ?? null,
       browserAvailable: browserService.isAvailable(),
+      browserError: browserService.getLaunchError(),
       free: true,
       features: ['GNX Smith', 'Agent Builder', 'Real Browser', 'Per-user Browser Sessions'],
     });

@@ -135,7 +135,40 @@ export class BrowserService {
   private hostCache = new Map<string, { allowed: boolean; reason?: string; until: number }>();
 
   public isAvailable(): boolean {
-    return Boolean(this.browser) || !this.launchError;
+    return Boolean(this.browser && this.browser.isConnected()) || !this.launchError;
+  }
+
+  /** Last browser launch failure, safe to show in /api/health for diagnostics. */
+  public getLaunchError(): string | null {
+    return this.launchError;
+  }
+
+  private browserCandidates(): string[] {
+    const found: string[] = [];
+    const roots = [
+      process.env.PLAYWRIGHT_BROWSERS_PATH,
+      '/ms-playwright',
+      path.join(process.env.HOME || '', '.cache', 'ms-playwright'),
+      '/root/.cache/ms-playwright',
+      '/home/node/.cache/ms-playwright',
+    ].filter((dir): dir is string => Boolean(dir));
+    for (const root of roots) {
+      try {
+        if (!fs.existsSync(root)) continue;
+        const entries = fs.readdirSync(root).sort().reverse();
+        for (const entry of entries) {
+          if (entry.startsWith('chromium_headless_shell-')) {
+            found.push(path.join(root, entry, 'chrome-headless-shell-linux64', 'chrome-headless-shell'));
+          } else if (entry.startsWith('chromium-')) {
+            found.push(path.join(root, entry, 'chrome-linux64', 'chrome'));
+            found.push(path.join(root, entry, 'chrome-linux', 'chrome'));
+          }
+        }
+      } catch {
+        // Ignore unreadable browser folders.
+      }
+    }
+    return found;
   }
 
   public async launch(): Promise<Browser | null> {
@@ -154,13 +187,16 @@ export class BrowserService {
           '--window-size=1280,900',
         ];
         const envPath = (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '').trim();
-        const candidates = [
-          envPath,
-          '/usr/bin/chromium',
-          '/usr/bin/chromium-browser',
-          '/usr/bin/google-chrome',
-          '/usr/bin/google-chrome-stable',
-        ].filter(Boolean);
+        const candidates = Array.from(
+          new Set([
+            envPath,
+            ...this.browserCandidates(),
+            '/usr/bin/chromium',
+            '/usr/bin/chromium-browser',
+            '/usr/bin/google-chrome',
+            '/usr/bin/google-chrome-stable',
+          ].filter(Boolean))
+        );
         let launched: Browser | null = null;
         let lastError: unknown = null;
         try {

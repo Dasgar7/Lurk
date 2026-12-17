@@ -13,3 +13,8 @@ data/usage.json
 data/*.tmp.*
 
 .lurk_data/
+
+# local verification artifacts
+.verify-shots/
+.verify-ui.mjs
+.debug-*.mjs

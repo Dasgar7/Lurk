@@ -1522,14 +1522,21 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 .smith-pill {
   display: inline-flex; align-items: center; gap: 7px;
   padding: 8px 12px 8px 14px; border-radius: 999px; border: 1px solid rgba(13,177,75,0.55);
-  background: linear-gradient(120deg, #0DB14B 0%, #34D27B 48%, #0A8F3D 100%);
+  background: linear-gradient(110deg, #0A8F3D 0%, #0DB14B 30%, #2FD178 55%, #0DB14B 78%, #0A8F3D 100%);
+  background-size: 220% 100%;
   color: #fff; font-weight: 600; font-size: 13.5px; letter-spacing: 0.01em;
   box-shadow: 0 6px 22px rgba(13,177,75,0.28), inset 0 1px 0 rgba(255,255,255,0.28);
   cursor: pointer; transition: transform .15s ease, box-shadow .2s ease;
+  animation: pillShift 4.5s ease-in-out infinite alternate;
 }
+@keyframes pillShift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: reduce) { .smith-pill { animation: none; } }
 .smith-pill:active { transform: scale(0.97); }
 .smith-pill.celebrate { animation: pillPulse .7s ease; }
-.pill-logo { width: 18px; height: 18px; display: block; flex: 0 0 auto; }
+.pill-logo { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
 .pill-arrow { width: 16px; height: 16px; display: block; flex: 0 0 auto; margin-left: 1px; opacity: .95; }
 .pill-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.75); animation: pillDot 1.4s ease-in-out infinite; }
 .pill-dot:nth-of-type(1) { animation-delay: 0s; }

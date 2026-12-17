@@ -266,7 +266,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               window.setTimeout(() => textareaRef.current?.focus(), 900);
             }}
           >
-            <img src="/lurk-icon.svg?v=4" alt="" width={18} height={18} className="pill-logo" />
+            <img src="/genex-swirl-white.png" alt="" width={20} height={20} className="pill-logo" />
             <span>GNX Smith is here</span>
             <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
           </button>

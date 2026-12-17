@@ -174,7 +174,7 @@ export async function planWithSmith(
   ];
   let parsed: any = null;
   for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-    const raw = await askSmith(request, { maxTokens: 220, temperature: 0.2, timeoutMs: 90_000, attempts: 3, signal: options.signal });
+    const raw = await askSmith(request, { maxTokens: 150, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal });
     parsed = extractJsonObject(raw);
     if (!parsed && attempt === 1) {
       options.onNote?.('GNX Smith is rewriting its plan…');
@@ -233,7 +233,7 @@ Rules for index.html:
 - Use real visible content and controls (headings, buttons, inputs, lists, forms) with clear id names.
 - Every button or input that app.js needs must have a simple id, like id="addBtn", id="taskInput", id="list".
 - Do not write any CSS or JavaScript inside index.html except the two links above.
-- Reply with ONLY the complete index.html file. No markdown.`,
+- Keep it compact (under 70 lines) and reply with ONLY the complete index.html file. No markdown.`,
     },
   ];
 }
@@ -255,7 +255,7 @@ Rules for styles.css:
 - Use the colors above, a clean modern look, readable contrast, and a centred app layout.
 - It must look good on a phone (max-width 100%, responsive layout, no horizontal scrolling).
 - Style the classes and ids that appear in the HTML.
-- Reply with ONLY the complete styles.css file. No markdown.`,
+- Keep it compact (under 70 lines) and reply with ONLY the complete styles.css file. No markdown.`,
     },
   ];
 }
@@ -279,7 +279,7 @@ Rules for app.js:
 - Every element id you use MUST exist in the HTML above. Check the ids carefully.
 - Save data with localStorage inside try/catch so the app works even when storage is blocked.
 - The app must work straight away when the page loads: render the list/state on start.
-- Reply with ONLY the complete app.js file. No markdown.`,
+- Keep it compact (under 80 lines) and reply with ONLY the complete app.js file. No markdown.`,
     },
   ];
 }
@@ -396,7 +396,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { maxTokens, temperature: 0.15, timeoutMs: 150_000, attempts: 3, signal: options.signal, onDelta: options.onDelta }
+    { maxTokens, temperature: 0.15, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
   );
   return parseFile(path, raw);
 }
@@ -411,19 +411,19 @@ export async function generateProjectFilesWithSmith(
   options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void } = {}
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const contents = new Map<string, string>();
-  const limits: Record<string, number> = { 'index.html': 1200, 'styles.css': 900, 'app.js': 1100 };
+  const limits: Record<string, number> = { 'index.html': 600, 'styles.css': 350, 'app.js': 550 };
   options.onNote?.('GNX Smith is writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 150_000, attempts: 3, signal: options.signal, onDelta: options.onDelta });
+  const htmlRaw = await askSmith(htmlPrompt(plan), { maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('index.html', parseFile('index.html', htmlRaw));
   options.onFile?.('index.html', contents.get('index.html')!);
 
   options.onNote?.('GNX Smith is writing styles.css…');
-  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 150_000, attempts: 3, signal: options.signal, onDelta: options.onDelta });
+  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('styles.css', parseFile('styles.css', cssRaw));
   options.onFile?.('styles.css', contents.get('styles.css')!);
 
   options.onNote?.('GNX Smith is writing app.js…');
-  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 150_000, attempts: 3, signal: options.signal, onDelta: options.onDelta });
+  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('app.js', parseFile('app.js', jsRaw));
   options.onFile?.('app.js', contents.get('app.js')!);
 
@@ -459,7 +459,7 @@ export async function editProjectFilesWithSmith(
   for (const file of existing) {
     if (['index.html', 'styles.css', 'app.js', 'README.md'].includes(file.path)) contents.set(file.path, file.content);
   }
-  const limits: Record<string, number> = { 'index.html': 1200, 'styles.css': 900, 'app.js': 1100 };
+  const limits: Record<string, number> = { 'index.html': 600, 'styles.css': 350, 'app.js': 550 };
   const targets: Array<{ path: string; systemHint: string }> = [
     { path: 'index.html', systemHint: 'Keep the doctype, <link rel="stylesheet" href="styles.css"> and <script src="app.js" defer></script>, and valid tags.' },
     { path: 'styles.css', systemHint: 'Plain CSS only, balanced braces, mobile friendly.' },
@@ -484,10 +484,10 @@ ${current.slice(0, 5000)}
 Rules:
 - Apply the user change request and keep everything else working.
 - ${target.systemHint}
-- Reply with ONLY the complete updated ${target.path} file. No markdown.`,
+- Keep the file compact and reply with ONLY the complete updated ${target.path} file. No markdown.`,
         },
       ],
-      { maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 150_000, attempts: 3, signal: options.signal, onDelta: options.onDelta }
+      { maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
     );
     const next = parseFile(target.path, raw);
     if (next.trim()) {

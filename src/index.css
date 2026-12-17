@@ -1480,3 +1480,29 @@ a {
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 999px; }
 *::-webkit-scrollbar-track { background: transparent; }
+
+/* Full-screen browser and scrollable tabs */
+.browser-tabs-row { overflow: hidden; }
+.browser-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; touch-action: pan-x; }
+.browser-tabs::-webkit-scrollbar { display: none; }
+.browser-tab { flex: 0 0 auto; max-width: 190px; }
+.browser-pane.browser-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.browser-pane.browser-fullscreen .browser-screen { flex: 1 1 auto; min-height: 0; }
+.browser-pane.browser-fullscreen .browser-viewport { max-height: none; height: 100%; }

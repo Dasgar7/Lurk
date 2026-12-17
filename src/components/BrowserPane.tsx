@@ -12,6 +12,8 @@ import {
   Globe,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Monitor,
   Plus,
   RefreshCw,
@@ -110,6 +112,7 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   const [booting, setBooting] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [devtoolsOpen, setDevtoolsOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
   const typeInputRef = useRef<HTMLInputElement>(null);
   const bootedRef = useRef(false);
@@ -281,7 +284,7 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   }
 
   return (
-    <div className={`browser-pane ${embedded ? '' : 'card'}`}>
+    <div className={`browser-pane ${embedded ? '' : 'card'} ${fullscreen ? 'browser-fullscreen' : ''}`}>
       <div className="browser-tabs-row">
         <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
           {(state?.tabs || []).map((tab) => (
@@ -347,6 +350,9 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
         </form>
         <button type="button" className="icon-btn icon-btn-sm" disabled={!snapshot?.url || snapshot.url === 'about:blank'} onClick={openInNewWindow} aria-label="Open in new window" title="Open in new window">
           <ExternalLink size={16} />
+        </button>
+        <button type="button" className="icon-btn icon-btn-sm" onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? 'Exit full screen' : 'Full screen browser'} title={fullscreen ? 'Exit full screen' : 'Full screen'}>
+          {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       </div>
 

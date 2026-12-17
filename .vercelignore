@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-server
+.vercel
+.lurk_data
+.lurk_workspaces
+data
+apps
+*.log
+.verify-ui.mjs

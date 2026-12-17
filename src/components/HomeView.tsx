@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  ChevronRight,
   FolderOpen,
   Menu,
   Mic,
   MicOff,
   Moon,
   Plus,
-  Sparkles,
   Square,
   Sun,
   UserRound,
@@ -266,11 +266,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               window.setTimeout(() => textareaRef.current?.focus(), 900);
             }}
           >
-            <Sparkles size={14} />
+            <img src="/lurk-icon.svg?v=4" alt="" width={18} height={18} className="pill-logo" />
             <span>GNX Smith is here</span>
-            <i className="pill-dot" />
-            <i className="pill-dot" />
-            <i className="pill-dot" />
+            <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
           </button>
           <h1 className={ready ? 'fade-title' : ''}>The best AI for your work</h1>
           {ready && (

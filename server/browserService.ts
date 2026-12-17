@@ -216,7 +216,13 @@ export class BrowserService {
           }
         }
         if (!launched) {
-          this.launchError = `Chromium could not start: ${lastError instanceof Error ? lastError.message.split('\n')[0] : 'not installed'}`;
+          const full = lastError instanceof Error ? lastError.message : String(lastError || 'not installed');
+          const detail =
+            full
+              .split('\n')
+              .map((line) => line.trim())
+              .find((line) => /error while loading shared libraries|Executable doesn't exist|Host system is missing|\[err\]/i.test(line)) || full.split('\n')[0];
+          this.launchError = `Chromium could not start: ${detail.slice(0, 320)}`;
           console.warn('[Browser]', this.launchError);
           return null;
         }

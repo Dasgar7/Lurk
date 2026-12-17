@@ -7,7 +7,6 @@ import {
   MicOff,
   Moon,
   Plus,
-  Sparkles,
   Square,
   Sun,
   UserRound,
@@ -42,13 +41,6 @@ const SUGGESTIONS = [
   { label: 'Quiz game', prompt: 'Build a quiz app with instant feedback and score' },
   { label: 'Landing page', prompt: 'Build a landing page for a coffee shop' },
 ];
-
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onBuild,
@@ -219,11 +211,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       <main className="home-main">
-        <div className="home-hero">
-          <img src="/lurk-icon.svg?v=4" alt="" width="76" height="76" className="home-logo" />
-          <span className="hero-kicker"><Sparkles size={13} /> Powered by GNX Smith · Free</span>
-          <h1>{greeting()}. What will you build?</h1>
-          <p className="hero-sub">Describe an app, website, tool, or game. Lurk writes the files, tests it in a real browser, and fixes what it finds.</p>
+        <div className="home-hero studio-hero">
+          <img src="/lurk-icon.svg?v=4" alt="" width="56" height="56" className="home-logo" />
+          <h1>The best AI for your work</h1>
         </div>
 
         <form
@@ -244,8 +234,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }
             }}
             rows={2}
-            placeholder="Describe the app, site, tool, or game you want…"
-            aria-label="Describe what you want to build"
+            placeholder="Describe your app idea"
+            aria-label="Describe your app idea"
             className="composer-input"
           />
           <div className="composer-row">

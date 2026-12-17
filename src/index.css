@@ -1506,3 +1506,11 @@ a {
 }
 .browser-pane.browser-fullscreen .browser-screen { flex: 1 1 auto; min-height: 0; }
 .browser-pane.browser-fullscreen .browser-viewport { max-height: none; height: 100%; }
+
+/* Simple Google AI Studio style home */
+.home-view { background: var(--bg); }
+.studio-hero { gap: 12px; margin-bottom: 18px; }
+.studio-hero .home-logo { width: 52px; height: 52px; }
+.studio-hero h1 { font-size: clamp(22px, 5vw, 30px); font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+.home-composer { max-width: 720px; border-radius: 24px; }
+.home-composer .composer-input { font-size: 16px; }

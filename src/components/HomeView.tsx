@@ -59,6 +59,57 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [editSnippet, setEditSnippet] = useState<{ code: string; language: string } | null>(null);
   const [ready, setReady] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const readyRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!ready) return;
+    const el = readyRef.current;
+    if (!el) return;
+    const text = 'You are all set. Now describe your project.';
+    el.textContent = '';
+    let i = 0;
+    text.split(' ').forEach((word) => {
+      const w = document.createElement('span');
+      w.className = 'w';
+      [...word].forEach((ch) => {
+        const c = document.createElement('span');
+        c.className = 'c';
+        c.textContent = ch;
+        const R = (n: number) => (Math.random() * 2 - 1) * n;
+        c.style.cssText = `--x:${R(300)}px;--y:${R(500)}px;--r:${R(540)}deg;--d:${i * 0.035}s;--i:${i++}`;
+        w.appendChild(c);
+      });
+      el.appendChild(w);
+      el.appendChild(document.createTextNode(' '));
+    });
+    const burst = () => {
+      for (let k = 0; k < 28; k++) {
+        const sp = document.createElement('i');
+        sp.className = 'spark';
+        el.appendChild(sp);
+        const a = Math.random() * Math.PI * 2;
+        const d = 80 + Math.random() * 180;
+        sp.animate(
+          [
+            { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+            { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(0)`, opacity: 0 },
+          ],
+          { duration: 900 + Math.random() * 600, easing: 'cubic-bezier(.1,.8,.3,1)' },
+        ).onfinish = () => sp.remove();
+      }
+    };
+    const glitch = () => {
+      el.classList.add('glitch');
+      burst();
+      window.setTimeout(() => el.classList.remove('glitch'), 700);
+    };
+    const firstTimer = window.setTimeout(glitch, i * 35 + 900);
+    const loopTimer = window.setInterval(glitch, 4500);
+    return () => {
+      window.clearTimeout(firstTimer);
+      window.clearInterval(loopTimer);
+    };
+  }, [ready]);
   const answerAbortRef = useRef<AbortController | null>(null);
   const dictation = useDictation(prompt, setPrompt);
 
@@ -225,7 +276,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
           <h1 className={ready ? 'fade-title' : ''}>The best AI for your work</h1>
           {ready && (
-            <p className="ready-note" role="status">You are all set. Now describe your project.</p>
+            <h2 className="ready-note crazy" role="status" ref={readyRef}>You are all set. Now describe your project.</h2>
           )}
         </div>
 

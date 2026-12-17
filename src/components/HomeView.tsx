@@ -62,8 +62,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const answerAbortRef = useRef<AbortController | null>(null);
   const dictation = useDictation(prompt, setPrompt);
 
-  const isQuestion = useMemo(() => isQuestionMessage(prompt), [prompt]);
-  const canSend = Boolean(prompt.trim()) && !answer?.streaming;
+  const canSend = Boolean(prompt.trim());
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -108,10 +107,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const text = prompt.trim();
     if (!text || answer?.streaming) return;
     if (dictation.listening) dictation.stop();
-    if (isQuestionMessage(text)) {
-      void askQuestion(text);
-      return;
-    }
     setAnswer(null);
     setPrompt('');
     onBuild(text);
@@ -257,7 +252,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="composer-input"
           />
           <div className="composer-row">
-            <span className="composer-hint">{isQuestion ? 'Ask GNX Smith a question' : 'GNX Smith will build it'}</span>
+            <span className="composer-hint">GNX Smith will build it</span>
             <div className="composer-actions">
               <button
                 type="button"

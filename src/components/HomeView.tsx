@@ -7,6 +7,7 @@ import {
   MicOff,
   Moon,
   Plus,
+  Sparkles,
   Square,
   Sun,
   UserRound,
@@ -56,6 +57,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [answer, setAnswer] = useState<{ question: string; text: string; streaming: boolean; error?: string } | null>(null);
   const [editSnippet, setEditSnippet] = useState<{ code: string; language: string } | null>(null);
+  const [ready, setReady] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const answerAbortRef = useRef<AbortController | null>(null);
   const dictation = useDictation(prompt, setPrompt);
@@ -212,8 +214,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       <main className="home-main">
         <div className="home-hero studio-hero">
-          <img src="/lurk-icon.svg?v=4" alt="" width="56" height="56" className="home-logo" />
-          <h1>The best AI for your work</h1>
+          <button
+            type="button"
+            className={`smith-pill ${ready ? 'celebrate' : ''}`}
+            onClick={() => {
+              setReady(true);
+              window.setTimeout(() => textareaRef.current?.focus(), 900);
+            }}
+          >
+            <Sparkles size={14} />
+            <span>GNX Smith is here</span>
+            <i className="pill-dot" />
+            <i className="pill-dot" />
+            <i className="pill-dot" />
+          </button>
+          <h1 className={ready ? 'fade-title' : ''}>The best AI for your work</h1>
+          {ready && (
+            <p className="ready-note" role="status">You are all set. Now describe your project.</p>
+          )}
         </div>
 
         <form

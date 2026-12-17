@@ -1514,3 +1514,52 @@ a {
 .studio-hero h1 { font-size: clamp(22px, 5vw, 30px); font-weight: 600; letter-spacing: -0.02em; margin: 0; }
 .home-composer { max-width: 720px; border-radius: 24px; }
 .home-composer .composer-input { font-size: 16px; }
+
+/* GNX Smith pill and ready animation */
+.smith-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(13,177,75,0.55);
+  background: linear-gradient(120deg, #0DB14B 0%, #34D27B 48%, #0A8F3D 100%);
+  color: #fff; font-weight: 600; font-size: 13.5px; letter-spacing: 0.01em;
+  box-shadow: 0 6px 22px rgba(13,177,75,0.28), inset 0 1px 0 rgba(255,255,255,0.28);
+  cursor: pointer; transition: transform .15s ease, box-shadow .2s ease;
+}
+.smith-pill:active { transform: scale(0.97); }
+.smith-pill.celebrate { animation: pillPulse .7s ease; }
+.pill-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.75); animation: pillDot 1.4s ease-in-out infinite; }
+.pill-dot:nth-of-type(1) { animation-delay: 0s; }
+.pill-dot:nth-of-type(2) { animation-delay: .2s; }
+.pill-dot:nth-of-type(3) { animation-delay: .4s; }
+.studio-hero h1.fade-title { opacity: .78; transition: opacity .4s ease; }
+.ready-note {
+  margin: 2px 0 0; color: #34D27B; font-weight: 600; font-size: clamp(15px, 4vw, 18px);
+  animation: readyIn .55s cubic-bezier(.2,.9,.3,1.2) both;
+}
+@keyframes readyIn { from { opacity: 0; transform: translateY(10px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes pillPulse { 0% { transform: scale(1); } 35% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(13,177,75,.12); } 100% { transform: scale(1); } }
+@keyframes pillDot { 0%,100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.25); } }
+
+/* Full screen button sits on the browser preview itself */
+.browser-expand-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 6;
+  width: 36px; height: 36px; border-radius: 11px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(15,15,20,0.62); color: #fff; border: 1px solid rgba(255,255,255,0.22);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+}
+.browser-frame { position: relative; }
+.browser-pane.browser-fullscreen { padding: 0; }
+.browser-pane.browser-fullscreen .browser-tabs-row,
+.browser-pane.browser-fullscreen .browser-nav,
+.browser-pane.browser-fullscreen .browser-tools,
+.browser-pane.browser-fullscreen .browser-input-row,
+.browser-pane.browser-fullscreen .browser-foot,
+.browser-pane.browser-fullscreen .devtools,
+.browser-pane.browser-fullscreen .browser-notice { display: none !important; }
+.browser-pane.browser-fullscreen .browser-stage { flex: 1 1 auto; min-height: 0; height: 100%; padding: 0; display: flex; align-items: stretch; justify-content: center; background: #000; }
+.browser-pane.browser-fullscreen .browser-frame,
+.browser-pane.browser-fullscreen .browser-frame.device-mobile,
+.browser-pane.browser-fullscreen .browser-frame.device-tablet,
+.browser-pane.browser-fullscreen .browser-frame.device-desktop { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; flex: 1 1 auto; }
+.browser-pane.browser-fullscreen .browser-shot { width: 100%; height: 100%; object-fit: contain; background: #000; }

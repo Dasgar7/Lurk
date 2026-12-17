@@ -351,9 +351,6 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
         <button type="button" className="icon-btn icon-btn-sm" disabled={!snapshot?.url || snapshot.url === 'about:blank'} onClick={openInNewWindow} aria-label="Open in new window" title="Open in new window">
           <ExternalLink size={16} />
         </button>
-        <button type="button" className="icon-btn icon-btn-sm" onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? 'Exit full screen' : 'Full screen browser'} title={fullscreen ? 'Exit full screen' : 'Full screen'}>
-          {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-        </button>
       </div>
 
       <div className="browser-tools">
@@ -445,6 +442,15 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
               <span>{agentBusy ? 'Lurk agent is using the browser…' : 'Working…'}</span>
             </div>
           )}
+          <button
+            type="button"
+            className="browser-expand-btn"
+            onClick={(e) => { e.stopPropagation(); setFullscreen((v) => !v); }}
+            aria-label={fullscreen ? 'Exit full screen preview' : 'Open full screen preview'}
+            title={fullscreen ? 'Exit full screen preview' : 'Full screen preview'}
+          >
+            {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          </button>
         </div>
       </div>
 

@@ -36,7 +36,7 @@ export const AuthModal: React.FC = () => {
       <section className="modal-card auth-card">
         <div className="modal-head">
           <div className="row gap-3">
-            <img src="/lurk-icon.svg?v=3" alt="" width="34" height="34" className="brand-logo" />
+            <img src="/lurk-icon.svg?v=4" alt="" width="34" height="34" className="brand-logo" />
             <div>
               <h2 id="lurk-auth-title">Sign in to Lurk</h2>
               <p className="muted small">Free for everyone. Your browser sessions stay private to your account.</p>

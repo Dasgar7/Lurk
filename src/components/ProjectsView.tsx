@@ -30,7 +30,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({ projects, onOpen, on
               <ArrowLeft size={18} />
             </button>
           )}
-          <img src="/lurk-icon.svg?v=3" alt="" width="30" height="30" className="brand-logo" />
+          <img src="/lurk-icon.svg?v=4" alt="" width="30" height="30" className="brand-logo" />
           <div className="min-w-0">
             <h1 className="page-title">Projects</h1>
             <p className="muted small">{projects.length} saved {projects.length === 1 ? 'project' : 'projects'}</p>

@@ -96,7 +96,7 @@ export async function callGnxSmith(
   messages: SmithMessage[],
   options: SmithOptions = {}
 ): Promise<{ text: string; attempts: number; latencyMs: number }> {
-  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 1024));
+  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 1600));
   const temperature = options.temperature ?? 0.2;
   const attempts = Math.max(1, Math.min(options.attempts ?? 5, 5));
   const timeoutMs = options.timeoutMs ?? 45_000;

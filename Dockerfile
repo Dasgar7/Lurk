@@ -48,7 +48,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --include=dev --no-audit --no-fund
 
-# Install Playwright browser binaries and their system libs for the non-root runtime user
+# Install Playwright browser binaries for the non-root runtime user
 RUN npx playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 
 # Copy application source code

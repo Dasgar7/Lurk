@@ -154,7 +154,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <aside className={`home-drawer ${drawerOpen ? 'open' : ''}`}>
         <div className="drawer-head">
           <div className="row gap-2">
-            <img src="/lurk-icon.svg?v=3" alt="" width="30" height="30" className="brand-logo" />
+            <img src="/lurk-icon.svg?v=4" alt="" width="30" height="30" className="brand-logo" />
             <span className="brand-word">Lurk</span>
           </div>
           <button type="button" className="icon-btn" onClick={() => setDrawerOpen(false)} aria-label="Close menu">
@@ -220,7 +220,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       <main className="home-main">
         <div className="home-hero">
-          <img src="/lurk-icon.svg?v=3" alt="" width="76" height="76" className="home-logo" />
+          <img src="/lurk-icon.svg?v=4" alt="" width="76" height="76" className="home-logo" />
           <span className="hero-kicker"><Sparkles size={13} /> Powered by GNX Smith · Free</span>
           <h1>{greeting()}. What will you build?</h1>
           <p className="hero-sub">Describe an app, website, tool, or game. Lurk writes the files, tests it in a real browser, and fixes what it finds.</p>

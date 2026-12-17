@@ -500,7 +500,7 @@ a {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .composer:focus-within { border-color: var(--border-strong); box-shadow: var(--shadow-md); }
-.home-composer { max-width: 720px; margin: 0 auto; }
+.home-composer { width: 100%; max-width: 720px; margin: 0 auto; }
 .composer-input {
   display: block;
   width: 100%;

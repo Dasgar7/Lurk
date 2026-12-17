@@ -509,6 +509,9 @@ a {
   min-height: 52px;
   max-height: 190px;
 }
+.composer-input:focus,
+.composer-input:focus-visible { outline: none; box-shadow: none; }
+textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: none; }
 .composer-input::placeholder { color: var(--faint); }
 .composer-input:disabled { opacity: 0.65; }
 .composer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; }

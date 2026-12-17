@@ -104,10 +104,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       window.setTimeout(() => el.classList.remove('glitch'), 700);
     };
     const firstTimer = window.setTimeout(glitch, i * 35 + 900);
-    const loopTimer = window.setInterval(glitch, 4500);
     return () => {
       window.clearTimeout(firstTimer);
-      window.clearInterval(loopTimer);
     };
   }, [ready]);
   const answerAbortRef = useRef<AbortController | null>(null);

@@ -113,6 +113,9 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   const screenRef = useRef<HTMLDivElement>(null);
   const typeInputRef = useRef<HTMLInputElement>(null);
   const bootedRef = useRef(false);
+  const loadingRef = useRef(false);
+  const autoOpenedRef = useRef(false);
+  const lastRefreshRef = useRef(refreshSignal);
   const projectIdRef = useRef(project.id);
   projectIdRef.current = project.id;
 
@@ -157,29 +160,35 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   }, [applyState]);
 
   const loadInitial = useCallback(async () => {
+    // React StrictMode runs mount effects twice; only one initial load may run.
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setBooting(true);
     setError(null);
     try {
       const next = await apiJson<BrowserState>('/api/browser/state', { credentials: 'include' });
       if (!next.ok) {
+        bootedRef.current = true;
         applyState(next);
         return;
       }
       const onlyBlank =
         next.tabs.length === 0 ||
         (next.tabs.length === 1 && (!next.tabs[0].url || next.tabs[0].url === 'about:blank'));
-      const wasBooted = bootedRef.current;
-      bootedRef.current = true;
-      if (onlyBlank && !wasBooted) {
+      if (onlyBlank && !autoOpenedRef.current) {
         // First visit: go straight to the project so the user never sees a black blank frame.
+        autoOpenedRef.current = true;
+        bootedRef.current = true;
         await openProject();
         return;
       }
+      bootedRef.current = true;
       applyState(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reach the browser service.');
       setState({ ok: false, available: false, error: 'Could not reach the browser service.', activeTabId: null, tabs: [], viewport: 'desktop', snapshot: null });
     } finally {
+      loadingRef.current = false;
       setBooting(false);
     }
   }, [applyState, openProject]);
@@ -190,11 +199,13 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   }, []);
 
   useEffect(() => {
-    if (bootedRef.current && refreshSignal > 0) {
-      void apiJson<BrowserState>('/api/browser/state', { credentials: 'include' })
-        .then((next) => applyState(next))
-        .catch(() => undefined);
-    }
+    // Only react to a refresh signal that arrives after this pane has finished booting.
+    if (refreshSignal === lastRefreshRef.current) return;
+    lastRefreshRef.current = refreshSignal;
+    if (!bootedRef.current) return;
+    void apiJson<BrowserState>('/api/browser/state', { credentials: 'include' })
+      .then((next) => applyState(next))
+      .catch(() => undefined);
   }, [refreshSignal, applyState]);
 
   const activeTab = state?.tabs.find((t) => t.id === state.activeTabId) || null;
@@ -477,6 +488,7 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
           onClick={() => {
             if (window.confirm('Clear saved sign-ins and tabs in your Lurk browser? Your Lurk account is not affected.')) {
               bootedRef.current = false;
+              autoOpenedRef.current = false;
               void run('/api/browser/reset').then(() => loadInitial());
             }
           }}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
+  Home,
   ArrowUp,
   Check,
   CheckCircle2,
@@ -253,8 +253,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     <div className="workspace-view">
       <header className="ws-topbar">
         <div className="row gap-2 min-w-0">
-          <button type="button" className="icon-btn" onClick={onBack} aria-label="Back to home" title="Back to home">
-            <ArrowLeft size={19} />
+          <button type="button" className="icon-btn" onClick={onBack} aria-label="Home" title="Home">
+            <Home size={19} />
           </button>
           <img src="/lurk-icon.svg?v=4" alt="" width="28" height="28" className="brand-logo" />
           <div className="min-w-0">

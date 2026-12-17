@@ -1536,7 +1536,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 @media (prefers-reduced-motion: reduce) { .smith-pill { animation: none; } }
 .smith-pill:active { transform: scale(0.97); }
 .smith-pill.celebrate { animation: pillPulse .7s ease; }
-.pill-logo { width: 20px; height: 20px; display: block; flex: 0 0 auto; }
+.pill-logo { width: 20px; height: 20px; display: block; flex: 0 0 auto; filter: brightness(0) invert(1); }
 .pill-arrow { width: 16px; height: 16px; display: block; flex: 0 0 auto; margin-left: 1px; opacity: .95; }
 .pill-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.75); animation: pillDot 1.4s ease-in-out infinite; }
 .pill-dot:nth-of-type(1) { animation-delay: 0s; }

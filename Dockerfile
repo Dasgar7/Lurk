@@ -7,6 +7,8 @@ FROM node:24-bookworm-slim AS base
 
 ENV NODE_ENV=production
 ENV PORT=3000
+# Install Playwright browsers in a shared path the non-root node user can read.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # Install system dependencies required for headless Chromium / Playwright
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -46,8 +48,8 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --include=dev --no-audit --no-fund
 
-# Install Playwright browser binaries
-RUN npx playwright install chromium
+# Install Playwright browser binaries for the non-root runtime user
+RUN npx playwright install chromium && chmod -R a+rX /ms-playwright
 
 # Copy application source code
 COPY . .

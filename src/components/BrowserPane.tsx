@@ -175,11 +175,8 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
         applyState(next);
         return;
       }
-      const onlyBlank =
-        next.tabs.length === 0 ||
-        (next.tabs.length === 1 && (!next.tabs[0].url || next.tabs[0].url === 'about:blank'));
-      if (onlyBlank && !autoOpenedRef.current) {
-        // First visit: go straight to the project so the user never sees a black blank frame.
+      if (!autoOpenedRef.current) {
+        // Always focus this project's preview on open so a tab from an older project is never shown.
         autoOpenedRef.current = true;
         bootedRef.current = true;
         await openProject();

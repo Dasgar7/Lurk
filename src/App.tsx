@@ -482,7 +482,7 @@ const LurkApp: React.FC = () => {
         finishStream(controller);
       }
     });
-  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage]);
+  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, selectedModel]);
 
   const chatInProject = useCallback((message: string) => {
     const cur = currentProjectRef.current;
@@ -548,7 +548,7 @@ const LurkApp: React.FC = () => {
       }
       finishStream(controller);
     });
-  }, [finishStream, mutateProject, persistProject, startStream]);
+  }, [finishStream, mutateProject, persistProject, startStream, selectedModel]);
 
   const openProject = useCallback((project: Project) => {
     abortRef.current?.abort();

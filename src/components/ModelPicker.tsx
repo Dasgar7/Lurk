@@ -103,8 +103,10 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, compa
         <span className="model-picker-name">{current.label}</span>
         <ChevronDown size={14} className="model-picker-chev" />
       </button>
+      {open && <div className="model-picker-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />}
       {open && (
         <div className="model-picker-menu" role="listbox" aria-label="Choose a model">
+          <div className="model-picker-handle" aria-hidden="true" />
           <div className="model-picker-title">Choose a model</div>
           {models.map((m) => (
             <button

@@ -1651,7 +1651,7 @@ html.home-doc .home-main > * {
   margin-left: auto;
   margin-right: auto;
 }
-.home-doc .home-hero { flex: 1 1 0; justify-content: flex-end; margin-bottom: 18px; }
+.home-doc .home-hero { flex: 0 0 32dvh; justify-content: flex-end; margin-bottom: 18px; }
 .home-doc .home-composer { flex: 0 0 auto; }
 .home-doc .recent-block { margin-top: 20px; flex: 0 0 auto; }
 .home-doc .recent-card { padding: 10px 12px; gap: 3px; }

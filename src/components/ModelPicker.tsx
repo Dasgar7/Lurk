@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Sparkles } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 
 export interface ModelOption {
   id: string;
@@ -36,6 +36,16 @@ export function useModelList(): ModelOption[] {
 }
 
 export const DEFAULT_MODEL = 'gnx-smith';
+
+export function modelLogo(m: { id: string; label: string }): string {
+  const key = `${m.id} ${m.label}`.toLowerCase();
+  if (key.includes('gnx')) return '/genex-swirl.png';
+  if (key.includes('gpt-oss') || key.includes('gpt oss') || key.includes('openai')) return '/logos/openai.svg';
+  if (key.includes('qwen')) return '/logos/qwen-color.svg';
+  if (key.includes('gemini')) return '/logos/googlegemini.svg';
+  if (key.includes('nemotron') || key.includes('nvidia')) return '/logos/nvidia.svg';
+  return '/genex-swirl.png';
+}
 
 export function readStoredModel(): string {
   try {
@@ -89,7 +99,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, compa
         aria-expanded={open}
         aria-label={`Model: ${current.label}`}
       >
-        <Sparkles size={14} />
+        <img src={modelLogo(current)} alt="" className="model-logo" width={16} height={16} />
         <span className="model-picker-name">{current.label}</span>
         <ChevronDown size={14} className="model-picker-chev" />
       </button>
@@ -110,8 +120,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, compa
               }}
             >
               <span className="model-picker-item-main">
+                <img src={modelLogo(m)} alt="" className="model-logo" width={18} height={18} />
                 <strong>{m.label}</strong>
-                <small>{m.provider} · {m.tag}</small>
               </span>
               {m.id === current.id && <Check size={16} />}
             </button>

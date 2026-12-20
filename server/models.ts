@@ -64,17 +64,6 @@ export const MODEL_CATALOG: CatalogModel[] = [
     baseUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
     keyEnv: 'NVIDIA_API_KEY',
   },
-  {
-    id: 'openrouter-nemotron-lightning',
-    label: 'Nemotron 3.5 Lightning',
-    provider: 'OpenRouter',
-    tag: 'Free',
-    kind: 'openai-compat',
-    upstream: 'nvidia/nemotron-3.5-lightning:free',
-    baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    keyEnv: 'OPENROUTER_API_KEY',
-    headers: { 'HTTP-Referer': 'https://lurk-vibe.vercel.app', 'X-Title': 'Lurk' },
-  },
 ];
 
 export function modelAvailable(m: CatalogModel): boolean {

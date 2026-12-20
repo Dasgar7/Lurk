@@ -1594,36 +1594,40 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 .browser-pane.browser-fullscreen .browser-frame.device-desktop { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; flex: 1 1 auto; }
 .browser-pane.browser-fullscreen .browser-shot { width: 100%; height: 100%; object-fit: contain; background: #000; }
 
-/* ---------- Home: fixed, unscrollable, centered ---------- */
+/* ---------- Home: bar centered in first screen, projects below, page scrolls ---------- */
 html.home-doc,
 html.home-doc body,
 html.home-doc #root {
-  height: 100%;
-  overflow: hidden;
+  height: auto;
+  min-height: 100%;
 }
 html.home-doc body {
-  overflow: hidden;
-  overscroll-behavior: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: auto;
 }
 html.home-doc .app-shell {
-  height: 100dvh;
-  overflow: hidden;
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
 }
 html.home-doc .home-view {
-  height: 100dvh;
-  overflow: hidden;
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
   display: flex;
   flex-direction: column;
-  padding-bottom: 0;
+  padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
 }
 html.home-doc .home-topbar {
   flex: 0 0 auto;
-  position: relative;
+  position: sticky;
+  top: 0;
 }
 html.home-doc .home-main {
   flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
+  min-height: calc(100dvh - 60px);
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -1647,13 +1651,13 @@ html.home-doc .home-main > * {
   margin-left: auto;
   margin-right: auto;
 }
-.home-doc .home-hero { flex: 1 1 0; min-height: 0; justify-content: flex-end; margin-bottom: 18px; }
+.home-doc .home-hero { flex: 1 1 0; justify-content: flex-end; margin-bottom: 18px; }
 .home-doc .home-composer { flex: 0 0 auto; }
-.home-doc .recent-block { margin-top: 20px; flex: 1 1 0; min-height: 0; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%); mask-image: linear-gradient(to bottom, #000 72%, transparent 100%); }
+.home-doc .recent-block { margin-top: 20px; flex: 0 0 auto; }
 .home-doc .recent-card { padding: 10px 12px; gap: 3px; }
 .home-doc .recent-card strong { font-size: 13.5px; }
 .home-doc .recent-card .muted { font-size: 12px; }
-.home-doc .home-answer { margin-top: 12px; max-height: 34dvh; overflow-y: auto; }
+.home-doc .home-answer { margin-top: 12px; }
 @media (max-height: 700px) {
   html.home-doc .home-hero { margin-bottom: 12px; }
   html.home-doc .studio-hero h1 { font-size: 21px; }

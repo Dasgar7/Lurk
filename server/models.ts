@@ -74,6 +74,36 @@ export const MODEL_CATALOG: CatalogModel[] = [
     baseUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
     keyEnv: 'NVIDIA_API_KEY',
   },
+  {
+    id: 'nvidia-kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro',
+    provider: 'NVIDIA NIM',
+    tag: 'Free',
+    kind: 'openai-compat',
+    upstream: 'moonshotai/kimi-k3.1-pro',
+    baseUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
+    keyEnv: 'NVIDIA_API_KEY',
+  },
+  {
+    id: 'nvidia-glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    provider: 'NVIDIA NIM',
+    tag: 'Free',
+    kind: 'openai-compat',
+    upstream: 'z-ai/glm-5.3-flash',
+    baseUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
+    keyEnv: 'NVIDIA_API_KEY',
+  },
+  {
+    id: 'nvidia-minimax-m3.1-flash',
+    label: 'MiniMax M3.1 Flash',
+    provider: 'NVIDIA NIM',
+    tag: 'Free',
+    kind: 'openai-compat',
+    upstream: 'minimaxai/minimax-m3.1-flash',
+    baseUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
+    keyEnv: 'NVIDIA_API_KEY',
+  },
 ];
 
 export function modelAvailable(m: CatalogModel): boolean {

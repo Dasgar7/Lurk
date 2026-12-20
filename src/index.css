@@ -1626,9 +1626,9 @@ html.home-doc .home-main {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   padding-top: 10px;
-  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 0;
 }
 html.home-doc .home-main > * {
   margin-left: auto;
@@ -1647,17 +1647,17 @@ html.home-doc .home-main > * {
   margin-left: auto;
   margin-right: auto;
 }
-.home-doc .home-hero { margin-bottom: 16px; }
+.home-doc .home-hero { flex: 1 1 0; min-height: 0; justify-content: flex-end; margin-bottom: 18px; }
 .home-doc .home-composer { flex: 0 0 auto; }
-.home-doc .recent-block { margin-top: 20px; flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.home-doc .recent-block { margin-top: 20px; flex: 1 1 0; min-height: 0; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%); mask-image: linear-gradient(to bottom, #000 72%, transparent 100%); }
 .home-doc .recent-card { padding: 10px 12px; gap: 3px; }
 .home-doc .recent-card strong { font-size: 13.5px; }
 .home-doc .recent-card .muted { font-size: 12px; }
 .home-doc .home-answer { margin-top: 12px; max-height: 34dvh; overflow-y: auto; }
 @media (max-height: 700px) {
-  html.home-doc .home-hero { margin-bottom: 10px; }
+  html.home-doc .home-hero { margin-bottom: 12px; }
   html.home-doc .studio-hero h1 { font-size: 21px; }
-  html.home-doc .recent-block { margin-top: 12px; }
+  html.home-doc .recent-block { margin-top: 14px; }
   html.home-doc .home-main { padding-top: 4px; }
 }
 

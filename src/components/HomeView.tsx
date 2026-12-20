@@ -21,9 +21,12 @@ import { streamSse } from '../utils/sse';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import type { EffectiveTheme } from '../utils/theme';
+import { ModelPicker } from './ModelPicker';
 
 interface HomeViewProps {
-  onBuild: (prompt: string) => void;
+  onBuild: (prompt: string, model: string) => void;
+  model: string;
+  onModelChange: (id: string) => void;
   onOpenProject: (project: Project) => void;
   onOpenProjects: () => void;
   recentProjects: Project[];
@@ -32,19 +35,10 @@ interface HomeViewProps {
   onToggleTheme: () => void;
 }
 
-const SUGGESTIONS = [
-  { label: 'Todo app', prompt: 'Build a todo app with priorities, due dates, and dark mode' },
-  { label: 'Portfolio site', prompt: 'Build a portfolio website for a product designer' },
-  { label: 'Snake game', prompt: 'Build a snake game with touch controls and a high score' },
-  { label: 'Online store', prompt: 'Build an online store with products and a working cart' },
-  { label: 'Notes app', prompt: 'Build a notes app with search and pinned notes' },
-  { label: 'Expense tracker', prompt: 'Build an expense tracker with categories and CSV export' },
-  { label: 'Quiz game', prompt: 'Build a quiz app with instant feedback and score' },
-  { label: 'Landing page', prompt: 'Build a landing page for a coffee shop' },
-];
-
 export const HomeView: React.FC<HomeViewProps> = ({
   onBuild,
+  model,
+  onModelChange,
   onOpenProject,
   onOpenProjects,
   recentProjects,
@@ -122,6 +116,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   useEffect(() => () => answerAbortRef.current?.abort(), []);
 
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('home-doc');
+    window.scrollTo(0, 0);
+    return () => root.classList.remove('home-doc');
+  }, []);
+
   const askQuestion = async (text: string) => {
     answerAbortRef.current?.abort();
     const controller = new AbortController();
@@ -158,7 +159,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (dictation.listening) dictation.stop();
     setAnswer(null);
     setPrompt('');
-    onBuild(text);
+    onBuild(text, model);
   };
 
   const stopAnswer = () => {
@@ -166,20 +167,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setAnswer((prev) => (prev ? { ...prev, streaming: false } : prev));
   };
 
-  const useSuggestion = (value: string) => {
-    setPrompt(value);
-    setAnswer(null);
-    requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(value.length, value.length);
-      }
-    });
-  };
 
   return (
-    <div className="home-view">
+    <div className="home-view home-doc">
       <button
         type="button"
         className="home-scrim"
@@ -299,7 +289,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="composer-input"
           />
           <div className="composer-row">
-            <span className="composer-hint">GNX Smith will build it</span>
+            <ModelPicker model={model} onChange={onModelChange} compact />
             <div className="composer-actions">
               <button
                 type="button"
@@ -349,17 +339,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {answer.error && <div className="notice notice-error">{answer.error}</div>}
           </section>
         )}
-
-        <div className="suggestion-block">
-          <div className="section-label">Try an idea</div>
-          <div className="suggestion-grid">
-            {SUGGESTIONS.map((item) => (
-              <button key={item.label} type="button" className="suggestion-chip" onClick={() => useSuggestion(item.prompt)}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
 
         {recentProjects.length > 0 && (
           <section className="recent-block">

@@ -28,6 +28,7 @@ import type { AgentStep, FileLanguage, Project, ProjectFile } from '../types/lur
 import { useDictation } from '../hooks/useDictation';
 import { isQuestionMessage } from '../utils/intent';
 import { downloadProjectZip } from '../utils/download';
+import { ModelPicker } from './ModelPicker';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import { BrowserPane } from './BrowserPane';
@@ -38,6 +39,8 @@ type MobileTab = 'chat' | WorkspaceTab;
 
 interface WorkspaceViewProps {
   project: Project;
+  model: string;
+  onModelChange: (id: string) => void;
   onBack: () => void;
   onIterate: (message: string) => void;
   onChat: (message: string) => void;
@@ -115,6 +118,8 @@ const MicrophoneButton: React.FC<{ prompt: string; setPrompt: (v: string) => voi
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
+  model,
+  onModelChange,
   onBack,
   onIterate,
   onChat,
@@ -355,7 +360,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               disabled={isBusy}
             />
             <div className="composer-row">
-              <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
+              <div className="ws-composer-left">
+                <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
+                <ModelPicker model={model} onChange={onModelChange} compact />
+              </div>
               <div className="composer-actions">
                 {isBusy ? (
                   <button type="button" className="send-btn stop" onClick={onStop} aria-label="Stop">

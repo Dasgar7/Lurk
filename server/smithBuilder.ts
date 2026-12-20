@@ -131,6 +131,7 @@ function kindFromPrompt(prompt: string): Archetype {
 }
 
 export interface SmithFileCallbacks {
+  model?: string;
   signal?: AbortSignal;
   onNote?: (note: string) => void;
   onDelta?: (delta: string) => void;
@@ -145,9 +146,10 @@ const BASE_RULES = [
 
 async function askSmith(
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; signal?: AbortSignal; onDelta?: (d: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; signal?: AbortSignal; onDelta?: (d: string) => void }
 ): Promise<string> {
   const result = await callGnxSmith(messages, {
+    model: options.model,
     maxTokens: options.maxTokens,
     temperature: options.temperature ?? 0.25,
     timeoutMs: options.timeoutMs ?? 150_000,
@@ -161,7 +163,7 @@ async function askSmith(
 
 export async function planWithSmith(
   prompt: string,
-  options: { signal?: AbortSignal; onNote?: (note: string) => void } = {}
+  options: { model?: string; signal?: AbortSignal; onNote?: (note: string) => void } = {}
 ): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
   options.onNote?.('GNX Smith is reading your idea and planning the app…');
   const request: SmithMessage[] = [
@@ -174,7 +176,7 @@ export async function planWithSmith(
   ];
   let parsed: any = null;
   for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-    const raw = await askSmith(request, { maxTokens: 150, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal });
+    const raw = await askSmith(request, { model: options.model, maxTokens: 150, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal });
     parsed = extractJsonObject(raw);
     if (!parsed && attempt === 1) {
       options.onNote?.('GNX Smith is rewriting its plan…');
@@ -396,7 +398,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { maxTokens, temperature: 0.15, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+    { model: options.model, maxTokens, temperature: 0.15, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
   );
   return parseFile(path, raw);
 }
@@ -413,17 +415,17 @@ export async function generateProjectFilesWithSmith(
   const contents = new Map<string, string>();
   const limits: Record<string, number> = { 'index.html': 600, 'styles.css': 350, 'app.js': 550 };
   options.onNote?.('GNX Smith is writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('index.html', parseFile('index.html', htmlRaw));
   options.onFile?.('index.html', contents.get('index.html')!);
 
   options.onNote?.('GNX Smith is writing styles.css…');
-  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { model: options.model, maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('styles.css', parseFile('styles.css', cssRaw));
   options.onFile?.('styles.css', contents.get('styles.css')!);
 
   options.onNote?.('GNX Smith is writing app.js…');
-  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { model: options.model, maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('app.js', parseFile('app.js', jsRaw));
   options.onFile?.('app.js', contents.get('app.js')!);
 
@@ -487,7 +489,7 @@ Rules:
 - Keep the file compact and reply with ONLY the complete updated ${target.path} file. No markdown.`,
         },
       ],
-      { maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+      { model: options.model, maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
     );
     const next = parseFile(target.path, raw);
     if (next.trim()) {

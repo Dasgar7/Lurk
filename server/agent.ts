@@ -126,12 +126,14 @@ export interface BuildOptions {
   uid: string;
   prompt: string;
   projectId?: string;
+  model?: string;
   signal?: AbortSignal;
   emit: AgentEmit;
 }
 
 export async function runBuildAgent(options: BuildOptions): Promise<LurkProject> {
   const { uid, prompt, emit, signal } = options;
+  const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
   const projectId = options.projectId || `prj_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
@@ -147,6 +149,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   let spec: ProjectSpec;
   try {
     const planned = await planWithSmith(prompt, {
+      model,
       signal,
       onNote: (note) => {
         updateStep({ ...planStep, detail: note });
@@ -167,6 +170,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   const buildStep = makeStep('build', 'GNX Smith is writing the app files', 'file');
   pushStep(buildStep);
   const callbacks: SmithFileCallbacks = {
+    model,
     signal,
     onNote: (note) => updateStep({ ...buildStep, detail: note }),
   };
@@ -237,7 +241,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     try {
       const repaired = await generateProjectFilesWithSmith(
         { ...spec, prompt: `${spec.prompt}\nThe browser test found these problems: ${test.errors.join(' ')}` },
-        { signal }
+        { model, signal }
       );
       if (repaired.files.some((f) => f.content.trim())) {
         files = repaired.files;
@@ -284,10 +288,12 @@ export async function runIterateAgent(options: {
   uid: string;
   projectId: string;
   message: string;
+  model?: string;
   signal?: AbortSignal;
   emit: AgentEmit;
 }): Promise<LurkProject> {
   const { uid, projectId, message, emit, signal } = options;
+  const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
   const existing = loadProject(uid, projectId);
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -309,6 +315,7 @@ export async function runIterateAgent(options: {
   let result: Awaited<ReturnType<typeof editProjectFilesWithSmith>>;
   try {
     result = await editProjectFilesWithSmith(existing.files, message, existing.spec, {
+      model,
       signal,
       onNote: (note) => {
         updateStep({ ...buildStep, detail: note });
@@ -406,6 +413,7 @@ export async function runChatAgent(options: {
   message: string;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   projectId?: string;
+  model?: string;
   signal?: AbortSignal;
   emit: AgentEmit;
 }): Promise<void> {
@@ -432,6 +440,7 @@ export async function runChatAgent(options: {
         { role: 'user', content: message.slice(0, 1200) },
       ],
       {
+        model: options.model,
         maxTokens: 260,
         temperature: 0.35,
         timeoutMs: 45_000,
@@ -447,9 +456,12 @@ export async function runChatAgent(options: {
     text = removeLeadingRefusal(result.text || text);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    const fallback = project
-      ? `GNX Smith is waking up right now. Your project **${project.name}** is saved and ready. Tell me what to change, or open the Browser tab while the model comes back.`
-      : 'GNX Smith is waking up right now. It usually takes a few seconds on the free server. Please send your message again in a moment.';
+    const isGnx = !options.model || options.model === 'gnx-smith';
+    const fallback = !isGnx
+      ? `This model could not answer right now: ${errorText(error)}`
+      : project
+        ? `GNX Smith is waking up right now. Your project **${project.name}** is saved and ready. Tell me what to change, or open the Browser tab while the model comes back.`
+        : 'GNX Smith is waking up right now. It usually takes a few seconds on the free server. Please send your message again in a moment.';
     text = fallback;
     emit({ type: 'delta', text });
   }

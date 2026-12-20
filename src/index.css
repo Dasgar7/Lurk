@@ -1714,6 +1714,8 @@ html.home-doc .home-main > * {
   background: var(--surface);
   box-shadow: var(--shadow-lg);
 }
+.home-composer { position: relative; }
+.home-composer .model-picker { position: static; }
 .home-composer .model-picker-menu { left: auto; right: 0; }
 .ws-composer .model-picker-menu { bottom: calc(100% + 8px); }
 .model-picker-title {

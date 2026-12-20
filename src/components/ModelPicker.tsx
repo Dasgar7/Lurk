@@ -40,7 +40,8 @@ export const DEFAULT_MODEL = 'gnx-smith';
 export function modelLogo(m: { id: string; label: string }): string {
   const key = `${m.id} ${m.label}`.toLowerCase();
   if (key.includes('gnx')) return '/genex-swirl.png';
-  if (key.includes('gpt-oss') || key.includes('gpt oss') || key.includes('openai')) return '/logos/openai.svg';
+  if (key.includes('gpt') || key.includes('openai')) return '/logos/openai.svg';
+  if (key.includes('llama') || key.includes('meta')) return '/logos/meta.svg';
   if (key.includes('deepseek')) return '/logos/deepseek-color.svg';
   if (key.includes('mistral')) return '/logos/mistral-color.svg';
   if (key.includes('glm') || key.includes('z-ai') || key.includes('zhipu')) return '/logos/zhipu-color.svg';

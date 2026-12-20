@@ -93,6 +93,15 @@ export const MODEL_CATALOG: CatalogModel[] = [
     baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
   },
   {
+    id: 'ovh-llama-3.3-70b',
+    label: 'Llama 3.3 70B',
+    provider: 'OVH AI Endpoints',
+    tag: 'Free',
+    kind: 'openai-compat',
+    upstream: 'Meta-Llama-3_3-70B-Instruct',
+    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+  },
+  {
     id: 'openrouter-glm-5.3',
     label: 'GLM 5.3',
     provider: 'OpenRouter',

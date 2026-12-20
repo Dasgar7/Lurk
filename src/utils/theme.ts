@@ -28,7 +28,7 @@ export function applyTheme(pref: ThemePreference): EffectiveTheme {
     document.documentElement.dataset.theme = effective;
     document.documentElement.style.colorScheme = effective;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', effective === 'light' ? '#f5f4fb' : '#0e0f14');
+    if (meta) meta.setAttribute('content', effective === 'light' ? '#f5f4fb' : '#101011');
   }
   return effective;
 }

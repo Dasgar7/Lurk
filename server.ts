@@ -476,7 +476,7 @@ async function startServer() {
   // ---- Agent: build / iterate / chat (Server-Sent Events) ----
   app.post('/api/agent/build', agentLimiter, async (req: Request, res: Response) => {
     const user = getUser(req, res);
-    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 4000) : '';
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 16000) : '';
     if (!prompt) {
       res.status(400).json({ error: 'Describe what you want to build.' });
       return;

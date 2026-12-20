@@ -7,12 +7,12 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --bg: #0e0f14;
-  --bg-elev: #14151d;
-  --surface: #1a1b25;
-  --surface-2: #222431;
-  --surface-3: #2b2e3d;
-  --surface-hover: #262938;
+  --bg: #101011;
+  --bg-elev: #161617;
+  --surface: #1b1b1d;
+  --surface-2: #242426;
+  --surface-3: #303033;
+  --surface-hover: #2a2a2d;
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.17);
 
@@ -37,15 +37,15 @@
   --warn: #fbbf24;
   --warn-soft: rgba(251, 191, 36, 0.13);
 
-  --code-bg: #0b0c12;
-  --code-head: #12131b;
-  --header-bg: rgba(14, 15, 20, 0.86);
-  --overlay: rgba(5, 6, 10, 0.68);
-  --drawer-bg: #11121a;
-  --stage-bg: #0a0b10;
-  --user-bubble: #6d28d9;
+  --code-bg: #0c0c0d;
+  --code-head: #141415;
+  --header-bg: rgba(16, 16, 17, 0.86);
+  --overlay: rgba(0, 0, 0, 0.66);
+  --drawer-bg: #151516;
+  --stage-bg: #0b0b0c;
+  --user-bubble: #2e2e32;
   --user-bubble-text: #ffffff;
-  --assistant-bubble: #1b1d28;
+  --assistant-bubble: #1d1d1f;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.38);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
@@ -1594,37 +1594,41 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 .browser-pane.browser-fullscreen .browser-frame.device-desktop { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; flex: 1 1 auto; }
 .browser-pane.browser-fullscreen .browser-shot { width: 100%; height: 100%; object-fit: contain; background: #000; }
 
-/* ---------- Home natural page scroll (iOS Safari bars) ---------- */
+/* ---------- Home: fixed, unscrollable, centered ---------- */
 html.home-doc,
 html.home-doc body,
 html.home-doc #root {
-  height: auto;
-  min-height: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 html.home-doc body {
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: auto;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 html.home-doc .app-shell {
-  height: auto;
-  min-height: 100dvh;
-  overflow: visible;
+  height: 100dvh;
+  overflow: hidden;
 }
 html.home-doc .home-view {
-  height: auto;
-  min-height: 100dvh;
-  overflow: visible;
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+html.home-doc .home-topbar {
+  flex: 0 0 auto;
+  position: relative;
 }
 html.home-doc .home-main {
-  min-height: calc(100dvh - 64px);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding-top: 28px;
-  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding-top: 10px;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
 }
 html.home-doc .home-main > * {
   margin-left: auto;
@@ -1633,7 +1637,6 @@ html.home-doc .home-main > * {
 @media (min-width: 1024px) {
   html.home-doc .home-main {
     margin-left: 270px;
-    padding-bottom: 64px;
   }
 }
 .home-doc .home-composer,
@@ -1644,7 +1647,32 @@ html.home-doc .home-main > * {
   margin-left: auto;
   margin-right: auto;
 }
-.home-doc .recent-block { margin-top: 24px; }
+.home-doc .home-hero { margin-bottom: 16px; }
+.home-doc .home-composer { flex: 0 0 auto; }
+.home-doc .recent-block { margin-top: 20px; flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.home-doc .recent-card { padding: 10px 12px; gap: 3px; }
+.home-doc .recent-card strong { font-size: 13.5px; }
+.home-doc .recent-card .muted { font-size: 12px; }
+.home-doc .home-answer { margin-top: 12px; max-height: 34dvh; overflow-y: auto; }
+@media (max-height: 700px) {
+  html.home-doc .home-hero { margin-bottom: 10px; }
+  html.home-doc .studio-hero h1 { font-size: 21px; }
+  html.home-doc .recent-block { margin-top: 12px; }
+  html.home-doc .home-main { padding-top: 4px; }
+}
+
+/* Plus button and attached files in the home composer */
+.composer-file-input { display: none; }
+.plus-btn { color: var(--text); }
+.composer-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 4px 2px; }
+.composer-files .file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.composer-files .file-chip button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 999px; color: var(--muted);
+  background: transparent; border: none;
+}
+.composer-files .file-chip button:hover { color: var(--text); background: var(--surface-3); }
+.attach-note { padding: 4px 8px 0; font-size: 12px; color: var(--muted); text-align: left; }
 
 /* ---------- Model picker ---------- */
 .model-picker { position: relative; display: inline-flex; min-width: 0; }

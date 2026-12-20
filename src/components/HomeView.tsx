@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
   ChevronRight,
+  FileText,
   FolderOpen,
   Menu,
   Mic,
@@ -52,6 +53,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [answer, setAnswer] = useState<{ question: string; text: string; streaming: boolean; error?: string } | null>(null);
   const [editSnippet, setEditSnippet] = useState<{ code: string; language: string } | null>(null);
   const [ready, setReady] = useState(false);
+  const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
+  const [attachNote, setAttachNote] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const readyRef = useRef<HTMLHeadingElement>(null);
 
@@ -153,13 +157,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
+  const addFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const next = [...attachments];
+    let note = '';
+    for (const file of Array.from(files)) {
+      if (next.length >= 3) {
+        note = 'You can add up to 3 files.';
+        break;
+      }
+      const textLike = file.type.startsWith('text/') || /\.(txt|md|markdown|json|csv|html|css|js|jsx|ts|tsx|py|svg|xml|yml|yaml|log|sql|sh)$/i.test(file.name);
+      if (!textLike) {
+        note = 'Only text and code files can be added for now.';
+        continue;
+      }
+      if (file.size > 120000) {
+        note = `${file.name} is too big. The limit is 120 KB.`;
+        continue;
+      }
+      try {
+        const content = await file.text();
+        next.push({ name: file.name, content: content.slice(0, 40000) });
+      } catch {
+        note = `Could not read ${file.name}.`;
+      }
+    }
+    setAttachments(next);
+    setAttachNote(note);
+  };
+
   const submit = () => {
-    const text = prompt.trim();
+    let text = prompt.trim();
     if (!text || answer?.streaming) return;
     if (dictation.listening) dictation.stop();
+    if (attachments.length > 0) {
+      text += '\n\nAttached files:\n' + attachments.map((a) => `--- ${a.name} ---\n${a.content}`).join('\n\n');
+    }
     setAnswer(null);
     setPrompt('');
-    onBuild(text, model);
+    setAttachments([]);
+    setAttachNote('');
+    onBuild(text.slice(0, 16000), model);
   };
 
   const stopAnswer = () => {
@@ -288,9 +326,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
             aria-label="Describe your app idea"
             className="composer-input"
           />
+          {attachments.length > 0 && (
+            <div className="composer-files">
+              {attachments.map((a, i) => (
+                <span key={a.name + i} className="file-chip">
+                  <FileText size={13} />
+                  <span className="truncate">{a.name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${a.name}`}
+                    onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {attachNote && <div className="attach-note" role="status">{attachNote}</div>}
           <div className="composer-row">
-            <ModelPicker model={model} onChange={onModelChange} compact />
+            <button
+              type="button"
+              className="mic-btn plus-btn"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Add files"
+              title="Add text or code files"
+            >
+              <Plus size={20} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="composer-file-input"
+              accept=".txt,.md,.markdown,.json,.csv,.html,.css,.js,.jsx,.ts,.tsx,.py,.svg,.xml,.yml,.yaml,.log,.sql,.sh,text/*"
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
             <div className="composer-actions">
+              <ModelPicker model={model} onChange={onModelChange} compact />
               <button
                 type="button"
                 className={`mic-btn ${dictation.listening ? 'listening' : ''}`}

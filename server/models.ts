@@ -45,16 +45,6 @@ export const MODEL_CATALOG: CatalogModel[] = [
     keyEnv: 'GROQ_API_KEY',
   },
   {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash Lite',
-    provider: 'Google AI Studio',
-    tag: 'Free',
-    kind: 'gemini',
-    upstream: 'gemini-3.5-flash-lite',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    keyEnv: 'GEMINI_API_KEY',
-  },
-  {
     id: 'nvidia-qwen4-35b',
     label: 'Qwen 4 35B',
     provider: 'NVIDIA NIM',

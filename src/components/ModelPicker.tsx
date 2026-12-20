@@ -41,6 +41,11 @@ export function modelLogo(m: { id: string; label: string }): string {
   const key = `${m.id} ${m.label}`.toLowerCase();
   if (key.includes('gnx')) return '/genex-swirl.png';
   if (key.includes('gpt-oss') || key.includes('gpt oss') || key.includes('openai')) return '/logos/openai.svg';
+  if (key.includes('deepseek')) return '/logos/deepseek-color.svg';
+  if (key.includes('mistral')) return '/logos/mistral-color.svg';
+  if (key.includes('glm') || key.includes('z-ai') || key.includes('zhipu')) return '/logos/zhipu-color.svg';
+  if (key.includes('kimi') || key.includes('moonshot')) return '/logos/kimi-color.svg';
+  if (key.includes('minimax')) return '/logos/minimax-color.svg';
   if (key.includes('qwen')) return '/logos/qwen-color.svg';
   if (key.includes('gemini')) return '/logos/googlegemini.svg';
   if (key.includes('nemotron') || key.includes('nvidia')) return '/logos/nvidia.svg';

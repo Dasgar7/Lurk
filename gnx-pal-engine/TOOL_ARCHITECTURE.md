@@ -8,14 +8,14 @@ This is an extensible capability system, not a hardcoded list of thousands of un
 
 ## Runtime architecture
 
-1. **Intent parser** — extracts subject, style, composition, dimensions, references, edits, and output constraints.
-2. **Planner** — converts the request into a typed sequence or dependency graph of tool calls.
-3. **Tool registry** — advertises only tools whose executor and required dependencies are available.
-4. **Executor** — validates arguments, enforces size/time limits, runs the operation, and returns structured results.
-5. **Artifact store** — stores generated images and intermediate versions with provenance.
-6. **Visual QA** — checks that outputs decode as images, meet requested dimensions, and preserve required properties where measurable.
-7. **Repair loop** — retries or selects a different eligible provider/tool after recoverable failures; never loops indefinitely.
-8. **Renderer** — shows progress states and the actual final image, never a placeholder as a completed result.
+1. **Intent parser** - extracts subject, style, composition, dimensions, references, edits, and output constraints.
+2. **Planner** - converts the request into a typed sequence or dependency graph of tool calls.
+3. **Tool registry** - advertises only tools whose executor and required dependencies are available.
+4. **Executor** - validates arguments, enforces size/time limits, runs the operation, and returns structured results.
+5. **Artifact store** - stores generated images and intermediate versions with provenance.
+6. **Visual QA** - checks that outputs decode as images, meet requested dimensions, and preserve required properties where measurable.
+7. **Repair loop** - retries or selects a different eligible provider/tool after recoverable failures; never loops indefinitely.
+8. **Renderer** - shows progress states and the actual final image, never a placeholder as a completed result.
 
 ## Tool families
 

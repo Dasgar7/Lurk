@@ -2,8 +2,8 @@
 
 Lurk has two parts:
 
-1. **Web app** (`dist/`) — static Vite build, deployed on Vercel (`lurk-7.vercel.app`, `k-vibe.vercel.app`). `vercel.json` rewrites `/api/*` to the backend service.
-2. **Backend** (`server.ts` → `dist-server/server.js`) — Node.js container with Playwright Chromium. It needs a long-running Linux/Docker host because the real browser and per-user persistent sessions use disk and processes. Vercel serverless functions are not suitable.
+1. **Web app** (`dist/`) is a static Vite build, deployed on Vercel at `lurk-vibe.vercel.app`. `vercel.json` sends `/api/*` to the backend service.
+2. **Backend** (`server.ts` → `dist-server/server.js`) - Node.js container with Playwright Chromium. It needs a long-running Linux/Docker host because the real browser and per-user persistent sessions use disk and processes. Vercel serverless functions are not suitable.
 
 ## Backend on Render (Docker)
 
@@ -22,6 +22,17 @@ Environment variables:
 | `GNX_SMITH_MODEL` | No | Defaults to `smith`. |
 | `LURK_DATA_DIR` | No | Store for projects and private browser profiles. Use a persistent disk in production so projects and sign-ins survive restarts. |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Optional system Chromium path. |
+| `GENEX_AUTH_SECRET` | Yes | Shared signing secret for Genex sessions. Falls back to `COOKIE_SECRET`. |
+| `GENEX_AUTH_BASE_URL` | No | Public backend URL used in OAuth callbacks. Default `https://lurk-backend-od55.onrender.com`. |
+| `GENEX_SUPABASE_URL` | No | Default `https://kzagfmyxdqadtbhqetvf.supabase.co`. |
+| `GENEX_SUPABASE_SERVICE_ROLE_KEY` | Yes for shared accounts | Server-only Supabase service role key. Users live in `auth.users`. |
+| `GENEX_ALLOW_LOCAL_USERS` | No | Development only. Keep `0` in production. |
+| `GENEX_GOOGLE_CLIENT_ID` | Google | Web client id for Google Identity Services. No secret needed in this mode. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google (redirect) | Alternative Google OAuth mode. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_REDIRECT_URI` | GitHub | The existing Lurk OAuth app can use `/api/connectors/github/callback`. |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` | Facebook | Facebook OAuth app on `dasgar.genex`. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_LOGIN_DOMAIN` | Telegram | Existing `ZenVerifyBot`. Add the Lurk domain in BotFather. |
+| `WORTER_CLIENT_ID`, `WORTER_CLIENT_SECRET`, `WORTER_AUTH_URL`, `WORTER_TOKEN_URL`, `WORTER_USERINFO_URL` | Worter | OIDC slot. Leave empty until the app exists. |
 
 No AI provider keys and no payment keys are required or read.
 
@@ -31,7 +42,15 @@ If Render deploys from a Blueprint or service settings, use **Docker** and healt
 
 `vercel.json` sends `/api/*` to `https://lurk-backend-od55.onrender.com/api/*` and serves the SPA for all other routes. Build command `npm run build:client`, output `dist`.
 
-For sign-in (Google/GitHub), add every frontend domain (`lurk-7.vercel.app`, `k-vibe.vercel.app`, custom domains) to Firebase Authentication → Settings → Authorized domains. The public Firebase web config is already in `firebase-applet-config.json`.
+The frontend has no auth keys. All sign-in calls go to `/api/genex/auth/*` on the backend. OAuth apps must allow these callback URLs:
+
+- Google: `https://lurk-backend-od55.onrender.com/api/genex/auth/google/callback`
+- GitHub: `https://lurk-backend-od55.onrender.com/api/connectors/github/callback`
+- Facebook: `https://lurk-backend-od55.onrender.com/api/genex/auth/facebook/callback`
+- Google Identity Services: add `https://lurk-vibe.vercel.app` and the backend origin as authorized JavaScript origins.
+- Telegram: set the website domain for `@ZenVerifyBot` in BotFather.
+
+Sign-in buttons stay disabled, with a short reason, until the matching server variables and the shared Supabase key are set. Check `GET /api/health` for `genexAuthConnected` and `genexProviders`.
 
 ## Local Docker check
 

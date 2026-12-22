@@ -1,5 +1,5 @@
 /**
- * GNX Search 1.0 — lightweight, keyless web research.
+ * GNX Search 1.0 - lightweight, keyless web research.
  *
  * Search discovery uses Lurk's DuckDuckGo adapter. Selected public pages are
  * fetched and reduced to readable text so callers can ground answers in

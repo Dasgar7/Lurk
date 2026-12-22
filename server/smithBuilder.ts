@@ -356,7 +356,7 @@ const FILE_LANGUAGE: Record<string, FileLanguage> = {
 };
 
 function readmeFor(spec: ProjectSpec): string {
-  return `# ${spec.name}\n\n${spec.tagline}\n\nBuilt with **Lurk** by **GNX Smith**. Every file in this project was written by GNX Smith, checked, tested in a real browser, and repaired by GNX Smith when a problem was found.\n\n## Files\n\n- \`index.html\` — structure and accessible markup\n- \`styles.css\` — responsive styles\n- \`app.js\` — app logic and local storage\n\n## Features\n\n${spec.features.map((f) => `- ${f}`).join('\n')}\n`;
+  return `# ${spec.name}\n\n${spec.tagline}\n\nBuilt with **Lurk** by **GNX Smith**. Every file in this project was written by GNX Smith, checked, tested in a real browser, and repaired by GNX Smith when a problem was found.\n\n## Files\n\n- \`index.html\` - structure and accessible markup\n- \`styles.css\` - responsive styles\n- \`app.js\` - app logic and local storage\n\n## Features\n\n${spec.features.map((f) => `- ${f}`).join('\n')}\n`;
 }
 
 function toProjectFiles(map: Map<string, string>): ProjectFile[] {

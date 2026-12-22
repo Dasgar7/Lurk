@@ -1,4 +1,4 @@
-# GNX PAL Alpha — free-tier image generation
+# GNX PAL Alpha - free-tier image generation
 
 GNX PAL is GENEX's image-generation workflow inside Lurk. It uses Cloudflare Workers AI to run the open-weight **FLUX.1 Schnell** model. GENEX owns the Lurk interface, prompt handling, request validation, generation flow, result handling, and future image tools; Cloudflare hosts the foundation-model inference.
 

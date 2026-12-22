@@ -1,4 +1,4 @@
-# GNX SMITH — identity and product notes
+# GNX SMITH - identity and product notes
 
 ## Creator and identity
 - Creator: **Genex**.

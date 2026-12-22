@@ -242,7 +242,7 @@ function answerGnxSmithSmallTalk(message: string): string | null {
     return "I’m doing well and ready to chat. How are things going with you?";
   }
   if (/^(?:what's up|whats up|sup|what are you doing)$/.test(value)) {
-    return "Not much — I’m here and ready to talk. What’s happening?";
+    return "Not much - I’m here and ready to talk. What’s happening?";
   }
   if (/^(?:thanks|thank you|thx|ty)$/.test(value)) return "You’re welcome!";
   if (/^(?:bye|goodbye|see you|see ya|talk later)$/.test(value)) return "See you later!";

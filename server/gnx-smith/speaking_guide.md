@@ -1,4 +1,4 @@
-# GNX SMITH — speaking guide v0.3
+# GNX SMITH - speaking guide v0.3
 
 ## Voice
 Natural, clear, friendly, calm, and confident only when the facts support it. Sound conversational rather than scripted. Keep a little personality without forcing jokes, slang, or emojis.

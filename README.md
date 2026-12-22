@@ -1,4 +1,4 @@
-# Lurk — Build apps, sites, tools and games with GNX Smith
+# Lurk - Build apps, sites, tools and games with GNX Smith
 
 Lurk is a free AI builder powered only by **GNX Smith** (Genex's small, free model on a chat-completions server at `https://smith-63p0.onrender.com`). Describe what you want, and Lurk plans it, writes a multi-file project, validates the code, tests it in a real Chromium browser, fixes issues it finds, and shows every step live.
 
@@ -28,7 +28,13 @@ npm run build
 npm start
 ```
 
-Environment variables are listed in `.env.example`. No AI provider keys are needed. Set `COOKIE_SECRET` in production. Sign-in uses the existing public Firebase web config in `firebase-applet-config.json`; add your deployed domains to Firebase Authentication's authorized domains.
+Environment variables are listed in `.env.example`. No AI provider keys are needed. Set `COOKIE_SECRET` and `GENEX_AUTH_SECRET` in production.
+
+## Genex Auth
+
+Lurk uses the shared Genex login. The backend exposes `/api/genex/auth/*`, and every Genex app can check a session with `GET /api/genex/auth/session` and `Authorization: Bearer <token>`. Accounts are stored in the shared Genex Supabase project (`kzagfmyxdqadtbhqetvf`, table `auth.users`) when `GENEX_SUPABASE_SERVICE_ROLE_KEY` is set. In development, `GENEX_ALLOW_LOCAL_USERS=1` keeps accounts in `.lurk_data/genex_users.json`.
+
+Sign-in methods: Google, GitHub, Facebook, Telegram (`@ZenVerifyBot`), and a Worter OIDC slot. A method stays off until its server variables are present. Set all Genex secrets in the backend environment, not in the frontend.
 
 ## Checks
 

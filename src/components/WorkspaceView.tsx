@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
+  Home,
   ArrowUp,
   Check,
   CheckCircle2,
@@ -9,7 +9,6 @@ import {
   Code2,
   Copy,
   Download,
-  Eye,
   FileCode2,
   Files,
   Globe,
@@ -17,11 +16,8 @@ import {
   MessageSquare,
   Mic,
   MicOff,
-  Monitor,
   Moon,
   Pencil,
-  RefreshCw,
-  Smartphone,
   Sparkles,
   Square,
   Sun,
@@ -32,16 +28,19 @@ import type { AgentStep, FileLanguage, Project, ProjectFile } from '../types/lur
 import { useDictation } from '../hooks/useDictation';
 import { isQuestionMessage } from '../utils/intent';
 import { downloadProjectZip } from '../utils/download';
+import { ModelPicker } from './ModelPicker';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import { BrowserPane } from './BrowserPane';
 import type { EffectiveTheme } from '../utils/theme';
 
-type WorkspaceTab = 'preview' | 'browser' | 'code' | 'files';
+type WorkspaceTab = 'browser' | 'code' | 'files';
 type MobileTab = 'chat' | WorkspaceTab;
 
 interface WorkspaceViewProps {
   project: Project;
+  model: string;
+  onModelChange: (id: string) => void;
   onBack: () => void;
   onIterate: (message: string) => void;
   onChat: (message: string) => void;
@@ -119,6 +118,8 @@ const MicrophoneButton: React.FC<{ prompt: string; setPrompt: (v: string) => voi
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
+  model,
+  onModelChange,
   onBack,
   onIterate,
   onChat,
@@ -130,11 +131,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onToggleTheme,
   onOpenAccount,
 }) => {
-  const [tab, setTab] = useState<WorkspaceTab>('preview');
+  const [tab, setTab] = useState<WorkspaceTab>('browser');
   const [mobileTab, setMobileTab] = useState<MobileTab>('chat');
   const [prompt, setPrompt] = useState('');
-  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'phone'>('desktop');
-  const [previewNonce, setPreviewNonce] = useState(0);
   const [selectedPath, setSelectedPath] = useState(project.files[0]?.path || 'index.html');
   const [draft, setDraft] = useState(project.files[0]?.content || '');
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
@@ -142,6 +141,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastUpdatedRef = useRef(project.updatedAt);
+  const wasBusyRef = useRef(isBusy);
   const draftTouchedRef = useRef(false);
 
   const selectedFile = useMemo(
@@ -162,11 +162,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     if (project.updatedAt !== lastUpdatedRef.current) {
       lastUpdatedRef.current = project.updatedAt;
-      setPreviewNonce((n) => n + 1);
       // New build result or saved file: show the saved content, not a stale draft.
       draftTouchedRef.current = false;
     }
   }, [project.updatedAt]);
+
+  // When an agent build finishes, open the real browser on the result.
+  useEffect(() => {
+    if (wasBusyRef.current && !isBusy) {
+      setTab('browser');
+      setMobileTab('browser');
+    }
+    wasBusyRef.current = isBusy;
+  }, [isBusy]);
 
   // Load the selected file into the editor when files first arrive or change on disk,
   // unless the user is in the middle of typing in that file.
@@ -246,41 +254,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const lastAssistant = [...project.messages].reverse().find((m) => m.role === 'assistant');
   const streamingAny = project.messages.some((m) => m.streaming);
 
-  const previewToolbar = (
-    <div className="pane-toolbar">
-      <div className="row gap-2 min-w-0">
-        <span className="badge">{project.archetype}</span>
-        <span className="muted small truncate">{project.name}</span>
-      </div>
-      <div className="row gap-2">
-        <div className="segmented" role="group" aria-label="Preview size">
-          <button type="button" className={`seg-btn ${previewDevice === 'desktop' ? 'active' : ''}`} onClick={() => setPreviewDevice('desktop')} title="Desktop preview" aria-label="Desktop preview">
-            <Monitor size={14} />
-          </button>
-          <button type="button" className={`seg-btn ${previewDevice === 'phone' ? 'active' : ''}`} onClick={() => setPreviewDevice('phone')} title="Phone preview" aria-label="Phone preview">
-            <Smartphone size={14} />
-          </button>
-        </div>
-        <button type="button" className="icon-btn icon-btn-sm" onClick={() => setPreviewNonce((n) => n + 1)} aria-label="Refresh preview" title="Refresh preview">
-          <RefreshCw size={15} />
-        </button>
-        {project.previewPath && (
-          <a className="icon-btn icon-btn-sm" href={project.previewPath} target="_blank" rel="noopener noreferrer" aria-label="Open preview in new tab" title="Open preview in new tab">
-            <Files size={15} />
-          </a>
-        )}
-      </div>
-    </div>
-  );
-
   return (
     <div className="workspace-view">
       <header className="ws-topbar">
         <div className="row gap-2 min-w-0">
-          <button type="button" className="icon-btn" onClick={onBack} aria-label="Back to home" title="Back to home">
-            <ArrowLeft size={19} />
+          <button type="button" className="icon-btn" onClick={onBack} aria-label="Home" title="Home">
+            <Home size={19} />
           </button>
-          <img src="/lurk-icon.svg?v=3" alt="" width="28" height="28" className="brand-logo" />
+          <img src="/lurk-icon.svg?v=4" alt="" width="28" height="28" className="brand-logo" />
           <div className="min-w-0">
             <h1 className="ws-title truncate">{project.name}</h1>
             <div className="ws-subtitle"><span className="status-dot" /> GNX Smith · {project.files.length} files</div>
@@ -335,11 +316,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <div className="thinking-line"><span className="pulse-dot" /> GNX Smith is thinking…</div>
                   ) : null}
                   {message.preview && (
-                    <button type="button" className="preview-result-btn" onClick={() => openTab('preview')}>
-                      <Eye size={16} />
+                    <button type="button" className="preview-result-btn" onClick={() => openTab('browser')}>
+                      <Globe size={16} />
                       <span>
                         <strong>{message.preview.name}</strong>
-                        <small>{message.preview.files} files ready · {message.preview.archetype}</small>
+                        <small>{message.preview.files} files ready · open in browser</small>
                       </span>
                     </button>
                   )}
@@ -379,7 +360,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               disabled={isBusy}
             />
             <div className="composer-row">
-              <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
+              <div className="ws-composer-left">
+                <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
+                <ModelPicker model={model} onChange={onModelChange} compact />
+              </div>
               <div className="composer-actions">
                 {isBusy ? (
                   <button type="button" className="send-btn stop" onClick={onStop} aria-label="Stop">
@@ -398,7 +382,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <section className={`ws-main-pane ${mobileTab !== 'chat' ? 'mobile-active' : ''}`} aria-label="Project workspace">
           <div className="ws-tabs" role="tablist" aria-label="Workspace views">
             {([
-              { id: 'preview', label: 'Preview', icon: <Eye size={16} /> },
               { id: 'browser', label: 'Browser', icon: <Globe size={16} /> },
               { id: 'code', label: 'Code', icon: <Code2 size={16} /> },
               { id: 'files', label: 'Files', icon: <Files size={16} /> },
@@ -419,29 +402,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </div>
 
           <div className="ws-panel">
-            {tab === 'preview' && (
-              <div className="preview-pane">
-                {previewToolbar}
-                {project.previewPath ? (
-                  <div className={`preview-stage preview-${previewDevice}`}>
-                    <iframe
-                      key={`${project.id}-${previewNonce}`}
-                      src={`${project.previewPath}${project.previewPath.includes('?') ? '&' : '?'}v=${previewNonce}`}
-                      title={`${project.name} preview`}
-                      className="preview-frame"
-                      sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
-                    />
-                  </div>
-                ) : (
-                  <div className="preview-empty">
-                    {isBusy ? <Loader2 size={26} className="spin" /> : <Eye size={28} />}
-                    <h3>{isBusy ? 'Building your preview…' : 'Preview is not ready yet'}</h3>
-                    <p className="muted small">{isBusy ? 'GNX Smith is writing files and testing the app. The preview opens here automatically.' : 'Describe what you want in the chat and GNX Smith will build it.'}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
             {tab === 'browser' && (
               <div className="browser-tab-pane">
                 <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />
@@ -550,7 +510,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           {isBusy && <span className="pulse-dot nav-pulse" />}
         </button>
         {([
-          { id: 'preview', label: 'Preview', icon: <Eye size={19} /> },
           { id: 'browser', label: 'Browser', icon: <Globe size={19} /> },
           { id: 'code', label: 'Code', icon: <Code2 size={19} /> },
           { id: 'files', label: 'Files', icon: <Files size={19} /> },

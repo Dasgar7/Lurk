@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  ChevronRight,
+  FileText,
   FolderOpen,
   Menu,
   Mic,
   MicOff,
   Moon,
   Plus,
-  Sparkles,
   Square,
   Sun,
   UserRound,
@@ -21,9 +22,12 @@ import { streamSse } from '../utils/sse';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import type { EffectiveTheme } from '../utils/theme';
+import { ModelPicker } from './ModelPicker';
 
 interface HomeViewProps {
-  onBuild: (prompt: string) => void;
+  onBuild: (prompt: string, model: string) => void;
+  model: string;
+  onModelChange: (id: string) => void;
   onOpenProject: (project: Project) => void;
   onOpenProjects: () => void;
   recentProjects: Project[];
@@ -32,26 +36,10 @@ interface HomeViewProps {
   onToggleTheme: () => void;
 }
 
-const SUGGESTIONS = [
-  { label: 'Todo app', prompt: 'Build a todo app with priorities, due dates, and dark mode' },
-  { label: 'Portfolio site', prompt: 'Build a portfolio website for a product designer' },
-  { label: 'Snake game', prompt: 'Build a snake game with touch controls and a high score' },
-  { label: 'Online store', prompt: 'Build an online store with products and a working cart' },
-  { label: 'Notes app', prompt: 'Build a notes app with search and pinned notes' },
-  { label: 'Expense tracker', prompt: 'Build an expense tracker with categories and CSV export' },
-  { label: 'Quiz game', prompt: 'Build a quiz app with instant feedback and score' },
-  { label: 'Landing page', prompt: 'Build a landing page for a coffee shop' },
-];
-
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 export const HomeView: React.FC<HomeViewProps> = ({
   onBuild,
+  model,
+  onModelChange,
   onOpenProject,
   onOpenProjects,
   recentProjects,
@@ -64,12 +52,64 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [answer, setAnswer] = useState<{ question: string; text: string; streaming: boolean; error?: string } | null>(null);
   const [editSnippet, setEditSnippet] = useState<{ code: string; language: string } | null>(null);
+  const [ready, setReady] = useState(false);
+  const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
+  const [attachNote, setAttachNote] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const readyRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!ready) return;
+    const el = readyRef.current;
+    if (!el) return;
+    const text = 'You are all set. Now describe your project.';
+    el.textContent = '';
+    let i = 0;
+    text.split(' ').forEach((word) => {
+      const w = document.createElement('span');
+      w.className = 'w';
+      [...word].forEach((ch) => {
+        const c = document.createElement('span');
+        c.className = 'c';
+        c.textContent = ch;
+        const R = (n: number) => (Math.random() * 2 - 1) * n;
+        c.style.cssText = `--x:${R(300)}px;--y:${R(500)}px;--r:${R(540)}deg;--d:${i * 0.035}s;--i:${i++}`;
+        w.appendChild(c);
+      });
+      el.appendChild(w);
+      el.appendChild(document.createTextNode(' '));
+    });
+    const burst = () => {
+      for (let k = 0; k < 28; k++) {
+        const sp = document.createElement('i');
+        sp.className = 'spark';
+        el.appendChild(sp);
+        const a = Math.random() * Math.PI * 2;
+        const d = 80 + Math.random() * 180;
+        sp.animate(
+          [
+            { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+            { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(0)`, opacity: 0 },
+          ],
+          { duration: 900 + Math.random() * 600, easing: 'cubic-bezier(.1,.8,.3,1)' },
+        ).onfinish = () => sp.remove();
+      }
+    };
+    const glitch = () => {
+      el.classList.add('glitch');
+      burst();
+      window.setTimeout(() => el.classList.remove('glitch'), 700);
+    };
+    const firstTimer = window.setTimeout(glitch, i * 35 + 900);
+    return () => {
+      window.clearTimeout(firstTimer);
+    };
+  }, [ready]);
   const answerAbortRef = useRef<AbortController | null>(null);
   const dictation = useDictation(prompt, setPrompt);
 
-  const isQuestion = useMemo(() => isQuestionMessage(prompt), [prompt]);
-  const canSend = Boolean(prompt.trim()) && !answer?.streaming;
+  const canSend = Boolean(prompt.trim());
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -79,6 +119,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [prompt]);
 
   useEffect(() => () => answerAbortRef.current?.abort(), []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('home-doc');
+    window.scrollTo(0, 0);
+    return () => root.classList.remove('home-doc');
+  }, []);
 
   const askQuestion = async (text: string) => {
     answerAbortRef.current?.abort();
@@ -110,17 +157,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
+  const addFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const next = [...attachments];
+    let note = '';
+    for (const file of Array.from(files)) {
+      if (next.length >= 3) {
+        note = 'You can add up to 3 files.';
+        break;
+      }
+      const textLike = file.type.startsWith('text/') || /\.(txt|md|markdown|json|csv|html|css|js|jsx|ts|tsx|py|svg|xml|yml|yaml|log|sql|sh)$/i.test(file.name);
+      if (!textLike) {
+        note = 'Only text and code files can be added for now.';
+        continue;
+      }
+      if (file.size > 120000) {
+        note = `${file.name} is too big. The limit is 120 KB.`;
+        continue;
+      }
+      try {
+        const content = await file.text();
+        next.push({ name: file.name, content: content.slice(0, 40000) });
+      } catch {
+        note = `Could not read ${file.name}.`;
+      }
+    }
+    setAttachments(next);
+    setAttachNote(note);
+  };
+
   const submit = () => {
-    const text = prompt.trim();
+    let text = prompt.trim();
     if (!text || answer?.streaming) return;
     if (dictation.listening) dictation.stop();
-    if (isQuestionMessage(text)) {
-      void askQuestion(text);
-      return;
+    if (attachments.length > 0) {
+      text += '\n\nAttached files:\n' + attachments.map((a) => `--- ${a.name} ---\n${a.content}`).join('\n\n');
     }
     setAnswer(null);
     setPrompt('');
-    onBuild(text);
+    setAttachments([]);
+    setAttachNote('');
+    onBuild(text.slice(0, 16000), model);
   };
 
   const stopAnswer = () => {
@@ -128,20 +205,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setAnswer((prev) => (prev ? { ...prev, streaming: false } : prev));
   };
 
-  const useSuggestion = (value: string) => {
-    setPrompt(value);
-    setAnswer(null);
-    requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(value.length, value.length);
-      }
-    });
-  };
 
   return (
-    <div className="home-view">
+    <div className="home-view home-doc">
       <button
         type="button"
         className="home-scrim"
@@ -154,7 +220,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <aside className={`home-drawer ${drawerOpen ? 'open' : ''}`}>
         <div className="drawer-head">
           <div className="row gap-2">
-            <img src="/lurk-icon.svg?v=3" alt="" width="30" height="30" className="brand-logo" />
+            <img src="/lurk-icon.svg?v=4" alt="" width="30" height="30" className="brand-logo" />
             <span className="brand-word">Lurk</span>
           </div>
           <button type="button" className="icon-btn" onClick={() => setDrawerOpen(false)} aria-label="Close menu">
@@ -219,11 +285,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       <main className="home-main">
-        <div className="home-hero">
-          <img src="/lurk-icon.svg?v=3" alt="" width="76" height="76" className="home-logo" />
-          <span className="hero-kicker"><Sparkles size={13} /> Powered by GNX Smith · Free</span>
-          <h1>{greeting()}. What will you build?</h1>
-          <p className="hero-sub">Describe an app, website, tool, or game. Lurk writes the files, tests it in a real browser, and fixes what it finds.</p>
+        <div className="home-hero studio-hero">
+          <button
+            type="button"
+            className={`smith-pill ${ready ? 'celebrate' : ''}`}
+            onClick={() => {
+              setReady(true);
+              window.setTimeout(() => textareaRef.current?.focus(), 900);
+            }}
+          >
+            <img src="/genex-swirl.png" alt="" width={20} height={20} className="pill-logo" />
+            <span>GNX Smith is here</span>
+            <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
+          </button>
+          <h1 className={ready ? 'fade-title' : ''}>The best AI for your work</h1>
+          {ready && (
+            <h2 className="ready-note crazy" role="status" ref={readyRef}>You are all set. Now describe your project.</h2>
+          )}
         </div>
 
         <form
@@ -244,13 +322,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }
             }}
             rows={2}
-            placeholder="Describe the app, site, tool, or game you want…"
-            aria-label="Describe what you want to build"
+            placeholder="Describe your app idea"
+            aria-label="Describe your app idea"
             className="composer-input"
           />
+          {attachments.length > 0 && (
+            <div className="composer-files">
+              {attachments.map((a, i) => (
+                <span key={a.name + i} className="file-chip">
+                  <FileText size={13} />
+                  <span className="truncate">{a.name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${a.name}`}
+                    onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {attachNote && <div className="attach-note" role="status">{attachNote}</div>}
           <div className="composer-row">
-            <span className="composer-hint">{isQuestion ? 'Ask GNX Smith a question' : 'GNX Smith will build it'}</span>
+            <button
+              type="button"
+              className="mic-btn plus-btn"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Add files"
+              title="Add text or code files"
+            >
+              <Plus size={20} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="composer-file-input"
+              accept=".txt,.md,.markdown,.json,.csv,.html,.css,.js,.jsx,.ts,.tsx,.py,.svg,.xml,.yml,.yaml,.log,.sql,.sh,text/*"
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
             <div className="composer-actions">
+              <ModelPicker model={model} onChange={onModelChange} compact />
               <button
                 type="button"
                 className={`mic-btn ${dictation.listening ? 'listening' : ''}`}
@@ -299,17 +415,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {answer.error && <div className="notice notice-error">{answer.error}</div>}
           </section>
         )}
-
-        <div className="suggestion-block">
-          <div className="section-label">Try an idea</div>
-          <div className="suggestion-grid">
-            {SUGGESTIONS.map((item) => (
-              <button key={item.label} type="button" className="suggestion-chip" onClick={() => useSuggestion(item.prompt)}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
 
         {recentProjects.length > 0 && (
           <section className="recent-block">

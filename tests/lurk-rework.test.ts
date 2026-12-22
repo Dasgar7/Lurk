@@ -3,13 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  applyEditToSpec,
-  createSpecFromPrompt,
-  detectArchetype,
-  generateProjectFiles,
-  parseModelHint,
   validateProjectFiles,
-} from '../server/appGenerator';
+  stripCodeFence,
+} from '../server/smithBuilder';
 import { callGnxSmith, removeLeadingRefusal } from '../server/gnxSmithClient';
 import { config } from '../server/config';
 import {
@@ -49,44 +45,56 @@ const PROMPTS: Array<[string, string]> = [
   ['breakout brick breaker game', 'breakout'],
 ];
 
-describe('project generator', () => {
-  it.each(PROMPTS)('detects %s as %s', (prompt, archetype) => {
-    expect(detectArchetype(prompt)).toBe(archetype);
-  });
+const SAMPLE_SPEC = {
+  archetype: 'todo' as const,
+  name: 'Todo App',
+  tagline: 'A simple todo app.',
+  prompt: 'todo app',
+  palette: 'violet' as const,
+  primary: '#7C3AED',
+  accent: '#A855F7',
+  storageKey: 'lurk_todo_app',
+  features: ['Add tasks'],
+  seed: [],
+};
 
-  it('generates four valid files for every archetype', () => {
-    for (const [prompt] of PROMPTS) {
-      const spec = createSpecFromPrompt(prompt);
-      const files = generateProjectFiles(spec);
-      expect(files.map((f) => f.path)).toEqual(['index.html', 'styles.css', 'app.js', 'README.md']);
-      const validation = validateProjectFiles(files);
-      expect(validation.errors, prompt).toEqual([]);
-      expect(validation.ok).toBe(true);
-    }
-  });
+function sampleFiles() {
+  const now = Date.now();
+  return [
+    { path: 'index.html', language: 'html' as const, content: '<!DOCTYPE html><html lang="en"><head><title>Todo App</title><link rel="stylesheet" href="styles.css"></head><body><div id="app"><h1>Todo App</h1><p>Plan your day and get things done.</p><input id="taskInput"><button id="addBtn">Add</button><ul id="list"></ul></div><script src="app.js" defer></script></body></html>', updatedAt: now },
+    { path: 'styles.css', language: 'css' as const, content: 'body { margin: 0; font-family: sans-serif; } .done { text-decoration: line-through; }', updatedAt: now },
+    { path: 'app.js', language: 'javascript' as const, content: "const input = document.getElementById('taskInput');\nconst list = document.getElementById('list');\ndocument.getElementById('addBtn').addEventListener('click', () => { const li = document.createElement('li'); li.textContent = input.value; list.appendChild(li); input.value = ''; });\n", updatedAt: now },
+    { path: 'README.md', language: 'markdown' as const, content: '# Todo App', updatedAt: now },
+  ];
+}
 
-  it('does not accept a wrong archetype guess from the small model when the prompt is clear', () => {
-    const hint = parseModelHint('{"kind":"todo","name":"Snake Game"}', createSpecFromPrompt('snake game'));
-    expect(hint.archetype).toBe('todo');
-    expect(hint.name).toBe('Snake Game');
-  });
-
-  it('applies deterministic edits for colors, names, and items', () => {
-    const base = createSpecFromPrompt('build a todo app');
-    const next = applyEditToSpec(base, 'rename to Focus Board and make it blue and add a task called Call mom');
-    expect(next.name).toBe('Focus Board');
-    expect(next.palette).toBe('blue');
-    expect(next.seed).toContain('Call mom');
-    expect(next.storageKey).toContain('focus_board');
+describe('project file validation', () => {
+  it('accepts valid files written in three separate files', () => {
+    const validation = validateProjectFiles(sampleFiles());
+    expect(validation.errors).toEqual([]);
+    expect(validation.ok).toBe(true);
   });
 
   it('finds broken files in validation', () => {
-    const files = generateProjectFiles(createSpecFromPrompt('todo app')).map((f) =>
+    const files = sampleFiles().map((f) =>
       f.path === 'app.js' ? { ...f, content: 'function broken( {' } : f
     );
     const result = validateProjectFiles(files);
     expect(result.ok).toBe(false);
     expect(result.errors.join(' ')).toMatch(/syntax error/i);
+  });
+
+  it('catches app.js ids that are missing from index.html', () => {
+    const files = sampleFiles().map((f) =>
+      f.path === 'app.js' ? { ...f, content: "document.getElementById('missingId');" } : f
+    );
+    const result = validateProjectFiles(files);
+    expect(result.ok).toBe(false);
+    expect(result.errors.join(' ')).toMatch(/missingId/);
+  });
+
+  it('strips model markdown fences from file output', () => {
+    expect(stripCodeFence('```html\n<h1>Hi</h1>\n```')).toBe('<h1>Hi</h1>');
   });
 });
 
@@ -156,9 +164,9 @@ describe('preview tokens and per-user projects', () => {
         name: 'Private Notes',
         prompt: 'notes app',
         summary: 'notes',
-        archetype: 'notes',
-        spec: createSpecFromPrompt('notes app'),
-        files: generateProjectFiles(createSpecFromPrompt('notes app')),
+        archetype: 'todo',
+        spec: SAMPLE_SPEC,
+        files: sampleFiles(),
         messages: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -226,7 +234,7 @@ describe('frontend helpers', () => {
   });
 
   it('builds a valid ZIP for the whole project', () => {
-    const files = generateProjectFiles(createSpecFromPrompt('todo app'));
+    const files = sampleFiles();
     const zip = buildZip(files);
     expect(zip[0]).toBe(0x50);
     expect(zip[1]).toBe(0x4b);

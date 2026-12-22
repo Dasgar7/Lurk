@@ -27,6 +27,7 @@ import {
   type LurkProject,
 } from './server/projects';
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
+import { publicCatalog, findModel } from './server/models';
 
 dotenv.config();
 
@@ -316,6 +317,10 @@ async function startServer() {
     });
   });
 
+  app.get('/api/models', (_req: Request, res: Response) => {
+    res.json({ models: publicCatalog() });
+  });
+
   app.post('/api/gnx-smith/ping', agentLimiter, async (_req: Request, res: Response) => {
     const started = Date.now();
     try {
@@ -471,7 +476,7 @@ async function startServer() {
   // ---- Agent: build / iterate / chat (Server-Sent Events) ----
   app.post('/api/agent/build', agentLimiter, async (req: Request, res: Response) => {
     const user = getUser(req, res);
-    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 4000) : '';
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 16000) : '';
     if (!prompt) {
       res.status(400).json({ error: 'Describe what you want to build.' });
       return;
@@ -479,7 +484,8 @@ async function startServer() {
     const projectId = typeof req.body?.projectId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(req.body.projectId) ? req.body.projectId : undefined;
     const sse = openSse(req, res);
     try {
-      await runBuildAgent({ uid: user.id, prompt, projectId, signal: sse.signal, emit: sse.emit });
+      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined;
+      await runBuildAgent({ uid: user.id, prompt, projectId, model, signal: sse.signal, emit: sse.emit });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         sse.emit({ type: 'error', message: error instanceof Error ? error.message : 'The build could not finish.' });
@@ -503,7 +509,8 @@ async function startServer() {
     }
     const sse = openSse(req, res);
     try {
-      await runIterateAgent({ uid: user.id, projectId, message, signal: sse.signal, emit: sse.emit });
+      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined;
+      await runIterateAgent({ uid: user.id, projectId, message, model, signal: sse.signal, emit: sse.emit });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         sse.emit({ type: 'error', message: error instanceof Error ? error.message : 'The update could not finish.' });
@@ -527,6 +534,7 @@ async function startServer() {
         message,
         history: Array.isArray(req.body?.history) ? req.body.history : [],
         projectId: typeof req.body?.projectId === 'string' ? req.body.projectId : undefined,
+        model: typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined,
         signal: sse.signal,
         emit: sse.emit,
       });

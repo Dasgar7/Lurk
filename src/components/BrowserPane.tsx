@@ -12,6 +12,8 @@ import {
   Globe,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Monitor,
   Plus,
   RefreshCw,
@@ -110,6 +112,7 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   const [booting, setBooting] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [devtoolsOpen, setDevtoolsOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
   const typeInputRef = useRef<HTMLInputElement>(null);
   const bootedRef = useRef(false);
@@ -172,11 +175,8 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
         applyState(next);
         return;
       }
-      const onlyBlank =
-        next.tabs.length === 0 ||
-        (next.tabs.length === 1 && (!next.tabs[0].url || next.tabs[0].url === 'about:blank'));
-      if (onlyBlank && !autoOpenedRef.current) {
-        // First visit: go straight to the project so the user never sees a black blank frame.
+      if (!autoOpenedRef.current) {
+        // Always focus this project's preview on open so a tab from an older project is never shown.
         autoOpenedRef.current = true;
         bootedRef.current = true;
         await openProject();
@@ -281,7 +281,7 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   }
 
   return (
-    <div className={`browser-pane ${embedded ? '' : 'card'}`}>
+    <div className={`browser-pane ${embedded ? '' : 'card'} ${fullscreen ? 'browser-fullscreen' : ''}`}>
       <div className="browser-tabs-row">
         <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
           {(state?.tabs || []).map((tab) => (
@@ -439,6 +439,15 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
               <span>{agentBusy ? 'Lurk agent is using the browser…' : 'Working…'}</span>
             </div>
           )}
+          <button
+            type="button"
+            className="browser-expand-btn"
+            onClick={(e) => { e.stopPropagation(); setFullscreen((v) => !v); }}
+            aria-label={fullscreen ? 'Exit full screen preview' : 'Open full screen preview'}
+            title={fullscreen ? 'Exit full screen preview' : 'Full screen preview'}
+          >
+            {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          </button>
         </div>
       </div>
 

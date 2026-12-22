@@ -1,4 +1,5 @@
 import { config } from './config';
+import { callCatalogModel } from './models';
 
 export type SmithRole = 'system' | 'user' | 'assistant';
 export interface SmithMessage {
@@ -11,6 +12,8 @@ export interface SmithOptions {
   temperature?: number;
   timeoutMs?: number;
   attempts?: number;
+  /** Catalog model id. Defaults to GNX Smith. */
+  model?: string;
   signal?: AbortSignal;
   /** Receives text deltas when stream is supported. */
   onDelta?: (delta: string) => void;
@@ -96,7 +99,17 @@ export async function callGnxSmith(
   messages: SmithMessage[],
   options: SmithOptions = {}
 ): Promise<{ text: string; attempts: number; latencyMs: number }> {
-  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 1024));
+  if (options.model && options.model !== 'gnx-smith') {
+    const result = await callCatalogModel(options.model, messages, {
+      maxTokens: options.maxTokens,
+      temperature: options.temperature,
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      onDelta: options.onDelta,
+    });
+    return result;
+  }
+  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 1600));
   const temperature = options.temperature ?? 0.2;
   const attempts = Math.max(1, Math.min(options.attempts ?? 5, 5));
   const timeoutMs = options.timeoutMs ?? 45_000;

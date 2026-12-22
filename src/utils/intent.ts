@@ -5,10 +5,14 @@ export function isQuestionMessage(text: string): boolean {
   if (/^(hi|hello|hey|hiya|howdy|good morning|good afternoon|good evening|thanks|thank you|bye|goodbye|how are you|what'?s up)\b[\s!.?,]*$/i.test(value)) {
     return true;
   }
-  if (/^(what|how|why|who|where|when|which|can you|could you|would you|do you|does|did|is|are|was|were|explain|tell me about|help me understand)\b/i.test(value)) {
-    if (/\b(build|create|make|design|add|change|update|fix|remove|delete|rename)\b/i.test(value) && /\b(app|site|website|page|game|tool|button|color|theme|title|text|section|feature)\b/i.test(value)) {
-      if (/^(can you|could you|would you|will you)\b/i.test(value)) return false;
+  // Anything that looks like building or changing an app goes to the builder.
+  if (/\b(build|create|make|design|code|generate|develop|add|change|update|fix|remove|delete|rename|clone|implement|write)\b/i.test(value)) {
+    if (/^(can you|could you|would you|will you|please)\b/i.test(value) || /\b(app|site|website|page|game|tool|button|color|theme|title|text|section|feature|api|backend|clone|html|css|js|screen|menu|dashboard|store|portfolio)\b/i.test(value)) {
+      return false;
     }
+  }
+  const words = value.split(/\s+/).length;
+  if (value.endsWith('?') && words <= 12 && /^(what|how|why|who|where|when|which|can you|could you|would you|do you|does|did|is|are|was|were|explain|tell me about|help me understand)\b/i.test(value)) {
     return true;
   }
   return false;

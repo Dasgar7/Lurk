@@ -14,6 +14,7 @@ import {
   type EffectiveTheme,
   type ThemePreference,
 } from './utils/theme';
+import { readStoredModel, storeModel } from './components/ModelPicker';
 import type { AgentStep, ChatMessage, Project, ProjectFile } from './types/lurk';
 
 type View = 'home' | 'workspace' | 'projects';
@@ -118,6 +119,7 @@ const LurkApp: React.FC = () => {
   const [currentProject, setCurrentProjectState] = useState<Project | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
+  const [selectedModel, setSelectedModel] = useState<string>(() => readStoredModel());
   const [accountOpen, setAccountOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference());
@@ -358,7 +360,7 @@ const LurkApp: React.FC = () => {
     }
   }, []);
 
-  const startBuild = useCallback((prompt: string) => {
+  const startBuild = useCallback((prompt: string, model: string) => {
     const id = localId('prj');
     const placeholder = createPlaceholderProject(id, prompt);
     const assistantId = placeholder.messages[placeholder.messages.length - 1].id;
@@ -370,7 +372,7 @@ const LurkApp: React.FC = () => {
 
     void streamSse(
       '/api/agent/build',
-      { prompt, projectId: id },
+      { prompt, projectId: id, model },
       (event) => {
         if (event.type === 'step' && event.step) {
           const step = event.step as AgentStep;
@@ -433,7 +435,7 @@ const LurkApp: React.FC = () => {
 
     void streamSse(
       '/api/agent/iterate',
-      { projectId, message },
+      { projectId, message, model: selectedModel },
       (event) => {
         if (event.type === 'step' && event.step) {
           const step = event.step as AgentStep;
@@ -480,7 +482,7 @@ const LurkApp: React.FC = () => {
         finishStream(controller);
       }
     });
-  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage]);
+  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, selectedModel]);
 
   const chatInProject = useCallback((message: string) => {
     const cur = currentProjectRef.current;
@@ -496,7 +498,7 @@ const LurkApp: React.FC = () => {
 
     void streamSse(
       '/api/agent/chat',
-      { message, history, projectId },
+      { message, history, projectId, model: selectedModel },
       (event) => {
         if (event.type === 'delta' && typeof event.text === 'string') {
           mutateProject(projectId, (p) => ({
@@ -546,7 +548,7 @@ const LurkApp: React.FC = () => {
       }
       finishStream(controller);
     });
-  }, [finishStream, mutateProject, persistProject, startStream]);
+  }, [finishStream, mutateProject, persistProject, startStream, selectedModel]);
 
   const openProject = useCallback((project: Project) => {
     abortRef.current?.abort();
@@ -605,6 +607,8 @@ const LurkApp: React.FC = () => {
       {view === 'home' && (
         <HomeView
           onBuild={startBuild}
+          model={selectedModel}
+          onModelChange={setSelectedModel}
           onOpenProject={openProject}
           onOpenProjects={() => setView('projects')}
           recentProjects={projects}
@@ -631,6 +635,8 @@ const LurkApp: React.FC = () => {
           onBack={goHome}
           onIterate={iterateProject}
           onChat={chatInProject}
+          model={selectedModel}
+          onModelChange={setSelectedModel}
           onStop={handleStop}
           isBusy={isBusy}
           onSaveFiles={saveFiles}

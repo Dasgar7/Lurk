@@ -19,14 +19,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
     libnss3 \
     libnspr4 \
-    libx11-6 \
-    libxcb1 \
-    libxau6 \
-    libxdmcp6 \
-    libxi6 \
-    libxrender1 \
-    libxkbcommon0 \
-    libatspi2.0-0 \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
     libcups2 \
@@ -56,8 +48,8 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --include=dev --no-audit --no-fund
 
-# Install every Chromium system dependency, then the browser binaries for the non-root runtime user
-RUN npx playwright install-deps chromium && npx playwright install chromium && chmod -R a+rX /ms-playwright
+# Install Playwright browser binaries for the non-root runtime user
+RUN npx playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 
 # Copy application source code
 COPY . .

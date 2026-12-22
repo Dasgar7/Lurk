@@ -1,13 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut as firebaseSignOut,
-  type User,
-} from 'firebase/auth';
-import { auth, googleProvider, githubProvider } from '../lib/firebase';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 export interface AuthUser {
   uid: string;
@@ -18,101 +9,153 @@ export interface AuthUser {
   providerIds: string[];
 }
 
-type AuthAction = 'google' | 'github' | null;
+export type GenexProviderId = 'google' | 'github' | 'facebook' | 'telegram' | 'worter';
+
+export interface GenexProviderInfo {
+  id: GenexProviderId;
+  label: string;
+  kind: 'redirect' | 'google-id-token' | 'telegram-widget' | 'oidc';
+  enabled: boolean;
+  reason?: string;
+  clientId?: string;
+  botUsername?: string;
+}
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  authActionLoading: AuthAction;
+  providers: GenexProviderInfo[];
+  authActionLoading: GenexProviderId | null;
   error: string | null;
   clearError: () => void;
   isAuthModalOpen: boolean;
-  /** Bumps when the server-side login cookie may have changed. */
+  /** Bumps when the server-side login cookie changes. */
   sessionEpoch: number;
   openAuthModal: () => void;
   closeAuthModal: () => void;
-  signInWithGoogle: () => Promise<void>;
-  signInWithGithub: () => Promise<void>;
+  signInWithProvider: (id: GenexProviderId) => Promise<void>;
+  completeTelegram: (payload: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function toAuthUser(fbUser: User): AuthUser {
-  const first = fbUser.providerData[0]?.providerId;
-  const providerId = first === 'google.com' || first === 'github.com' ? first : 'firebase';
+function readAuthUser(value: any): AuthUser | null {
+  if (!value || typeof value.uid !== 'string' || !value.uid) return null;
   return {
-    uid: fbUser.uid,
-    email: fbUser.email || null,
-    displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Builder',
-    photoURL: fbUser.photoURL || null,
-    providerId,
-    providerIds: fbUser.providerData.map((p) => p.providerId),
+    uid: value.uid,
+    email: typeof value.email === 'string' ? value.email : null,
+    displayName: typeof value.displayName === 'string' ? value.displayName : null,
+    photoURL: typeof value.photoURL === 'string' ? value.photoURL : null,
+    providerId: typeof value.providerId === 'string' ? value.providerId : 'genex',
+    providerIds: Array.isArray(value.providerIds) ? value.providerIds.filter((id: unknown) => typeof id === 'string') : [],
   };
 }
 
-async function syncBackendSession(fbUser: User): Promise<void> {
+async function readJson(response: Response): Promise<any> {
+  return response.json().catch(() => null);
+}
+
+function clearAuthQuery(): void {
   try {
-    const idToken = await fbUser.getIdToken();
-    await fetch('/api/auth/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ idToken }),
-    });
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('genex_login') && !url.searchParams.has('genex_error') && !url.searchParams.has('genex_token')) return;
+    url.searchParams.delete('genex_login');
+    url.searchParams.delete('genex_error');
+    url.searchParams.delete('genex_token');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   } catch {
-    // Non-blocking: the Firebase client session is still active.
+    // A malformed URL must not stop the app.
   }
 }
 
-function friendlyAuthError(error: unknown, label: string): string {
-  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as any).code || '') : '';
-  const message = error instanceof Error ? error.message : String(error || '');
-  switch (code) {
-    case 'auth/popup-closed-by-user':
-    case 'auth/cancelled-popup-request':
-      return `${label} sign-in was closed before it finished. Tap the button to try again.`;
-    case 'auth/popup-blocked':
-    case 'auth/operation-not-supported-in-this-environment':
-      return 'Your browser blocked the sign-in window. Allow pop-ups for Lurk and try again.';
-    case 'auth/unauthorized-domain':
-      return 'Sign-in is not yet allowed for this web address. Add it in Firebase Authentication settings.';
-    case 'auth/network-request-failed':
-      return 'Network problem while signing in. Check your connection and try again.';
-    case 'auth/account-exists-with-different-credential':
-      return 'This email already uses another sign-in method. Try the other button.';
-    default:
-      return message || `${label} sign-in did not finish. Please try again.`;
-  }
+function loadGoogleScript(): Promise<void> {
+  if ((window as any).google?.accounts?.id) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-genex-google]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Google sign-in could not load.')), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.genexGoogle = '1';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Google sign-in could not load.'));
+    document.head.appendChild(script);
+  });
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [authActionLoading, setAuthActionLoading] = useState<AuthAction>(null);
+  const [providers, setProviders] = useState<GenexProviderInfo[]>([]);
+  const [authActionLoading, setAuthActionLoading] = useState<GenexProviderId | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [sessionEpoch, setSessionEpoch] = useState(0);
+  const googleCallbackRef = useRef<((response: { credential?: string }) => void) | null>(null);
+
+  const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
+    try {
+      const response = await fetch('/api/genex/auth/me', { credentials: 'include', cache: 'no-store' });
+      const data = await readJson(response);
+      const next = readAuthUser(data?.user);
+      setUser(next);
+      return next;
+    } catch {
+      setUser(null);
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-    void getRedirectResult(auth).catch(() => undefined);
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      if (!active) return;
-      if (fbUser) {
-        setUser(toAuthUser(fbUser));
-        setLoading(false);
-        void syncBackendSession(fbUser).finally(() => setSessionEpoch((n) => n + 1));
-      } else {
-        setUser(null);
-        setLoading(false);
+    void (async () => {
+      const params = new URLSearchParams(window.location.search);
+      const callbackError = params.get('genex_error');
+      const loggedIn = params.get('genex_login');
+      const exchangeToken = params.get('genex_token');
+      try {
+        const response = await fetch('/api/genex/auth/providers', { cache: 'no-store' });
+        const data = await readJson(response);
+        if (active && Array.isArray(data?.providers)) setProviders(data.providers as GenexProviderInfo[]);
+      } catch {
+        if (active) setProviders([]);
       }
-    });
+      let exchangeError = '';
+      if (exchangeToken) {
+        try {
+          const response = await fetch('/api/genex/auth/exchange', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ token: exchangeToken }),
+          });
+          const data = await readJson(response);
+          if (!response.ok) exchangeError = data?.error?.message || 'This sign-in link expired. Please try again.';
+        } catch {
+          exchangeError = 'This sign-in link could not be completed. Please try again.';
+        }
+      }
+      await refreshUser();
+      if (!active) return;
+      setLoading(false);
+      clearAuthQuery();
+      if (callbackError || exchangeError) {
+        setError(callbackError || exchangeError);
+        setIsAuthModalOpen(true);
+      } else if (loggedIn || exchangeToken) {
+        setSessionEpoch((n) => n + 1);
+      }
+    })();
     return () => {
       active = false;
-      unsubscribe();
     };
-  }, []);
+  }, [refreshUser]);
 
   const clearError = useCallback(() => setError(null), []);
   const openAuthModal = useCallback(() => {
@@ -124,44 +167,127 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthModalOpen(false);
   }, []);
 
-  const runSignIn = useCallback(async (provider: typeof googleProvider | typeof githubProvider, label: 'Google' | 'GitHub', action: Exclude<AuthAction, null>) => {
-    if (authActionLoading) return;
+  const finishLogin = useCallback(async (data: any) => {
+    const next = readAuthUser(data?.user);
+    if (!next) throw new Error('The sign-in did not return an account.');
+    setUser(next);
+    setSessionEpoch((n) => n + 1);
+    setIsAuthModalOpen(false);
     setError(null);
-    setAuthActionLoading(action);
-    try {
-      let cred;
-      try {
-        cred = await signInWithPopup(auth, provider);
-      } catch (err: any) {
-        const code = String(err?.code || '');
-        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-          await signInWithRedirect(auth, provider);
-          return;
-        }
-        throw err;
-      }
-      setUser(toAuthUser(cred.user));
-      await syncBackendSession(cred.user);
-      setSessionEpoch((n) => n + 1);
-      setIsAuthModalOpen(false);
-    } catch (err) {
-      setError(friendlyAuthError(err, label));
-    } finally {
-      setAuthActionLoading(null);
-    }
-  }, [authActionLoading]);
+  }, []);
 
-  const signInWithGoogle = useCallback(() => runSignIn(googleProvider, 'Google', 'google'), [runSignIn]);
-  const signInWithGithub = useCallback(() => runSignIn(githubProvider, 'GitHub', 'github'), [runSignIn]);
+  const completeGoogleCredential = useCallback(
+    async (credential: string) => {
+      setAuthActionLoading('google');
+      try {
+        const response = await fetch('/api/genex/auth/google/id-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ credential }),
+        });
+        const data = await readJson(response);
+        if (!response.ok) throw new Error(data?.error?.message || 'Google sign-in did not finish.');
+        await finishLogin(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Google sign-in did not finish.');
+      } finally {
+        setAuthActionLoading(null);
+      }
+    },
+    [finishLogin]
+  );
+
+  const startGoogleIdToken = useCallback(
+    async (info: GenexProviderInfo) => {
+      if (!info.clientId) {
+        setError('Google sign-in is not switched on yet.');
+        return;
+      }
+      setAuthActionLoading('google');
+      setError(null);
+      try {
+        await loadGoogleScript();
+        const google = (window as any).google;
+        googleCallbackRef.current = (response: { credential?: string }) => {
+          if (!response?.credential) {
+            setAuthActionLoading(null);
+            setError('Google did not return a sign-in token. Try again.');
+            return;
+          }
+          void completeGoogleCredential(response.credential);
+        };
+        google.accounts.id.initialize({
+          client_id: info.clientId,
+          callback: (response: { credential?: string }) => googleCallbackRef.current?.(response),
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+        google.accounts.id.prompt();
+        // The prompt can stay open; do not leave the button spinning forever.
+        window.setTimeout(() => setAuthActionLoading((current) => (current === 'google' ? null : current)), 60_000);
+      } catch (err) {
+        setAuthActionLoading(null);
+        setError(err instanceof Error ? err.message : 'Google sign-in could not start.');
+      }
+    },
+    [completeGoogleCredential]
+  );
+
+  const signInWithProvider = useCallback(
+    async (id: GenexProviderId) => {
+      if (authActionLoading) return;
+      const info = providers.find((provider) => provider.id === id);
+      if (!info) {
+        setError('The sign-in options are still loading. Try again in a moment.');
+        return;
+      }
+      if (!info.enabled) {
+        setError(info.reason || 'This sign-in method is not switched on yet.');
+        return;
+      }
+      if (info.kind === 'telegram-widget') {
+        setError('Use the Telegram button below the other options.');
+        return;
+      }
+      if (info.kind === 'google-id-token') {
+        await startGoogleIdToken(info);
+        return;
+      }
+      setAuthActionLoading(id);
+      setError(null);
+      const returnTo = `${window.location.pathname}${window.location.search}`;
+      window.location.assign(`/api/genex/auth/${encodeURIComponent(id)}/start?returnTo=${encodeURIComponent(returnTo)}`);
+    },
+    [authActionLoading, providers, startGoogleIdToken]
+  );
+
+  const completeTelegram = useCallback(
+    async (payload: Record<string, unknown>) => {
+      setAuthActionLoading('telegram');
+      setError(null);
+      try {
+        const response = await fetch('/api/genex/auth/telegram', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(payload),
+        });
+        const data = await readJson(response);
+        if (!response.ok) throw new Error(data?.error?.message || 'Telegram sign-in did not finish.');
+        await finishLogin(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Telegram sign-in did not finish.');
+      } finally {
+        setAuthActionLoading(null);
+      }
+    },
+    [finishLogin]
+  );
 
   const signOut = useCallback(async () => {
     setError(null);
-    try {
-      await firebaseSignOut(auth);
-    } catch {
-      // ignore
-    }
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    await fetch('/api/genex/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
     setUser(null);
     setSessionEpoch((n) => n + 1);
   }, []);
@@ -171,6 +297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         loading,
+        providers,
         authActionLoading,
         error,
         clearError,
@@ -178,8 +305,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionEpoch,
         openAuthModal,
         closeAuthModal,
-        signInWithGoogle,
-        signInWithGithub,
+        signInWithProvider,
+        completeTelegram,
         signOut,
       }}
     >

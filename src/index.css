@@ -277,9 +277,29 @@ a {
   background: var(--surface-2);
   border-color: var(--border-strong);
   font-size: 14.5px;
-  gap: 10px;
+  gap: 9px;
+  justify-content: flex-start;
+  padding: 0 14px;
+  position: relative;
 }
 .btn-oauth:hover:not(:disabled) { background: var(--surface-3); }
+.btn-oauth.is-disabled { opacity: 0.62; cursor: not-allowed; }
+.provider-tag {
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.telegram-auth-row { display: flex; flex-direction: column; gap: 8px; }
+.telegram-auth-row .section-label { margin: 2px 2px 0; }
+.telegram-slot { display: flex; justify-content: center; min-height: 44px; }
+.telegram-slot iframe { max-width: 100%; }
 
 .icon-btn {
   width: 38px;

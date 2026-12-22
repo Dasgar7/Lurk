@@ -8,12 +8,8 @@ import helmet from 'helmet';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { config, validateStartupConfig } from './server/config';
-import {
-  attachAuthSessionCookie,
-  clearAuthSessionCookie,
-  getEffectiveIp,
-  getUser,
-} from './server/auth';
+import { getEffectiveIp, getUser } from './server/auth';
+import { getGenexAuthStatus, registerGenexAuthRoutes } from './server/genexAuth';
 import { browserService, type ViewportDevice } from './server/browserService';
 import { checkGnxSmithHealth, callGnxSmith } from './server/gnxSmithClient';
 import {
@@ -33,22 +29,6 @@ dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-function loadFirebaseApiKey(): string {
-  const fromEnv = (process.env.FIREBASE_API_KEY || '').trim();
-  if (fromEnv) return fromEnv;
-  try {
-    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { apiKey?: string };
-      if (parsed?.apiKey) return String(parsed.apiKey).trim();
-    }
-  } catch {
-    // Ignore missing config.
-  }
-  return '';
-}
-const firebaseApiKey = loadFirebaseApiKey();
 
 const MIME: Record<string, string> = {
   html: 'text/html; charset=utf-8',
@@ -183,31 +163,33 @@ async function startServer() {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", 'https://apis.google.com', 'https://www.gstatic.com', 'blob:'],
+          scriptSrc: [
+            "'self'",
+            "'unsafe-inline'",
+            "'unsafe-eval'",
+            'https://accounts.google.com',
+            'https://apis.google.com',
+            'https://www.gstatic.com',
+            'https://telegram.org',
+            'blob:',
+          ],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
           mediaSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
           workerSrc: ["'self'", 'blob:'],
-          connectSrc: [
-            "'self'",
-            'https:',
-            'http:',
-            'ws:',
-            'wss:',
-            'https://identitytoolkit.googleapis.com',
-            'https://securetoken.googleapis.com',
-            'https://firestore.googleapis.com',
-            'wss://firestore.googleapis.com',
-          ],
+          connectSrc: ["'self'", 'https:', 'http:', 'ws:', 'wss:'],
           frameSrc: [
             "'self'",
             'blob:',
-            'https://*.firebaseapp.com',
             'https://accounts.google.com',
             'https://*.google.com',
             'https://github.com',
             'https://*.github.com',
+            'https://www.facebook.com',
+            'https://*.facebook.com',
+            'https://oauth.telegram.org',
+            'https://t.me',
             'https:',
           ],
           frameAncestors: ["'self'", 'https:', 'http://localhost:*', 'http://127.0.0.1:*'],
@@ -312,6 +294,8 @@ async function startServer() {
       smithStatus: smith.status ?? null,
       browserAvailable: browserService.isAvailable(),
       browserError: browserService.getLaunchError(),
+      genexAuthConnected: getGenexAuthStatus().connected,
+      genexProviders: getGenexAuthStatus().providers.map((provider) => ({ id: provider.id, enabled: provider.enabled })),
       free: true,
       features: ['GNX Smith', 'Agent Builder', 'Real Browser', 'Per-user Browser Sessions'],
     });
@@ -337,9 +321,11 @@ async function startServer() {
     }
   });
 
-  // ---- Auth ----
-  app.post('/api/auth/anonymous', (_req: Request, res: Response) => {
-    const user = getUser(_req, res);
+  // ---- Auth (one Genex account for every Genex app) ----
+  registerGenexAuthRoutes(app);
+
+  app.post('/api/auth/anonymous', (req: Request, res: Response) => {
+    const user = getUser(req, res);
     res.json({ user: { uid: user.id, kind: user.kind } });
   });
 
@@ -358,70 +344,6 @@ async function startServer() {
       return;
     }
     res.json({ user: null });
-  });
-
-  app.post('/api/auth/session', async (req: Request, res: Response) => {
-    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
-    if (!idToken || idToken.length > 8192) {
-      res.status(400).json({ error: 'Missing or invalid sign-in token.' });
-      return;
-    }
-    if (!firebaseApiKey) {
-      res.status(503).json({ error: 'Sign-in is not configured on the server.' });
-      return;
-    }
-    try {
-      const lookupRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken }),
-        }
-      );
-      if (!lookupRes.ok) {
-        res.status(401).json({ error: 'Invalid or expired sign-in. Please try again.' });
-        return;
-      }
-      const lookupData = (await lookupRes.json()) as {
-        users?: Array<{
-          localId?: string;
-          email?: string;
-          displayName?: string;
-          photoUrl?: string;
-          providerUserInfo?: Array<{ providerId?: string }>;
-        }>;
-      };
-      const fbUser = lookupData?.users?.[0];
-      if (!fbUser?.localId) {
-        res.status(401).json({ error: 'Unable to verify this account.' });
-        return;
-      }
-      const sessionPayload = {
-        uid: fbUser.localId,
-        email: fbUser.email || undefined,
-        displayName: fbUser.displayName || fbUser.email || 'Builder',
-        photoURL: fbUser.photoUrl || undefined,
-        providerId: fbUser.providerUserInfo?.[0]?.providerId || 'firebase',
-      };
-      attachAuthSessionCookie(req, res, sessionPayload);
-      res.json({
-        user: {
-          uid: sessionPayload.uid,
-          email: sessionPayload.email || null,
-          displayName: sessionPayload.displayName || null,
-          photoURL: sessionPayload.photoURL || null,
-          providerId: sessionPayload.providerId,
-        },
-      });
-    } catch {
-      res.status(500).json({ error: 'Could not verify your sign-in right now.' });
-    }
-  });
-
-  app.post('/api/auth/logout', (req: Request, res: Response) => {
-    clearAuthSessionCookie(req, res);
-    res.json({ ok: true });
   });
 
   // ---- Projects (stored per signed Lurk user id) ----

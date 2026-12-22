@@ -1,0 +1,190 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ENV_KEYS = [
+  'GENEX_AUTH_SECRET',
+  'GENEX_SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_KEY',
+  'GENEX_ALLOW_LOCAL_USERS',
+  'GENEX_GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GITHUB_CLIENT_ID',
+  'GITHUB_CLIENT_SECRET',
+  'FACEBOOK_APP_ID',
+  'FACEBOOK_APP_SECRET',
+  'TELEGRAM_BOT_TOKEN',
+  'TELEGRAM_BOT_USERNAME',
+  'WORTER_CLIENT_ID',
+  'WORTER_CLIENT_SECRET',
+  'WORTER_AUTH_URL',
+  'WORTER_TOKEN_URL',
+  'WORTER_USERINFO_URL',
+  'LURK_DATA_DIR',
+];
+
+let tempDir = '';
+
+beforeEach(() => {
+  for (const key of ENV_KEYS) delete process.env[key];
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'genex-auth-test-'));
+  process.env.LURK_DATA_DIR = tempDir;
+  process.env.GENEX_AUTH_SECRET = 'test-genex-secret';
+  vi.resetModules();
+});
+
+afterEach(() => {
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+function telegramHash(token: string, data: Record<string, string>): string {
+  const check = Object.keys(data)
+    .sort()
+    .map((key) => `${key}=${data[key]}`)
+    .join('\n');
+  const secret = crypto.createHash('sha256').update(token).digest();
+  return crypto.createHmac('sha256', secret).update(check).digest('hex');
+}
+
+describe('Genex sessions', () => {
+  it('signs a session and rejects a changed token', async () => {
+    const { signGenexSession, verifyGenexSession } = await import('../server/genexAuth');
+    const user = {
+      id: 'user-1',
+      email: 'a@example.com',
+      name: 'Ada',
+      picture: null,
+      provider: 'google' as const,
+      providers: ['google' as const],
+      createdAt: 1,
+    };
+    const { token } = signGenexSession(user);
+    const claims = verifyGenexSession(token);
+    expect(claims?.sub).toBe('user-1');
+    expect(claims?.iss).toBe('genex-auth');
+    const parts = token.split('.');
+    const changed = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -1)}x`;
+    expect(verifyGenexSession(changed)).toBeNull();
+  });
+
+  it('rejects an expired session', async () => {
+    const { signGenexSession, verifyGenexSession } = await import('../server/genexAuth');
+    const user = {
+      id: 'user-2',
+      email: null,
+      name: 'Old',
+      picture: null,
+      provider: 'telegram' as const,
+      providers: ['telegram' as const],
+      createdAt: 1,
+    };
+    const { token } = signGenexSession(user);
+    expect(verifyGenexSession(token, Date.now() + 31 * 24 * 60 * 60 * 1000)).toBeNull();
+  });
+
+  it('keeps return paths on the same site', async () => {
+    const { safeReturnTo } = await import('../server/genexAuth');
+    expect(safeReturnTo('/workspace')).toBe('/workspace');
+    expect(safeReturnTo('//evil.example')).toBe('/');
+    expect(safeReturnTo('https://evil.example')).toBe('/');
+    expect(safeReturnTo('\\\\evil')).toBe('/');
+    expect(safeReturnTo('')).toBe('/');
+  });
+});
+
+describe('Genex providers', () => {
+  it('keeps providers off until their keys exist', async () => {
+    const { providerInfo } = await import('../server/genexAuth');
+    const providers = providerInfo();
+    expect(providers.map((provider) => provider.id)).toEqual(['google', 'github', 'facebook', 'telegram', 'worter']);
+    expect(providers.every((provider) => !provider.enabled)).toBe(true);
+    expect(providers.find((provider) => provider.id === 'worter')?.reason).toMatch(/Worter/);
+  });
+
+  it('marks configured providers as ready', async () => {
+    process.env.GENEX_GOOGLE_CLIENT_ID = 'google-client';
+    process.env.GITHUB_CLIENT_ID = 'github-client';
+    process.env.GITHUB_CLIENT_SECRET = 'github-secret';
+    process.env.FACEBOOK_APP_ID = 'facebook-id';
+    process.env.FACEBOOK_APP_SECRET = 'facebook-secret';
+    process.env.TELEGRAM_BOT_TOKEN = '123:token';
+    process.env.TELEGRAM_BOT_USERNAME = 'ZenVerifyBot';
+    process.env.TELEGRAM_LOGIN_DOMAIN = 'lurk-vibe.vercel.app';
+    const { providerInfo } = await import('../server/genexAuth');
+    const providers = providerInfo();
+    expect(providers.find((provider) => provider.id === 'google')?.enabled).toBe(true);
+    expect(providers.find((provider) => provider.id === 'google')?.kind).toBe('google-id-token');
+    expect(providers.find((provider) => provider.id === 'github')?.enabled).toBe(true);
+    expect(providers.find((provider) => provider.id === 'facebook')?.enabled).toBe(true);
+    expect(providers.find((provider) => provider.id === 'telegram')?.enabled).toBe(true);
+    expect(providers.find((provider) => provider.id === 'worter')?.enabled).toBe(false);
+  });
+});
+
+describe('Telegram login widget', () => {
+  it('accepts a signed payload and rejects a changed name', async () => {
+    const token = '123456:test-token';
+    process.env.TELEGRAM_BOT_TOKEN = token;
+    const { verifyTelegramPayload } = await import('../server/genexAuth');
+    const data: Record<string, string> = {
+      id: '42',
+      first_name: 'Ada',
+      last_name: 'Lovelace',
+      username: 'ada',
+      auth_date: String(Math.floor(Date.now() / 1000)),
+    };
+    const payload = { ...data, hash: telegramHash(token, data) };
+    const identity = verifyTelegramPayload(payload);
+    expect(identity.subject).toBe('42');
+    expect(identity.name).toBe('Ada Lovelace');
+    expect(() => verifyTelegramPayload({ ...payload, first_name: 'Eve' })).toThrow(/signature/);
+  });
+
+  it('rejects an old Telegram sign-in', async () => {
+    const token = '123456:test-token';
+    process.env.TELEGRAM_BOT_TOKEN = token;
+    const { verifyTelegramPayload } = await import('../server/genexAuth');
+    const data: Record<string, string> = {
+      id: '42',
+      first_name: 'Ada',
+      auth_date: String(Math.floor(Date.now() / 1000) - 60 * 60 * 48),
+    };
+    const payload = { ...data, hash: telegramHash(token, data) };
+    expect(() => verifyTelegramPayload(payload)).toThrow(/old/);
+  });
+});
+
+describe('Genex accounts', () => {
+  it('keeps one local user when another provider uses the same email', async () => {
+    process.env.GENEX_ALLOW_LOCAL_USERS = '1';
+    const { resolveGenexUser } = await import('../server/genexAuth');
+    const google = await resolveGenexUser({
+      provider: 'google',
+      subject: 'google-1',
+      email: 'Ada@Example.com',
+      name: 'Ada',
+      picture: null,
+    });
+    const github = await resolveGenexUser({
+      provider: 'github',
+      subject: 'github-9',
+      email: 'ada@example.com',
+      name: 'Ada L',
+      picture: null,
+    });
+    expect(github.id).toBe(google.id);
+    expect(github.providers.sort()).toEqual(['github', 'google']);
+  });
+
+  it('refuses to create accounts when Supabase is missing in production mode', async () => {
+    process.env.GENEX_ALLOW_LOCAL_USERS = '0';
+    const { resolveGenexUser } = await import('../server/genexAuth');
+    await expect(
+      resolveGenexUser({ provider: 'telegram', subject: '1', email: null, name: 'A', picture: null })
+    ).rejects.toThrow(/not connected/);
+  });
+});

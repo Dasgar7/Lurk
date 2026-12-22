@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { config } from './config';
+import { readGenexSession } from './genexAuth';
 
 export interface LurkUser {
   id: string;
@@ -11,15 +12,6 @@ export interface LurkUser {
   displayName?: string;
   photoURL?: string;
   providerId?: string;
-}
-
-export interface AuthSessionData {
-  uid: string;
-  email?: string;
-  displayName?: string;
-  photoURL?: string;
-  providerId?: string;
-  exp: number;
 }
 
 export function signUid(uid: string, secret = config.cookieSecret): string {
@@ -90,81 +82,35 @@ export function attachLurkUidCookie(req: Request, res: Response, uid: string): v
   appendSetCookieHeader(res, cookieStr);
 }
 
-export function signAuthSession(payload: AuthSessionData, secret = config.cookieSecret): string {
-  const dataB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(dataB64).digest('hex');
-  return `${dataB64}.${sig}`;
-}
-
-export function verifyAuthSession(token: string, secret = config.cookieSecret): AuthSessionData | null {
-  if (!token || typeof token !== 'string') return null;
-  const dotIdx = token.lastIndexOf('.');
-  if (dotIdx === -1) return null;
-  const dataB64 = token.slice(0, dotIdx);
-  const sig = token.slice(dotIdx + 1);
-  if (!dataB64 || !sig) return null;
-  const expected = crypto.createHmac('sha256', secret).update(dataB64).digest('hex');
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return null;
-  try {
-    if (!crypto.timingSafeEqual(a, b)) return null;
-    const parsed = JSON.parse(Buffer.from(dataB64, 'base64url').toString('utf8')) as AuthSessionData;
-    if (!parsed || typeof parsed.uid !== 'string' || !parsed.uid) return null;
-    if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function attachAuthSessionCookie(
-  req: Request,
-  res: Response,
-  session: Omit<AuthSessionData, 'exp'>,
-  ttlMs = 7 * 24 * 60 * 60 * 1000
-): void {
-  const payload: AuthSessionData = { ...session, exp: Date.now() + ttlMs };
-  const token = signAuthSession(payload);
-  const cookieStr = `lurk_auth=${encodeURIComponent(token)}; Path=/; HttpOnly; ${cookieSecurity(req)}; Max-Age=${Math.floor(ttlMs / 1000)}`;
-  appendSetCookieHeader(res, cookieStr);
-}
-
-export function clearAuthSessionCookie(req: Request, res: Response): void {
-  const cookieStr = `lurk_auth=; Path=/; HttpOnly; ${cookieSecurity(req)}; Max-Age=0`;
-  appendSetCookieHeader(res, cookieStr);
-}
-
 export function getUser(req: Request, res?: Response): LurkUser {
   if ((req as any)._lurkUser) return (req as any)._lurkUser;
-  const cookies = parseCookieHeader(req.headers.cookie);
   const ip = getEffectiveIp(req);
+
+  // A Genex account session always wins over the guest cookie.
+  const genex = readGenexSession(req);
+  if (genex) {
+    const authedUser: LurkUser = {
+      id: genex.user.id,
+      ip,
+      kind: 'user',
+      email: genex.user.email || undefined,
+      displayName: genex.user.name,
+      photoURL: genex.user.picture || undefined,
+      providerId: genex.user.provider,
+    };
+    (req as any)._lurkUser = authedUser;
+    return authedUser;
+  }
+
+  const cookies = parseCookieHeader(req.headers.cookie);
   const authorization = req.headers.authorization;
   const bearer = typeof authorization === 'string' && /^Bearer\s+/i.test(authorization)
     ? authorization.replace(/^Bearer\s+/i, '').trim()
     : '';
-  const rawAuthCookie = cookies['lurk_auth'] || (bearer.startsWith('auth.') ? bearer.slice(5) : '');
-  if (rawAuthCookie) {
-    const authSession = verifyAuthSession(rawAuthCookie);
-    if (authSession) {
-      const authedUser: LurkUser = {
-        id: authSession.uid,
-        ip,
-        kind: 'user',
-        email: authSession.email,
-        displayName: authSession.displayName,
-        photoURL: authSession.photoURL,
-        providerId: authSession.providerId,
-      };
-      (req as any)._lurkUser = authedUser;
-      return authedUser;
-    }
-  }
-
-  const rawCookie = cookies['lurk_uid'];
-  let uid: string | null = bearer && !bearer.startsWith('auth.') ? verifyUid(bearer) : null;
+  let uid: string | null = null;
   let isNewUid = false;
-  if (!uid && rawCookie) uid = verifyUid(rawCookie);
+  if (bearer) uid = verifyUid(bearer);
+  if (!uid && cookies['lurk_uid']) uid = verifyUid(cookies['lurk_uid']);
   if (!uid) {
     uid = crypto.randomUUID();
     isNewUid = true;

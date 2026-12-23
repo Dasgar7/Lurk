@@ -8,9 +8,10 @@ import type { AuthProviderView, GenexProviderId } from './types';
 interface AuthProviderButtonsProps {
   telegramSlotId: string;
   onUnavailable?: (provider: AuthProviderView) => void;
+  compact?: boolean;
 }
 
-export const AuthProviderButtons: React.FC<AuthProviderButtonsProps> = ({ telegramSlotId, onUnavailable }) => {
+export const AuthProviderButtons: React.FC<AuthProviderButtonsProps> = ({ telegramSlotId, onUnavailable, compact = false }) => {
   const { providers, signInWithProvider, completeTelegram, authActionLoading, loading } = useAuth();
   const methods = useMemo(
     () => mergeAuthProviders(providers, loading && providers.length === 0),
@@ -61,9 +62,8 @@ export const AuthProviderButtons: React.FC<AuthProviderButtonsProps> = ({ telegr
             <div key={provider.id} className="telegram-auth-row">
               {provider.enabled ? (
                 <>
-                  <div className="section-label">Continue with Telegram</div>
+                  {!compact && <div className="section-label">Continue with Telegram</div>}
                   <div id={telegramSlotId} className="telegram-slot" />
-                  <p className="muted tiny">The Telegram window comes from @{provider.botUsername || 'ZenVerifyBot'}.</p>
                 </>
               ) : (
                 <button
@@ -74,7 +74,7 @@ export const AuthProviderButtons: React.FC<AuthProviderButtonsProps> = ({ telegr
                 >
                   <TelegramLogo />
                   <span>Continue with Telegram</span>
-                  <em className="provider-tag">{providerActionLabel(provider) || 'Needs setup'}</em>
+                  {!compact && <em className="provider-tag">{providerActionLabel(provider) || 'Needs setup'}</em>}
                 </button>
               )}
             </div>
@@ -94,11 +94,11 @@ export const AuthProviderButtons: React.FC<AuthProviderButtonsProps> = ({ telegr
           >
             {busy ? <Loader2 size={18} className="spin" /> : <ProviderLogo id={provider.id} />}
             <span>Continue with {provider.label}</span>
-            {gated && <em className="provider-tag">{providerActionLabel(provider)}</em>}
+            {gated && !compact && <em className="provider-tag">{providerActionLabel(provider)}</em>}
           </button>
         );
       })}
-      {loading && providers.length === 0 && (
+      {loading && providers.length === 0 && !compact && (
         <div className="thinking-line">
           <span className="pulse-dot" /> Loading sign-in options...
         </div>

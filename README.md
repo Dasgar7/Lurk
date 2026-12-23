@@ -36,7 +36,7 @@ Lurk uses the shared Genex login. The backend exposes `/api/genex/auth/*`, and e
 
 Sign-in methods: Google, GitHub, Facebook, Telegram (`@ZenVerifyBot`), and a Worter OIDC slot. A method stays off until its server variables are present. Set all Genex secrets in the backend environment, not in the frontend.
 
-The full-screen sign-in page lives at `/login` (also `/auth` and `/signin`). It lists every method together, keeps unconfigured providers gated as Coming soon or Needs setup, and can be reused in other Genex apps through `src/auth`. Open it with `/login?returnTo=/your/path` to return to a same-origin page after sign-in. The in-app modal still opens for gated actions such as starting a build.
+The full-screen sign-in page lives at `/login` (also `/auth` and `/signin`). It shows the Genex logo, **Welcome to Genex**, and the five provider buttons. Unconfigured methods stay gated and do not start OAuth. Preview another app with `/login?app=Zen&logo=/zen-icon.svg`, or embed it with `/login?embed=1`. Open `/login?returnTo=/your/path` to return to a same-origin page after sign-in. The in-app modal still opens for gated actions such as starting a build.
 
 ## Checks
 

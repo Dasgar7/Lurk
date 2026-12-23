@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LURK_AUTH_BRANDING, resolveAuthBranding } from '../src/auth/branding';
+import { LURK_AUTH_BRANDING, readAuthPreviewFromSearch, resolveAuthBranding } from '../src/auth/branding';
 import { AUTH_PROVIDER_CATALOG, AUTH_PROVIDER_ORDER, mergeAuthProviders } from '../src/auth/providers';
 import {
   authPageHref,
@@ -66,11 +66,23 @@ describe('Auth page routing', () => {
 
 describe('Auth branding', () => {
   it('uses Lurk defaults and lets another app override the copy', () => {
-    expect(LURK_AUTH_BRANDING.appName).toBe('Lurk');
-    expect(resolveAuthBranding({ appName: 'Zen', title: 'Sign in to Zen' })).toMatchObject({
+    expect(LURK_AUTH_BRANDING.appName).toBe('Genex');
+    expect(LURK_AUTH_BRANDING.title).toBe('Welcome to Genex');
+    expect(LURK_AUTH_BRANDING.logoSrc).toBe('/genx-logo.png');
+    expect(LURK_AUTH_BRANDING.subtitle).toBe('');
+    expect(resolveAuthBranding({ appName: 'Zen', title: 'Welcome to Zen' })).toMatchObject({
       appName: 'Zen',
-      title: 'Sign in to Zen',
+      title: 'Welcome to Zen',
       logoSrc: LURK_AUTH_BRANDING.logoSrc,
     });
+  });
+
+  it('reads embed preview branding from query params', () => {
+    expect(readAuthPreviewFromSearch('?app=Zen&logo=/zen.svg&embed=1')).toEqual({
+      branding: { appName: 'Zen', logoAlt: 'Zen', title: 'Welcome to Zen', logoSrc: '/zen.svg' },
+      embed: true,
+    });
+    expect(readAuthPreviewFromSearch('?logo=https://evil.example/x.svg').branding.logoSrc).toBe('https://evil.example/x.svg');
+    expect(readAuthPreviewFromSearch('?logo=javascript:alert(1)').branding.logoSrc).toBeUndefined();
   });
 });

@@ -706,14 +706,14 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 .auth-logo { width: 20px; height: 20px; flex: 0 0 auto; }
 .auth-page-link { display: inline-flex; margin-top: 12px; font-size: 12.5px; }
 
-.auth-shell { overflow: auto; overflow-x: hidden; background: #212121; }
+.auth-shell { overflow: auto; overflow-x: hidden; background: #0d0d0d; }
 .auth-page {
-  --auth-bg: #212121;
+  --auth-bg: #0d0d0d;
   --auth-text: #f5f5f5;
   --auth-muted: #a3a3a3;
-  --auth-btn: #2a2a2a;
-  --auth-btn-hover: #323232;
-  --auth-btn-border: rgba(255, 255, 255, 0.1);
+  --auth-btn: #1a1a1a;
+  --auth-btn-hover: #242424;
+  --auth-btn-border: rgba(255, 255, 255, 0.12);
   min-height: 100dvh;
   display: flex;
   align-items: center;
@@ -766,14 +766,14 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   border: 1px solid var(--auth-btn-border);
   background: var(--auth-btn);
   color: var(--auth-text);
-  box-shadow: none;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 18px rgba(0, 0, 0, 0.28);
   font-size: 15.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 .auth-page .btn-oauth:hover:not(:disabled):not(.is-disabled) {
   background: var(--auth-btn-hover);
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 .auth-page .btn-oauth svg,
 .auth-page .btn-oauth .auth-logo,

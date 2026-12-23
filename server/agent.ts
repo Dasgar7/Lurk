@@ -9,6 +9,7 @@ import {
   type SmithFileCallbacks,
 } from './smithBuilder';
 import { callGnxSmith, removeLeadingRefusal } from './gnxSmithClient';
+import { DEFAULT_BUILD_MODEL } from './models';
 import {
   ensurePreviewToken,
   loadProject,
@@ -133,7 +134,7 @@ export interface BuildOptions {
 
 export async function runBuildAgent(options: BuildOptions): Promise<LurkProject> {
   const { uid, prompt, emit, signal } = options;
-  const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
+  const model = options.model || DEFAULT_BUILD_MODEL;
   const projectId = options.projectId || `prj_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
@@ -293,7 +294,7 @@ export async function runIterateAgent(options: {
   emit: AgentEmit;
 }): Promise<LurkProject> {
   const { uid, projectId, message, emit, signal } = options;
-  const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
+  const model = options.model || DEFAULT_BUILD_MODEL;
   const existing = loadProject(uid, projectId);
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');

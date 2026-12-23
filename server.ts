@@ -23,7 +23,7 @@ import {
   type LurkProject,
 } from './server/projects';
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
-import { publicCatalog, findModel } from './server/models';
+import { publicCatalog, findModel, DEFAULT_BUILD_MODEL } from './server/models';
 
 dotenv.config();
 
@@ -288,7 +288,8 @@ async function startServer() {
     res.json({
       ok: true,
       service: 'Lurk',
-      brain: 'GNX Smith',
+      brain: DEFAULT_BUILD_MODEL,
+      defaultBuilder: DEFAULT_BUILD_MODEL,
       smithUrl: config.gnxSmithUrl,
       smithReachable: smith.ok,
       smithStatus: smith.status ?? null,
@@ -431,7 +432,7 @@ async function startServer() {
     const projectId = typeof req.body?.projectId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(req.body.projectId) ? req.body.projectId : undefined;
     const sse = openSse(req, res);
     try {
-      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined;
+      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : DEFAULT_BUILD_MODEL;
       await runBuildAgent({ uid: user.id, prompt, projectId, model, signal: sse.signal, emit: sse.emit });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
@@ -460,7 +461,7 @@ async function startServer() {
     }
     const sse = openSse(req, res);
     try {
-      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined;
+      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : DEFAULT_BUILD_MODEL;
       await runIterateAgent({ uid: user.id, projectId, message, model, signal: sse.signal, emit: sse.emit });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
@@ -604,7 +605,9 @@ async function startServer() {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Lurk server running on http://0.0.0.0:${PORT}`);
+    console.log(`[Builder] default ${DEFAULT_BUILD_MODEL}`);
     console.log(`[GNX Smith] ${config.gnxSmithUrl} · free, no API key`);
+    console.log(`[Anthropic] ${process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY is set' : 'ANTHROPIC_API_KEY is missing; Opus 5.6 will fall back'}`);
     browserService.launch().catch(() => {});
   });
 

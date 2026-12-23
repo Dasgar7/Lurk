@@ -1,10 +1,10 @@
-# Lurk - Build apps, sites, tools and games with GNX Smith
+# Lurk - Build apps, sites, tools and games with Claude Opus 5.6
 
-Lurk is a free AI builder powered only by **GNX Smith** (Genex's small, free model on a chat-completions server at `https://smith-63p0.onrender.com`). Describe what you want, and Lurk plans it, writes a multi-file project, validates the code, tests it in a real Chromium browser, fixes issues it finds, and shows every step live.
+Lurk is an AI builder. The default model for building is **Claude Opus 5.6** (`claude-opus-5-6`) on the Anthropic Messages API. **GNX Smith** and the other catalog models stay available in the picker, and the builder still falls back through them if the chosen model does not answer. Describe what you want, and Lurk plans it, writes a multi-file project, validates the code, tests it in a real Chromium browser, fixes issues it finds, and shows every step live.
 
 ## What is inside
 
-- **GNX Smith only**: one model brain, no API keys, no other text providers. It retries 502/503 wake-ups (about 8 seconds, up to 5 attempts), streams answers, removes leading refusal phrases, and falls back to a deterministic planner if the small model is asleep.
+- **Claude Opus 5.6 by default**: builds and iterates with `claude-opus-5-6` when `ANTHROPIC_API_KEY` is set on the backend. GNX Smith still retries 502/503 wake-ups (about 8 seconds, up to 5 attempts), streams answers, and removes leading refusal phrases. The other catalog models remain selectable.
 - **Agent builder**: 19 working archetypes (todo, notes, expense tracker, calculator, pomodoro, habit tracker, quiz, weather, recipe, events, chat, landing page, portfolio, online store, snake, 2048, memory, tic-tac-toe, breakout). Every build produces `index.html`, `styles.css`, `app.js`, and `README.md`, runs code checks, tests in a real browser on desktop and phone widths, and repairs/retests once if needed.
 - **Real browser workspace**: address bar, tabs, back/forward/reload, new tab, desktop/tablet/phone viewports, click, type, key presses, screenshots, console logs, and failed-request inspection. The agent drives an isolated test page, so tests never touch your tabs or logins.
 - **Private per-user browser profile**: sign in to your own accounts on the visible page (never type passwords into chat). Cookies and local storage are saved per Lurk account, so the signed-in session persists and no other user can see it. "Clear browser data" wipes it.
@@ -28,7 +28,7 @@ npm run build
 npm start
 ```
 
-Environment variables are listed in `.env.example`. No AI provider keys are needed. Set `COOKIE_SECRET` and `GENEX_AUTH_SECRET` in production.
+Environment variables are listed in `.env.example`. Set `ANTHROPIC_API_KEY` on the backend so Claude Opus 5.6 can build. Optional catalog keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`) enable the other keyed models. Also set `COOKIE_SECRET` and `GENEX_AUTH_SECRET` in production.
 
 ## Genex Auth
 

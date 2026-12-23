@@ -55,7 +55,7 @@ export function sanitizeLogText(text: string): string {
   let out = text;
   if (config.cookieSecret.length >= 8) out = out.split(config.cookieSecret).join('[REDACTED_SECRET]');
   out = out.replace(/(?:Bearer\s+)[a-zA-Z0-9_\-.]{15,}/gi, 'Bearer [REDACTED_TOKEN]');
-  out = out.replace(/(?:sk_live_|sk_test_|AIzaSy)[a-zA-Z0-9_-]{10,}/g, '[REDACTED_API_KEY]');
+  out = out.replace(/(?:sk_live_|sk_test_|sk-ant-|AIzaSy)[a-zA-Z0-9_-]{10,}/g, '[REDACTED_API_KEY]');
   return out;
 }
 

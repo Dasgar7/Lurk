@@ -207,7 +207,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
 
   return (
-    <div className="home-view home-doc">
+    <div className={`home-view home-doc ${drawerOpen ? 'drawer-open' : ''}`}>
       <button
         type="button"
         className="home-scrim"

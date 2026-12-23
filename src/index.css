@@ -410,18 +410,23 @@ a {
 }
 .home-drawer.open { transform: translateX(0); visibility: visible; }
 .home-scrim {
+  /* Transparent click-catcher only. The dimming is done with a filter on the
+     page content, because a full-width fixed dark overlay makes Safari 26
+     paint its floating bottom bar in that dark color (black strip). */
   position: fixed;
-  /* Stop 1px above the bottom edge: a full-width fixed layer that touches the
-     bottom makes Safari 26 tint its floating bottom bar with the scrim color. */
-  top: 0;
-  right: 0;
-  bottom: 1px;
-  left: 0;
+  inset: 0;
   z-index: 40;
-  background: var(--scrim);
+  background: transparent;
   border: none;
   border-radius: 0;
-  transition: opacity 0.2s ease;
+}
+.home-view .home-topbar,
+.home-view .home-main {
+  transition: filter 0.2s ease;
+}
+.home-view.drawer-open .home-topbar,
+.home-view.drawer-open .home-main {
+  filter: brightness(0.55);
 }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 12px; }
 .drawer-actions { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }

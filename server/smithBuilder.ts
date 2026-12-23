@@ -164,7 +164,7 @@ async function askSmith(
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
         timeoutMs: options.timeoutMs ?? 150_000,
-        attempts: options.attempts ?? 3,
+        attempts: i === 0 ? (options.attempts ?? 3) : 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,
         signal: options.signal,

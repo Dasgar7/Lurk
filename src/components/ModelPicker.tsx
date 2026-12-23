@@ -95,6 +95,11 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ model, onChange, compa
 
   const current = models.find((m) => m.id === model) || models[0];
 
+  useEffect(() => {
+    if (!models.length) return;
+    if (!models.some((item) => item.id === model)) onChange(models[0].id);
+  }, [model, models, onChange]);
+
   return (
     <div className={`model-picker ${compact ? 'compact' : ''} ${open ? 'open' : ''}`} ref={rootRef}>
       <button

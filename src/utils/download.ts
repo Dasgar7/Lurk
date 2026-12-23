@@ -69,6 +69,7 @@ export function buildZip(files: ProjectFile[]): Uint8Array {
 }
 
 export function downloadProjectZip(project: Project): void {
+  if (!project.files.length) return;
   const bytes = buildZip(project.files);
   const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' });
   const url = URL.createObjectURL(blob);

@@ -119,6 +119,8 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   const loadingRef = useRef(false);
   const autoOpenedRef = useRef(false);
   const lastRefreshRef = useRef(refreshSignal);
+  const pendingRefreshRef = useRef(false);
+  const requestSeqRef = useRef(0);
   const projectIdRef = useRef(project.id);
   projectIdRef.current = project.id;
 
@@ -134,19 +136,21 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   }, []);
 
   const run = useCallback(async (path: string, body: Record<string, unknown> = {}) => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     setError(null);
     try {
       const next = await apiJson<BrowserState>(path, { method: 'POST', body: JSON.stringify(body) });
-      applyState(next);
+      if (seq === requestSeqRef.current) applyState(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The browser request failed.');
+      if (seq === requestSeqRef.current) setError(err instanceof Error ? err.message : 'The browser request failed.');
     } finally {
-      setBusy(false);
+      if (seq === requestSeqRef.current) setBusy(false);
     }
   }, [applyState]);
 
   const openProject = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setBusy(true);
     setError(null);
     try {
@@ -154,11 +158,11 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
         method: 'POST',
         body: JSON.stringify({ action: 'project', projectId: projectIdRef.current }),
       });
-      applyState(next);
+      if (seq === requestSeqRef.current) applyState(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open the project in the browser.');
+      if (seq === requestSeqRef.current) setError(err instanceof Error ? err.message : 'Could not open the project in the browser.');
     } finally {
-      setBusy(false);
+      if (seq === requestSeqRef.current) setBusy(false);
     }
   }, [applyState]);
 
@@ -199,14 +203,21 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
   }, []);
 
   useEffect(() => {
-    // Only react to a refresh signal that arrives after this pane has finished booting.
     if (refreshSignal === lastRefreshRef.current) return;
     lastRefreshRef.current = refreshSignal;
-    if (!bootedRef.current) return;
-    void apiJson<BrowserState>('/api/browser/state', { credentials: 'include' })
-      .then((next) => applyState(next))
-      .catch(() => undefined);
-  }, [refreshSignal, applyState]);
+    if (!bootedRef.current) {
+      pendingRefreshRef.current = true;
+      return;
+    }
+    void openProject();
+  }, [refreshSignal, openProject]);
+
+  useEffect(() => {
+    if (!booting && bootedRef.current && pendingRefreshRef.current) {
+      pendingRefreshRef.current = false;
+      void openProject();
+    }
+  }, [booting, openProject]);
 
   const activeTab = state?.tabs.find((t) => t.id === state.activeTabId) || null;
   const snapshot = state?.snapshot || null;
@@ -251,6 +262,7 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
     void run('/api/browser/action', { action: 'type', text, tabId: state?.activeTabId || undefined });
   };
 
+  const consoleLogs = snapshot?.consoleLogs || [];
   const totalProblems = (snapshot?.consoleErrors.length || 0) + (snapshot?.networkFailures.length || 0);
 
   if (booting && !state) {
@@ -389,16 +401,16 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ project, refreshSignal
       {devtoolsOpen && (
         <div className="devtools">
           <div className="devtools-col">
-            <div className="devtools-title">Console errors ({snapshot?.consoleErrors.length || 0})</div>
-            {snapshot?.consoleErrors.length ? (
-              snapshot.consoleErrors.slice().reverse().map((entry) => (
-                <div key={entry.id} className="devtools-entry error">
+            <div className="devtools-title">Console ({consoleLogs.length})</div>
+            {consoleLogs.length ? (
+              consoleLogs.slice().reverse().map((entry) => (
+                <div key={entry.id} className={`devtools-entry ${entry.type === 'error' ? 'error' : ''}`}>
                   <span className="devtools-text">{entry.text}</span>
                   {entry.location && <span className="devtools-loc">{entry.location}</span>}
                 </div>
               ))
             ) : (
-              <p className="muted small">No console errors.</p>
+              <p className="muted small">No console messages yet.</p>
             )}
           </div>
           <div className="devtools-col">

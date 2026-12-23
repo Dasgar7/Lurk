@@ -81,6 +81,21 @@ function finalizeAssistant(messages: ChatMessage[], assistantId: string, patch: 
   return messages.map((m) => (m.id === assistantId ? { ...m, ...patch, streaming: false } : m));
 }
 
+function mergeFileEvent(files: ProjectFile[], incoming: { path?: string; language?: string; content?: string }): ProjectFile[] {
+  if (!incoming?.path) return files;
+  const nextFile: ProjectFile = {
+    path: incoming.path,
+    language: (['html', 'css', 'javascript', 'json', 'markdown', 'plaintext'].includes(String(incoming.language))
+      ? incoming.language
+      : 'plaintext') as ProjectFile['language'],
+    content: typeof incoming.content === 'string' ? incoming.content : files.find((file) => file.path === incoming.path)?.content || '',
+    updatedAt: Date.now(),
+  };
+  const index = files.findIndex((file) => file.path === incoming.path);
+  if (index === -1) return [...files, nextFile];
+  return files.map((file, i) => (i === index ? { ...file, ...nextFile, content: nextFile.content || file.content } : file));
+}
+
 function createPlaceholderProject(id: string, prompt: string): Project {
   const now = Date.now();
   const name = titleFromPrompt(prompt);
@@ -205,7 +220,7 @@ const LurkApp: React.FC = () => {
     }
   }, []);
 
-  const persistProject = useCallback(async (project: Project): Promise<void> => {
+  const persistProject = useCallback(async (project: Project): Promise<boolean> => {
     try {
       const data = await apiJson<{ project: Project }>(`/api/projects/${encodeURIComponent(project.id)}`, {
         method: 'PUT',
@@ -219,8 +234,10 @@ const LurkApp: React.FC = () => {
           previewToken: p.previewToken || data.project.previewToken,
         }));
       }
+      return true;
     } catch (error) {
       showToast(error instanceof Error ? `Could not sync to the server: ${error.message}` : 'Could not sync to the server. Changes are kept on this device.');
+      return false;
     }
   }, [mutateProject, showToast]);
 
@@ -236,6 +253,7 @@ const LurkApp: React.FC = () => {
       // Signed out: show no projects and drop any stale guest cache.
       prevCacheKeyRef.current = nextKey;
       cacheKeyRef.current = nextKey;
+      initialLoadedRef.current = false;
       abortRef.current?.abort();
       abortRef.current = null;
       setProjects([]);
@@ -253,6 +271,9 @@ const LurkApp: React.FC = () => {
 
     let local = readCache(nextKey);
 
+    if (prevKey && prevKey !== nextKey) {
+      initialLoadedRef.current = false;
+    }
     if (prevKey && prevKey !== nextKey && (viewRef.current === 'workspace' || viewRef.current === 'projects')) {
       abortRef.current?.abort();
       setCurrentOnly(null);
@@ -411,9 +432,12 @@ const LurkApp: React.FC = () => {
             messages: p.messages.map((m) => (m.id === assistantId ? { ...m, steps: upsertStep(m.steps, step) } : m)),
           }));
           if (step.type === 'browser' && step.status !== 'running') setRefreshSignal((n) => n + 1);
+        } else if (event.type === 'file' && event.file) {
+          mutateProject(id, (p) => ({ ...p, files: mergeFileEvent(p.files, event.file) }));
         } else if (event.type === 'preview' && typeof event.path === 'string') {
           previewPath = event.path;
           mutateProject(id, (p) => ({ ...p, previewPath: event.path, previewToken: tokenFromPreviewPath(event.path) || p.previewToken }));
+          setRefreshSignal((n) => n + 1);
         } else if (event.type === 'result' && event.project) {
           const result = event.project as Project;
           const cur = currentProjectRef.current;
@@ -438,7 +462,7 @@ const LurkApp: React.FC = () => {
             return {
               ...m,
               stopped: true,
-              content: m.content ? `${m.content}\n\nStopped by you.` : 'Stopped by you. Nothing was saved yet. Send it again when you are ready.',
+              content: m.content ? `${m.content}\n\nStopped by you.` : 'Stopped by you. If files were already written, they stay in this project. Send it again when you are ready.',
               steps: (m.steps || []).map((s) => (s.status === 'running' ? { ...s, status: 'error', detail: 'Stopped by you.' } : s)),
             };
           }),
@@ -474,9 +498,12 @@ const LurkApp: React.FC = () => {
             messages: p.messages.map((m) => (m.id === assistantId ? { ...m, steps: upsertStep(m.steps, step) } : m)),
           }));
           if (step.type === 'browser' && step.status !== 'running') setRefreshSignal((n) => n + 1);
+        } else if (event.type === 'file' && event.file) {
+          mutateProject(projectId, (p) => ({ ...p, files: mergeFileEvent(p.files, event.file) }));
         } else if (event.type === 'preview' && typeof event.path === 'string') {
           previewPath = event.path;
           mutateProject(projectId, (p) => ({ ...p, previewPath: event.path, previewToken: tokenFromPreviewPath(event.path) || p.previewToken }));
+          setRefreshSignal((n) => n + 1);
         } else if (event.type === 'result' && event.project) {
           const result = event.project as Project;
           const curNow = currentProjectRef.current;
@@ -629,7 +656,9 @@ const LurkApp: React.FC = () => {
       writeCache(cacheKeyRef.current, merged);
       return merged;
     });
-    void persistProject(next);
+    void persistProject(next).then((ok) => {
+      if (ok) setRefreshSignal((n) => n + 1);
+    });
   }, [persistProject, setCurrentOnly]);
 
   if (isAuthPath(path)) {

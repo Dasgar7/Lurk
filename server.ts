@@ -24,6 +24,7 @@ import {
 } from './server/projects';
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
 import { publicCatalog, findModel } from './server/models';
+import { injectPreviewRuntime } from './server/previewRuntime';
 
 dotenv.config();
 
@@ -95,6 +96,19 @@ function openSse(req: Request, res: Response): { emit: (event: Record<string, un
   };
 }
 
+function inferFileLanguage(filePath: string, given: unknown): 'html' | 'css' | 'javascript' | 'json' | 'markdown' | 'plaintext' {
+  if (['html', 'css', 'javascript', 'json', 'markdown', 'plaintext'].includes(String(given))) {
+    return given as 'html' | 'css' | 'javascript' | 'json' | 'markdown' | 'plaintext';
+  }
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'html';
+  if (lower.endsWith('.css')) return 'css';
+  if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'javascript';
+  if (lower.endsWith('.json')) return 'json';
+  if (lower.endsWith('.md')) return 'markdown';
+  return 'plaintext';
+}
+
 function normalizeProjectInput(body: any, uid: string, id: string, existing: LurkProject | null): LurkProject | null {
   if (!body || typeof body !== 'object') return null;
   const files = Array.isArray(body.files) ? body.files : existing?.files;
@@ -105,7 +119,7 @@ function normalizeProjectInput(body: any, uid: string, id: string, existing: Lur
     .slice(0, 80)
     .map((f: any) => ({
       path: String(f.path).replace(/^\/+/, '').slice(0, 160),
-      language: ['html', 'css', 'javascript', 'json', 'markdown', 'plaintext'].includes(f.language) ? f.language : 'plaintext',
+      language: inferFileLanguage(String(f.path), f.language),
       content: String(f.content).slice(0, 1_500_000),
       updatedAt: typeof f.updatedAt === 'number' ? f.updatedAt : now,
     }));
@@ -270,7 +284,7 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.send(file.content);
+    res.send(ext === 'html' || ext === 'htm' ? injectPreviewRuntime(file.content) : file.content);
   };
   app.get('/api/preview/:token', servePreview);
   app.get('/api/preview/:token/*', servePreview);

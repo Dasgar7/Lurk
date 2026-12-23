@@ -1129,7 +1129,30 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   background: #fff;
   box-shadow: var(--shadow-md);
 }
-.preview-phone .preview-frame { width: 390px; max-width: 100%; height: 760px; flex: 0 0 auto; border-radius: 24px; }
+.preview-phone .preview-frame,
+.preview-mobile .preview-frame { width: 390px; max-width: 100%; height: 760px; flex: 0 0 auto; border-radius: 24px; }
+.preview-tablet .preview-frame { width: 768px; max-width: 100%; height: 900px; flex: 0 0 auto; border-radius: 18px; }
+.preview-tab-pane { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.pane-hidden { display: none !important; }
+.preview-toolbar { gap: 10px; }
+.preview-error-banner { margin: 8px 12px 0; }
+.preview-error-banner .btn { margin-left: auto; }
+.preview-console { max-height: 180px; }
+.preview-stage { position: relative; }
+.preview-busy {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(16, 16, 17, 0.78);
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+}
+.file-tree { display: flex; align-items: center; gap: 5px; overflow-x: auto; max-width: 100%; padding-bottom: 1px; }
+.file-chip.entry { border-color: var(--primary); }
+.file-card.entry { border-color: var(--primary); }
 .preview-empty {
   flex: 1 1 auto;
   display: flex;
@@ -1549,7 +1572,9 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   .msg-bubble.assistant { width: 100%; }
   .preview-stage { padding: 8px; }
   .preview-frame { min-height: 0; height: 100%; border-radius: 10px; }
-  .preview-phone .preview-frame { height: 700px; border-radius: 20px; }
+  .preview-phone .preview-frame,
+  .preview-mobile .preview-frame { height: 700px; border-radius: 20px; }
+  .preview-tablet .preview-frame { width: 100%; height: 100%; }
   .browser-pane { height: auto; min-height: 100%; }
   .browser-tab-pane { background: var(--bg); }
   .browser-stage { overflow: visible; flex: 0 0 auto; align-items: flex-start; padding: 9px; }
@@ -1856,7 +1881,7 @@ html.home-doc .home-main > * {
 }
 .home-composer { position: relative; }
 .home-composer .model-picker { position: static; }
-.home-composer .model-picker-menu { left: auto; right: 0; }
+.home-composer .model-picker-menu { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; max-height: min(280px, calc(100dvh - 540px)); }
 .ws-composer .model-picker-menu { bottom: calc(100% + 8px); }
 .model-picker-title {
   padding: 6px 10px 4px;

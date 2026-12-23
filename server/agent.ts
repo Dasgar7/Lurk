@@ -5,6 +5,7 @@ import {
   editProjectFilesWithSmith,
   generateProjectFilesWithSmith,
   planWithSmith,
+  projectKind,
   SmithBuildError,
   type SmithFileCallbacks,
 } from './smithBuilder';
@@ -47,7 +48,11 @@ interface TestOutcome {
   mobileOverflow?: number;
 }
 
-async function runBrowserTest(uid: string, previewUrl: string, _spec: ProjectSpec): Promise<TestOutcome> {
+function formatLogError(entry: { text: string; location?: string }): string {
+  return entry.location ? `${entry.text} (${entry.location})` : entry.text;
+}
+
+async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpec): Promise<TestOutcome> {
   const checks: string[] = [];
   const errors: string[] = [];
   let mobileOverflow = 0;
@@ -62,19 +67,30 @@ async function runBrowserTest(uid: string, previewUrl: string, _spec: ProjectSpe
       if (!title) errors.push('The page has no title.');
       if (bodyText.length < 20) errors.push('The page rendered with almost no visible text.');
       checks.push('Page loaded with visible content');
-      const controls = await page.locator('button, input, textarea, select, a').count().catch(() => 0);
+      const controls = await page.locator('button, input, textarea, select, a, canvas').count().catch(() => 0);
       if (controls > 0) {
         checks.push(`Page has ${controls} interactive controls`);
       } else {
         checks.push('Page has no interactive controls');
       }
-      await page.waitForTimeout(180);
+      if (projectKind(spec.archetype) === 'game') {
+        const canvasCount = await page.locator('canvas').count().catch(() => 0);
+        if (canvasCount > 0) checks.push('Game canvas is present');
+        else errors.push('The game preview has no canvas playfield.');
+      }
+      await page.waitForTimeout(220);
       const consoleErrors = ub.logEntries.filter((l) => l.type === 'error');
-      if (consoleErrors.length) errors.push(`Console error: ${consoleErrors[0].text.slice(0, 200)}`);
-      else checks.push('No console errors');
+      if (consoleErrors.length) {
+        for (const entry of consoleErrors.slice(0, 6)) {
+          errors.push(`Console error: ${formatLogError(entry).slice(0, 500)}`);
+        }
+      } else checks.push('No console errors');
       const assetFailures = ub.networkEntries.filter((n) => n.status && n.url.startsWith('http://127.0.0.1') && n.status >= 400);
-      if (assetFailures.length) errors.push(`Failed request: ${assetFailures[0].url} (${assetFailures[0].status})`);
-      else checks.push('No failed app requests');
+      if (assetFailures.length) {
+        for (const failure of assetFailures.slice(0, 4)) {
+          errors.push(`Failed request: ${failure.url} (${failure.status})`);
+        }
+      } else checks.push('No failed app requests');
       await page.setViewportSize({ width: 390, height: 844 }).catch(() => {});
       await page.waitForTimeout(280);
       mobileOverflow = await page
@@ -92,15 +108,45 @@ async function runBrowserTest(uid: string, previewUrl: string, _spec: ProjectSpe
   return { ran: true, passed: errors.length === 0, checks, errors, mobileOverflow };
 }
 
-function buildSummary(spec: ProjectSpec, test: TestOutcome, repairCount: number): string {
-  const files = 'index.html, styles.css, app.js, README.md';
+function fileList(files: ProjectFile[]): string {
+  return files.map((file) => file.path).join(', ');
+}
+
+function buildSummary(spec: ProjectSpec, files: ProjectFile[], test: TestOutcome, repairCount: number): string {
   const checks = test.ran
     ? test.passed
       ? 'It passed the real-browser test on desktop and phone.'
       : `The browser check found: ${test.errors.join(' ')}`
     : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`;
-  const repair = repairCount > 0 ? ` GNX Smith fixed ${repairCount} issue${repairCount === 1 ? '' : 's'} during the run.` : '';
-  return `Built **${spec.name}** with GNX Smith, which wrote ${files}. ${checks}${repair}\n\nOpen the **Browser** tab to try it, and chat here to change anything.`;
+  const repair = repairCount > 0 ? ` GNX Smith repaired the project ${repairCount} time${repairCount === 1 ? '' : 's'} during the run.` : '';
+  return `Built **${spec.name}** with GNX Smith, which wrote ${fileList(files)}. ${checks}${repair}\n\nOpen the **Preview** tab to try it, and chat here to change anything.`;
+}
+
+function emitFiles(emit: AgentEmit, files: ProjectFile[]): void {
+  for (const file of files) {
+    emit({
+      type: 'file',
+      file: { path: file.path, language: file.language, lines: file.content.split('\n').length, content: file.content },
+    });
+  }
+}
+
+async function repairFromBrowserErrors(options: {
+  files: ProjectFile[];
+  spec: ProjectSpec;
+  errors: string[];
+  extra?: string;
+  model?: string;
+  signal?: AbortSignal;
+}): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
+  const report = [
+    'The live preview failed. Fix every problem below and keep the project complete.',
+    options.extra || '',
+    ...options.errors.map((error) => `- ${error}`),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return editProjectFilesWithSmith(options.files, report, options.spec, { model: options.model, signal: options.signal });
 }
 
 function assistantMessage(content: string, steps: AgentStep[], spec: ProjectSpec, files: ProjectFile[]): ChatMessage {
@@ -188,14 +234,12 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   }
   let files = result.files;
   let validation = result.validation;
-  for (const file of files) {
-    emit({ type: 'file', file: { path: file.path, language: file.language, lines: file.content.split('\n').length } });
-  }
+  emitFiles(emit, files);
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
     label: validation.ok ? `GNX Smith wrote ${files.length} project files` : 'GNX Smith wrote files but checks found issues',
-    detail: validation.ok ? 'index.html · styles.css · app.js · README.md' : validation.errors.join(' '),
+    detail: validation.ok ? fileList(files) : validation.errors.join(' '),
   });
 
   const checkStep = makeStep('check', 'Checking the code GNX Smith wrote', 'test');
@@ -233,50 +277,57 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   let test = await runBrowserTest(uid, internalPreviewUrl(token), spec);
   let repairCount = 0;
 
-  if (!test.passed) {
-    repairCount = 1;
-    const fixStep = makeStep('fix', 'GNX Smith is fixing issues found by the browser', 'fix');
+  if (test.ran && !test.passed) {
+    const fixStep = makeStep('fix', 'GNX Smith is fixing issues found by the preview', 'fix');
     pushStep(fixStep);
-    updateStep({ ...fixStep, detail: test.errors.join(' ') });
-    try {
-      const repaired = await generateProjectFilesWithSmith(
-        { ...spec, prompt: `${spec.prompt}\nThe browser test found these problems: ${test.errors.join(' ')}` },
-        { model, signal }
-      );
-      if (repaired.files.some((f) => f.content.trim())) {
-        files = repaired.files;
-        validation = repaired.validation;
-        project.files = files;
-        project.updatedAt = Date.now();
-        ensurePreviewToken(uid, project);
-        saveProject(uid, project);
-        token = ensurePreviewToken(uid, project);
-        test = await runBrowserTest(uid, internalPreviewUrl(token), spec);
+    for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
+      repairCount = attempt;
+      updateStep({ ...fixStep, detail: test.errors.join(' ') });
+      try {
+        const repaired = await repairFromBrowserErrors({ files, spec, errors: test.errors, model, signal });
+        if (repaired.files.some((f) => f.content.trim())) {
+          files = repaired.files;
+          validation = repaired.validation;
+          project.files = files;
+          project.updatedAt = Date.now();
+          ensurePreviewToken(uid, project);
+          saveProject(uid, project);
+          emitFiles(emit, files);
+          emit({ type: 'preview', path: previewPath(project, uid) });
+          token = ensurePreviewToken(uid, project);
+          test = await runBrowserTest(uid, internalPreviewUrl(token), spec);
+        }
+      } catch (error) {
+        updateStep({ ...fixStep, status: 'error', label: 'GNX Smith could not repair the app', detail: errorText(error) });
+        break;
       }
-    } catch (error) {
-      updateStep({ ...fixStep, status: 'error', label: 'GNX Smith could not repair the app', detail: errorText(error) });
     }
     updateStep({
       ...fixStep,
       status: test.passed ? 'done' : 'error',
       label: test.passed ? 'GNX Smith fixed it and re-tested' : 'Still needs attention',
-      detail: test.passed ? 'GNX Smith rewrote the files and the second browser pass succeeded.' : test.errors.join(' '),
+      detail: test.passed ? 'The preview errors were repaired and the next browser pass succeeded.' : test.errors.join(' '),
     });
   }
 
   updateStep({
     ...testStep,
-    status: test.passed ? 'done' : 'error',
-    label: test.passed ? 'Browser tests passed on desktop & phone' : 'Browser test found issues',
+    status: !test.ran || test.passed ? 'done' : 'error',
+    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test skipped',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
 
-  const doneStep = makeStep('done', 'Project is ready', 'success');
-  pushStep({ ...doneStep, status: 'done', detail: 'Browser, files, and code are ready.' });
+  const ready = validation.ok && (!test.ran || test.passed);
+  const doneStep = makeStep('done', ready ? 'Project is ready' : 'Project saved with remaining issues', ready ? 'success' : 'error');
+  pushStep({
+    ...doneStep,
+    status: ready ? 'done' : 'error',
+    detail: ready ? 'Preview, files, and code are ready.' : [...validation.errors, ...test.errors].slice(0, 4).join(' '),
+  });
 
   project.files = files;
   project.updatedAt = Date.now();
-  const reply = buildSummary(spec, test, repairCount);
+  const reply = buildSummary(spec, files, test, repairCount);
   project.messages.push(assistantMessage(reply, steps, spec, files));
   ensurePreviewToken(uid, project);
   saveProject(uid, project);
@@ -336,9 +387,7 @@ export async function runIterateAgent(options: {
     label: 'Change planned',
     detail: 'GNX Smith applied your change to the project files.',
   });
-  for (const file of files) {
-    emit({ type: 'file', file: { path: file.path, language: file.language, lines: file.content.split('\n').length } });
-  }
+  emitFiles(emit, files);
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
@@ -359,46 +408,60 @@ export async function runIterateAgent(options: {
   const previewUrl = internalPreviewUrl(ensurePreviewToken(uid, updated));
   let test = await runBrowserTest(uid, previewUrl, existing.spec);
   let repairCount = 0;
-  if (!test.passed) {
-    repairCount = 1;
-    const fixStep = makeStep('fix', 'GNX Smith is fixing issues found by the browser', 'fix');
+  if (test.ran && !test.passed) {
+    const fixStep = makeStep('fix', 'GNX Smith is fixing issues found by the preview', 'fix');
     pushStep(fixStep);
-    updateStep({ ...fixStep, detail: test.errors.join(' ') });
-    try {
-      const repaired = await generateProjectFilesWithSmith(
-        { ...existing.spec, prompt: `${existing.prompt}\nChange request: ${message}\nThe browser test found these problems: ${test.errors.join(' ')}` },
-        { signal }
-      );
-      if (repaired.files.some((f) => f.content.trim())) {
-        files = repaired.files;
-        validation = repaired.validation;
-        updated.files = files;
-        updated.updatedAt = Date.now();
-        ensurePreviewToken(uid, updated);
-        saveProject(uid, updated);
-        test = await runBrowserTest(uid, internalPreviewUrl(ensurePreviewToken(uid, updated)), existing.spec);
+    for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
+      repairCount = attempt;
+      updateStep({ ...fixStep, detail: test.errors.join(' ') });
+      try {
+        const repaired = await repairFromBrowserErrors({
+          files,
+          spec: existing.spec,
+          errors: test.errors,
+          extra: `Original change request: ${message}`,
+          model,
+          signal,
+        });
+        if (repaired.files.some((f) => f.content.trim())) {
+          files = repaired.files;
+          validation = repaired.validation;
+          updated.files = files;
+          updated.updatedAt = Date.now();
+          ensurePreviewToken(uid, updated);
+          saveProject(uid, updated);
+          emitFiles(emit, files);
+          emit({ type: 'preview', path: previewPath(updated, uid) });
+          test = await runBrowserTest(uid, internalPreviewUrl(ensurePreviewToken(uid, updated)), existing.spec);
+        }
+      } catch (error) {
+        updateStep({ ...fixStep, status: 'error', label: 'GNX Smith could not repair the app', detail: errorText(error) });
+        break;
       }
-    } catch (error) {
-      updateStep({ ...fixStep, status: 'error', label: 'GNX Smith could not repair the app', detail: errorText(error) });
     }
     updateStep({
       ...fixStep,
       status: test.passed ? 'done' : 'error',
       label: test.passed ? 'GNX Smith fixed and re-tested' : 'Still needs attention',
-      detail: test.passed ? 'Second browser pass succeeded.' : test.errors.join(' '),
+      detail: test.passed ? 'The preview errors were repaired and the next browser pass succeeded.' : test.errors.join(' '),
     });
   }
   updateStep({
     ...testStep,
-    status: test.passed ? 'done' : 'error',
-    label: test.passed ? 'Browser tests passed on desktop & phone' : 'Browser test found issues',
+    status: !test.ran || test.passed ? 'done' : 'error',
+    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test skipped',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
-  updateStep({ ...makeStep('done', 'Update is ready', 'success'), status: 'done' });
+  const ready = validation.ok && (!test.ran || test.passed);
+  updateStep({
+    ...makeStep('done', ready ? 'Update is ready' : 'Update saved with remaining issues', ready ? 'success' : 'error'),
+    status: ready ? 'done' : 'error',
+    detail: ready ? 'Preview, files, and code are ready.' : [...validation.errors, ...test.errors].slice(0, 4).join(' '),
+  });
 
   updated.files = files;
   updated.updatedAt = Date.now();
-  const reply = `GNX Smith updated **${existing.name}** for you. ${test.passed ? 'It passed the browser test again on desktop and phone.' : `The browser check found: ${test.errors.join(' ')}`}${repairCount ? ' It repaired and re-tested once.' : ''}\n\nOpen the **Browser** tab to see the change.`;
+  const reply = `GNX Smith updated **${existing.name}** for you. ${test.passed ? 'It passed the browser test again on desktop and phone.' : test.ran ? `The browser check found: ${test.errors.join(' ')}` : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`}${repairCount ? ` It repaired and re-tested ${repairCount} time${repairCount === 1 ? '' : 's'}.` : ''}\n\nOpen the **Preview** tab to see the change.`;
   updated.messages.push(
     { id: newId('msg'), role: 'user', content: message, timestamp: Date.now() },
     assistantMessage(reply, steps, existing.spec, files)

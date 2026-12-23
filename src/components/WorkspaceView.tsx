@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   Home,
   ArrowUp,
   Check,
@@ -16,6 +15,7 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  MonitorPlay,
   Moon,
   Pencil,
   Sparkles,
@@ -32,9 +32,10 @@ import { ModelPicker } from './ModelPicker';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import { BrowserPane } from './BrowserPane';
+import { PreviewPane, type PreviewIssue } from './PreviewPane';
 import type { EffectiveTheme } from '../utils/theme';
 
-type WorkspaceTab = 'browser' | 'code' | 'files';
+type WorkspaceTab = 'preview' | 'browser' | 'code' | 'files';
 type MobileTab = 'chat' | WorkspaceTab;
 
 interface WorkspaceViewProps {
@@ -131,7 +132,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onToggleTheme,
   onOpenAccount,
 }) => {
-  const [tab, setTab] = useState<WorkspaceTab>('browser');
+  const [tab, setTab] = useState<WorkspaceTab>('preview');
   const [mobileTab, setMobileTab] = useState<MobileTab>('chat');
   const [prompt, setPrompt] = useState('');
   const [selectedPath, setSelectedPath] = useState(project.files[0]?.path || 'index.html');
@@ -167,11 +168,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   }, [project.updatedAt]);
 
-  // When an agent build finishes, open the real browser on the result.
+  // When an agent build finishes, open the live preview on the result.
   useEffect(() => {
     if (wasBusyRef.current && !isBusy) {
-      setTab('browser');
-      setMobileTab('browser');
+      setTab('preview');
+      setMobileTab('preview');
     }
     wasBusyRef.current = isBusy;
   }, [isBusy]);
@@ -235,6 +236,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     } catch {
       // ignore
     }
+  };
+
+  const fixPreviewErrors = (issues: PreviewIssue[]) => {
+    if (!issues.length || isBusy) return;
+    const report = issues
+      .slice(0, 6)
+      .map((issue, index) => `${index + 1}. ${issue.message}${issue.filename ? ` (${issue.filename}${issue.lineno ? `:${issue.lineno}` : ''})` : ''}${issue.stack ? `\n${issue.stack}` : ''}`)
+      .join('\n\n');
+    onIterate(`The live preview threw these errors. Fix them and keep the project working:\n\n${report}`);
   };
 
   const applyCodeEdit = (code: string, path: string, language: string) => {
@@ -316,11 +326,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <div className="thinking-line"><span className="pulse-dot" /> GNX Smith is thinking…</div>
                   ) : null}
                   {message.preview && (
-                    <button type="button" className="preview-result-btn" onClick={() => openTab('browser')}>
-                      <Globe size={16} />
+                    <button type="button" className="preview-result-btn" onClick={() => openTab('preview')}>
+                      <MonitorPlay size={16} />
                       <span>
                         <strong>{message.preview.name}</strong>
-                        <small>{message.preview.files} files ready · open in browser</small>
+                        <small>{message.preview.files} files ready · open live preview</small>
                       </span>
                     </button>
                   )}
@@ -382,6 +392,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <section className={`ws-main-pane ${mobileTab !== 'chat' ? 'mobile-active' : ''}`} aria-label="Project workspace">
           <div className="ws-tabs" role="tablist" aria-label="Workspace views">
             {([
+              { id: 'preview', label: 'Preview', icon: <MonitorPlay size={16} /> },
               { id: 'browser', label: 'Browser', icon: <Globe size={16} /> },
               { id: 'code', label: 'Code', icon: <Code2 size={16} /> },
               { id: 'files', label: 'Files', icon: <Files size={16} /> },
@@ -396,27 +407,28 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               >
                 {item.icon}
                 <span>{item.label}</span>
-                {item.id === 'browser' && <span className="tab-live-dot" title="Real browser" />}
+                {item.id === 'preview' && <span className="tab-live-dot" title="Live preview" />}
               </button>
             ))}
           </div>
 
           <div className="ws-panel">
-            {tab === 'browser' && (
-              <div className="browser-tab-pane">
-                <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />
-              </div>
-            )}
+            <div className={`preview-tab-pane ${tab === 'preview' ? '' : 'pane-hidden'}`}>
+              <PreviewPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} onFixErrors={fixPreviewErrors} />
+            </div>
+            <div className={`browser-tab-pane ${tab === 'browser' ? '' : 'pane-hidden'}`}>
+              <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />
+            </div>
 
             {tab === 'code' && (
               <div className="code-pane">
                 <div className="pane-toolbar">
-                  <div className="file-chips" role="tablist" aria-label="Project files">
+                  <div className="file-tree" role="tablist" aria-label="Project files">
                     {project.files.map((file) => (
                       <button
                         key={file.path}
                         type="button"
-                        className={`file-chip ${selectedPath === file.path ? 'active' : ''}`}
+                        className={`file-chip ${selectedPath === file.path ? 'active' : ''} ${file.path === 'index.html' ? 'entry' : ''}`}
                         onClick={() => pickFile(file.path)}
                       >
                         <FileCode2 size={13} />
@@ -432,7 +444,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <span className="hide-xs">{copiedPath === selectedFile.path ? 'Copied' : 'Copy all'}</span>
                       </button>
                     )}
-                    <button type="button" className="btn btn-primary btn-sm" disabled={!dirty} onClick={saveDraft}>
+                    <button type="button" className="btn btn-sm" onClick={() => openTab('preview')}>
+                      Preview
+                    </button>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={!dirty || isBusy} onClick={saveDraft}>
                       Save
                     </button>
                   </div>
@@ -451,6 +466,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     autoComplete="off"
                     aria-label={`Edit ${selectedPath}`}
                     wrap="off"
+                    disabled={isBusy}
                   />
                 </div>
                 <div className="code-status">
@@ -473,10 +489,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 </div>
                 <div className="file-list">
                   {project.files.map((file) => (
-                    <article key={file.path} className="file-card">
+                    <article key={file.path} className={`file-card ${file.path === 'index.html' ? 'entry' : ''}`}>
                       <div className="file-card-icon"><FileCode2 size={19} /></div>
                       <div className="grow min-w-0">
-                        <div className="strong truncate">{file.path}</div>
+                        <div className="strong truncate">{file.path}{file.path === 'index.html' ? ' · entry' : ''}</div>
                         <div className="muted tiny">{file.language} · {formatBytes(file.content.length)} · {file.content.split('\n').length} lines</div>
                       </div>
                       <div className="row gap-1">
@@ -510,6 +526,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           {isBusy && <span className="pulse-dot nav-pulse" />}
         </button>
         {([
+          { id: 'preview', label: 'Preview', icon: <MonitorPlay size={19} /> },
           { id: 'browser', label: 'Browser', icon: <Globe size={19} /> },
           { id: 'code', label: 'Code', icon: <Code2 size={19} /> },
           { id: 'files', label: 'Files', icon: <Files size={19} /> },

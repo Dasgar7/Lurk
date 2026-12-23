@@ -31,7 +31,10 @@ export type Archetype =
   | '2048'
   | 'memory'
   | 'ttt'
-  | 'breakout';
+  | 'breakout'
+  | 'game'
+  | 'website'
+  | 'app';
 
 export interface ProjectSpec {
   archetype: Archetype;
@@ -101,7 +104,9 @@ export function userProjectsDir(uid: string): string {
 export function saveProject(uid: string, project: LurkProject): LurkProject {
   const dir = userProjectsDir(uid);
   const file = path.join(dir, `${safeProjectId(project.id)}.json`);
-  fs.writeFileSync(file, JSON.stringify(project, null, 2), 'utf8');
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(project, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
   return project;
 }
 

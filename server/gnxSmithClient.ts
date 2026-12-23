@@ -109,7 +109,7 @@ export async function callGnxSmith(
     });
     return result;
   }
-  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 1600));
+  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 2400));
   const temperature = options.temperature ?? 0.2;
   const attempts = Math.max(1, Math.min(options.attempts ?? 5, 5));
   const timeoutMs = options.timeoutMs ?? 45_000;

@@ -49,7 +49,10 @@ export type Archetype =
   | '2048'
   | 'memory'
   | 'ttt'
-  | 'breakout';
+  | 'breakout'
+  | 'game'
+  | 'website'
+  | 'app';
 
 export interface ProjectSpec {
   archetype: Archetype;

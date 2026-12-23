@@ -135,7 +135,9 @@ export class BrowserService {
   private hostCache = new Map<string, { allowed: boolean; reason?: string; until: number }>();
 
   public isAvailable(): boolean {
-    return Boolean(this.browser && this.browser.isConnected()) || !this.launchError;
+    if (this.launchError) return false;
+    if (this.browser) return this.browser.isConnected();
+    return Boolean(this.launching);
   }
 
   /** Last browser launch failure, safe to show in /api/health for diagnostics. */
@@ -350,7 +352,7 @@ export class BrowserService {
       ub.logs.push({
         id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         type: 'error',
-        text: (error.message || String(error)).slice(0, 1200),
+        text: `${error.message || String(error)}${error.stack ? `\n${error.stack}` : ''}`.slice(0, 2000),
         timestamp: Date.now(),
       });
       if (ub.logs.length > 200) ub.logs.shift();
@@ -861,7 +863,7 @@ export class BrowserService {
         logEntries.push({
           id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           type: 'error',
-          text: (error.message || String(error)).slice(0, 1200),
+          text: `${error.message || String(error)}${error.stack ? `\n${error.stack}` : ''}`.slice(0, 2000),
           timestamp: Date.now(),
         });
         if (logEntries.length > 200) logEntries.shift();

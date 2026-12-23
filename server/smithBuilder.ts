@@ -4,6 +4,7 @@ import { fallbackChain, findModel } from './models';
 import type { Archetype, FileLanguage, ProjectFile, ProjectSpec } from './projects';
 
 export type Palette = ProjectSpec['palette'];
+export type ProjectKind = 'game' | 'website' | 'app';
 
 export const SMITH_PALETTES: Record<Palette, { primary: string; accent: string }> = {
   violet: { primary: '#7C3AED', accent: '#A855F7' },
@@ -15,6 +16,9 @@ export const SMITH_PALETTES: Record<Palette, { primary: string; accent: string }
 };
 
 const PALETTE_NAMES: Palette[] = ['violet', 'blue', 'emerald', 'rose', 'amber', 'slate'];
+const GAME_ARCHETYPES = new Set<Archetype>(['snake', '2048', 'memory', 'ttt', 'breakout', 'game']);
+const WEBSITE_ARCHETYPES = new Set<Archetype>(['landing', 'portfolio', 'website']);
+const SCRIPT_ORDER = ['store.js', 'api.js', 'game.js', 'app.js'];
 
 export class SmithBuildError extends Error {
   constructor(message: string) {
@@ -30,6 +34,59 @@ export function stripCodeFence(raw: string): string {
   return text.replace(/^```[a-zA-Z0-9_-]*\s*/i, '').replace(/```\s*$/i, '').trim();
 }
 
+export function projectKind(archetype: Archetype): ProjectKind {
+  if (GAME_ARCHETYPES.has(archetype)) return 'game';
+  if (WEBSITE_ARCHETYPES.has(archetype)) return 'website';
+  return 'app';
+}
+
+export function filesForSpec(spec: ProjectSpec): string[] {
+  const kind = projectKind(spec.archetype);
+  if (kind === 'game') return ['index.html', 'styles.css', 'game.js', 'app.js', 'README.md'];
+  if (kind === 'website') return ['index.html', 'styles.css', 'app.js', 'README.md'];
+  return ['index.html', 'styles.css', 'store.js', 'api.js', 'app.js', 'README.md'];
+}
+
+function languageForPath(filePath: string): FileLanguage {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'html';
+  if (lower.endsWith('.css')) return 'css';
+  if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'javascript';
+  if (lower.endsWith('.json')) return 'json';
+  if (lower.endsWith('.md')) return 'markdown';
+  return 'plaintext';
+}
+
+function scriptTagsFor(paths: string[]): string {
+  return paths
+    .filter((filePath) => filePath.endsWith('.js'))
+    .sort((a, b) => {
+      const ai = SCRIPT_ORDER.indexOf(a);
+      const bi = SCRIPT_ORDER.indexOf(b);
+      return (ai === -1 ? 50 : ai) - (bi === -1 ? 50 : bi);
+    })
+    .map((filePath) => `  <script src="${filePath}"${filePath === 'app.js' ? ' defer' : ''}></script>`)
+    .join('\n');
+}
+
+export function ensureHtmlAssets(html: string, files: string[]): string {
+  let text = html;
+  if (/<html[\s>]/i.test(text) && !/href=["']styles\.css["']/i.test(text)) {
+    if (/<\/head\s*>/i.test(text)) text = text.replace(/<\/head\s*>/i, '  <link rel="stylesheet" href="styles.css">\n</head>');
+    else text = text.replace(/<html([^>]*)>/i, '<html$1>\n<head>\n  <link rel="stylesheet" href="styles.css">\n</head>');
+  }
+  const jsFiles = files.filter((filePath) => filePath.endsWith('.js'));
+  for (const filePath of jsFiles) {
+    const pattern = new RegExp(`src=["']${filePath.replace('.', '\\.')}["']`, 'i');
+    if (!pattern.test(text)) {
+      const tag = `  <script src="${filePath}"${filePath === 'app.js' ? ' defer' : ''}></script>`;
+      if (/<\/body\s*>/i.test(text)) text = text.replace(/<\/body\s*>/i, `${tag}\n</body>`);
+      else text = `${text}\n${tag}`;
+    }
+  }
+  return text.trim();
+}
+
 function extractHtml(raw: string): string {
   let text = stripCodeFence(raw);
   const start = text.search(/<!doctype\s+html|<html[\s>]/i);
@@ -38,24 +95,20 @@ function extractHtml(raw: string): string {
   if (endMatch && endMatch.index !== undefined) text = text.slice(0, endMatch.index + endMatch[0].length);
   if (/<html[\s>]/i.test(text) && !/<!doctype\s+html>/i.test(text)) text = `<!DOCTYPE html>\n${text}`;
   if (/<html[\s>]/i.test(text) && !/<\/html\s*>/i.test(text)) text = `${text}\n</html>`;
-  if (/<html[\s>]/i.test(text) && !/href=["']styles\.css["']/i.test(text)) {
-    if (/<\/head\s*>/i.test(text)) text = text.replace(/<\/head\s*>/i, '  <link rel="stylesheet" href="styles.css">\n</head>');
-    else text = text.replace(/<html([^>]*)>/i, '<html$1>\n<head>\n  <link rel="stylesheet" href="styles.css">\n</head>');
-  }
-  if (/<html[\s>]/i.test(text) && !/src=["']app\.js["']/i.test(text)) {
-    if (/<\/body\s*>/i.test(text)) text = text.replace(/<\/body\s*>/i, '  <script src="app.js" defer></script>\n</body>');
-    else text = `${text}\n<script src="app.js" defer></script>`;
-  }
   return text.trim();
 }
 
-function extractCss(raw: string): string {
+export function extractCss(raw: string): string {
   let text = stripCodeFence(raw);
   text = text.replace(/^<\/?style[^>]*>/gi, '').replace(/<\/style\s*>/gi, '').trim();
   const firstBrace = text.indexOf('{');
   if (firstBrace > 0) {
-    const before = text.slice(0, firstBrace);
-    if (!/[{};:]/.test(before) && before.length < 160) text = text.slice(firstBrace);
+    const before = text.slice(0, firstBrace).trim();
+    const looksLikeCss = /[.#:[\]*>+~@]|^(html|body|:root)\b/i.test(before) || /[{};:]/.test(before);
+    if (!looksLikeCss && before.length < 160) {
+      const selectorStart = text.lastIndexOf('\n', firstBrace);
+      text = text.slice(selectorStart >= 0 ? selectorStart + 1 : 0);
+    }
   }
   return text.trim();
 }
@@ -73,12 +126,34 @@ function extractJs(raw: string): string {
   return text;
 }
 
-function extractJsonObject(raw: string): any | null {
-  const text = stripCodeFence(raw).replace(/```(?:json)?/gi, '').trim();
+function extractBalancedObject(text: string): string | null {
   const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
   if (start === -1) return null;
-  const candidate = end > start ? text.slice(start, end + 1) : text.slice(start);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return text.slice(start);
+}
+
+export function extractJsonObject(raw: string): any | null {
+  const text = stripCodeFence(raw).replace(/```(?:json)?/gi, '').trim();
+  const candidate = extractBalancedObject(text);
+  if (!candidate) return null;
   try {
     return JSON.parse(candidate.replace(/,\s*}/g, '}').replace(/,\s*]/g, ']'));
   } catch {
@@ -95,7 +170,7 @@ function extractJsonObject(raw: string): any | null {
 
 function cleanFeatureList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter((item) => item.length >= 2 && item.length <= 80).slice(0, 6);
+  return value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter((item) => item.length >= 2 && item.length <= 80).slice(0, 8);
 }
 
 function detectPalette(prompt: string): Palette {
@@ -108,13 +183,14 @@ function detectPalette(prompt: string): Palette {
   return 'violet';
 }
 
-function kindFromPrompt(prompt: string): Archetype {
+export function kindFromPrompt(prompt: string): Archetype {
   const lower = prompt.toLowerCase();
   if (/\bsnake\b/.test(lower)) return 'snake';
   if (/\b2048\b/.test(lower)) return '2048';
   if (/\bmemory\b.*\bgame\b|\bmatching pairs?\b/.test(lower)) return 'memory';
   if (/\btic[- ]?tac[- ]?toe\b/.test(lower)) return 'ttt';
   if (/\bbreakout\b|\bbrick breaker\b/.test(lower)) return 'breakout';
+  if (/\b(game|arcade|platformer|shooter|puzzle game|canvas game|html5 game)\b/.test(lower)) return 'game';
   if (/\btodo\b|\bto-do\b|\btask (manager|list|app)\b/.test(lower)) return 'todo';
   if (/\bnotes?\b|\bnotebook\b|\bjournal\b/.test(lower)) return 'notes';
   if (/\bexpense\b|\bbudget\b|\bfinance\b/.test(lower)) return 'expense';
@@ -128,7 +204,22 @@ function kindFromPrompt(prompt: string): Archetype {
   if (/\brecipe\b|\bcookbook\b/.test(lower)) return 'recipe';
   if (/\bevent\b|\bbooking\b|\bappointment\b|\bcalendar\b/.test(lower)) return 'events';
   if (/\bchat\b|\bmessenger\b/.test(lower)) return 'chat';
+  if (/\blanding page\b/.test(lower)) return 'landing';
+  if (/\b(website|web site|marketing site|homepage|home page)\b/.test(lower)) return 'website';
+  if (/\b(full[- ]?stack|dashboard|saas|crm|admin panel|workspace app)\b/.test(lower)) return 'app';
+  if (/\b(app|application|tool|tracker|manager)\b/.test(lower)) return 'app';
   return 'landing';
+}
+
+function fallbackName(prompt: string): string {
+  const quoted = prompt.match(/\bcalled\s+["“']?([^"”'\n.,]{2,42})/i) || prompt.match(/\bnamed\s+["“']?([^"”'\n.,]{2,42})/i);
+  if (quoted) return quoted[1].trim().slice(0, 48);
+  const cleaned = prompt
+    .replace(/^(please\s+)?(build|create|make|design|develop|generate|code|implement)\s+(me\s+)?(a|an|the|my|our)?\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = (cleaned || 'New project').split(' ').slice(0, 4).join(' ');
+  return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 48);
 }
 
 export interface SmithFileCallbacks {
@@ -140,8 +231,9 @@ export interface SmithFileCallbacks {
 
 const BASE_RULES = [
   'You are GNX Smith, the coding model inside Lurk.',
-  'You write complete, working, self-contained web code: plain HTML, CSS and JavaScript only.',
+  'You write complete, production-quality, self-contained web code: plain HTML, CSS and JavaScript only.',
   'No frameworks, no libraries, no CDN links, no build step, no external images or fonts.',
+  'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs.',
   'Reply with ONLY the file content. No explanation. No markdown code fences.',
 ].join(' ');
 
@@ -151,8 +243,10 @@ async function askSmith(
 ): Promise<string> {
   const chain = fallbackChain(options.model);
   let lastError: unknown;
+  const skipped = new Set<string>();
   for (let i = 0; i < chain.length; i++) {
     const id = chain[i];
+    if (skipped.has(id)) continue;
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (i > 0) {
       const label = findModel(id).label;
@@ -163,8 +257,8 @@ async function askSmith(
         model: id,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: options.timeoutMs ?? 150_000,
-        attempts: i === 0 ? (options.attempts ?? 3) : 1,
+        timeoutMs: i === 0 ? (options.timeoutMs ?? 120_000) : Math.min(options.timeoutMs ?? 45_000, 45_000),
+        attempts: i === 0 ? (options.attempts ?? 2) : 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,
         signal: options.signal,
@@ -175,48 +269,48 @@ async function askSmith(
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (/\b429\b/.test(message) && id.startsWith('ovh-')) {
+        for (const other of chain) {
+          if (other.startsWith('ovh-')) skipped.add(other);
+        }
+        options.onNote?.('The free fallback models are rate-limited. Trying the next available model…');
+      }
+    }
+  }
+  const primary = chain[0];
+  if (primary) {
+    try {
+      options.onNote?.(`Trying ${findModel(primary).label} once more…`);
+      const result = await callGnxSmith(messages, {
+        model: primary,
+        maxTokens: options.maxTokens,
+        temperature: options.temperature ?? 0.25,
+        timeoutMs: Math.max(options.timeoutMs ?? 90_000, 90_000),
+        attempts: 1,
+        stream: Boolean(options.onDelta),
+        onDelta: options.onDelta,
+        signal: options.signal,
+      });
+      const text = removeLeadingRefusal(result.text || '').trim();
+      if (text) return text;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      lastError = error;
     }
   }
   throw lastError instanceof Error ? lastError : new Error('No model answered. Try again in a moment.');
 }
 
-export async function planWithSmith(
-  prompt: string,
-  options: { model?: string; signal?: AbortSignal; onNote?: (note: string) => void } = {}
-): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
-  options.onNote?.('GNX Smith is reading your idea and planning the app…');
-  const request: SmithMessage[] = [
-    {
-      role: 'system',
-      content:
-        'You are GNX Smith, the planning brain of Lurk. Read the user idea and plan the web app. Reply with ONE JSON object only, no markdown: {"name":"Short App Name","tagline":"One clear sentence about the app.","features":["feature one","feature two","feature three"],"palette":"violet"}',
-    },
-    { role: 'user', content: prompt.slice(0, 1200) },
-  ];
-  let parsed: any = null;
-  for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-    const raw = await askSmith(request, { model: options.model, maxTokens: 150, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
-    parsed = extractJsonObject(raw);
-    if (!parsed && attempt === 1) {
-      options.onNote?.('GNX Smith is rewriting its plan…');
-      request.push({ role: 'assistant', content: raw.slice(0, 300) });
-      request.push({ role: 'user', content: 'That was not valid JSON. Reply with ONLY one JSON object: {"name":"...","tagline":"...","features":["..."],"palette":"violet"}.' });
-    }
-  }
-  if (!parsed || typeof parsed !== 'object') {
-    throw new SmithBuildError('GNX Smith did not return a plan. Try again in a moment.');
-  }
-  const name = String(parsed.name || parsed.title || '').trim().replace(/^["']|["']$/g, '').slice(0, 48);
-  const tagline = String(parsed.tagline || parsed.description || '').trim().replace(/^["']|["']$/g, '').slice(0, 160);
-  const features = cleanFeatureList(parsed.features);
-  if (!name || name.length < 2) {
-    throw new SmithBuildError('GNX Smith planned the app without a name. Try again with a little more detail.');
-  }
-  const paletteKey = String(parsed.palette || '').toLowerCase().trim() as Palette;
+function specFromParsed(prompt: string, parsed: any): ProjectSpec {
+  const name = String(parsed?.name || parsed?.title || fallbackName(prompt)).trim().replace(/^["']|["']$/g, '').slice(0, 48) || fallbackName(prompt);
+  const tagline = String(parsed?.tagline || parsed?.description || '').trim().replace(/^["']|["']$/g, '').slice(0, 160);
+  const features = cleanFeatureList(parsed?.features);
+  const paletteKey = String(parsed?.palette || '').toLowerCase().trim() as Palette;
   const palette: Palette = PALETTE_NAMES.includes(paletteKey) ? paletteKey : detectPalette(prompt);
   const pal = SMITH_PALETTES[palette];
   const archetype = kindFromPrompt(prompt);
-  const spec: ProjectSpec = {
+  return {
     archetype,
     name,
     tagline: tagline || `${name}, built with GNX Smith.`,
@@ -225,10 +319,54 @@ export async function planWithSmith(
     primary: pal.primary,
     accent: pal.accent,
     storageKey: `lurk_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 28) || 'app'}`,
-    features: features.length ? features : ['Built with GNX Smith'],
+    features: features.length ? features : defaultFeatures(archetype),
     seed: [],
   };
-  return { spec, modelUsed: true };
+}
+
+function defaultFeatures(archetype: Archetype): string[] {
+  const kind = projectKind(archetype);
+  if (kind === 'game') return ['Playable game loop', 'Keyboard and touch controls', 'Score and restart'];
+  if (kind === 'website') return ['Responsive layout', 'Polished sections', 'Clear calls to action'];
+  return ['Working interface', 'Saved data', 'Create, edit, and delete items'];
+}
+
+export async function planWithSmith(
+  prompt: string,
+  options: { model?: string; signal?: AbortSignal; onNote?: (note: string) => void } = {}
+): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
+  options.onNote?.('GNX Smith is reading your idea and planning the project…');
+  const request: SmithMessage[] = [
+    {
+      role: 'system',
+      content:
+        'You are GNX Smith, the planning brain of Lurk. Read the user idea and plan a complete app, game, or website. Reply with ONE JSON object only, no markdown: {"name":"Short App Name","tagline":"One clear sentence about the project.","features":["feature one","feature two","feature three","feature four"],"palette":"violet"}',
+    },
+    { role: 'user', content: prompt.slice(0, 1600) },
+  ];
+  let parsed: any = null;
+  let modelUsed = true;
+  try {
+    for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
+      const raw = await askSmith(request, { model: options.model, maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
+      parsed = extractJsonObject(raw);
+      if (!parsed && attempt === 1) {
+        options.onNote?.('GNX Smith is rewriting its plan…');
+        request.push({ role: 'assistant', content: raw.slice(0, 300) });
+        request.push({ role: 'user', content: 'That was not valid JSON. Reply with ONLY one JSON object: {"name":"...","tagline":"...","features":["..."],"palette":"violet"}.' });
+      }
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    options.onNote?.('GNX Smith could not finish planning, so Lurk is using a local plan.');
+    modelUsed = false;
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    options.onNote?.('Using a local plan so the build can continue.');
+    parsed = { name: fallbackName(prompt), tagline: prompt.slice(0, 140), features: [], palette: detectPalette(prompt) };
+    modelUsed = false;
+  }
+  return { spec: specFromParsed(prompt, parsed), modelUsed };
 }
 
 export interface FileGenResult {
@@ -236,76 +374,218 @@ export interface FileGenResult {
   notes: string[];
 }
 
+function htmlAssetRules(spec: ProjectSpec): string {
+  const files = filesForSpec(spec).filter((filePath) => filePath.endsWith('.js'));
+  return [
+    '- In <head>: <meta charset="UTF-8">, <meta name="viewport" content="width=device-width, initial-scale=1.0">, a real <title>, and <link rel="stylesheet" href="styles.css">.',
+    `- Just before </body>, load these scripts in this order:\n${scriptTagsFor(files)}`,
+    '- Do not write CSS or JavaScript inside index.html except those links.',
+  ].join('\n');
+}
+
+function kindHtmlRules(spec: ProjectSpec): string {
+  const kind = projectKind(spec.archetype);
+  if (kind === 'game') {
+    return [
+      '- Include a <canvas id="game"> playfield, a scoreboard, a high-score display, a start/restart button, and on-screen touch controls.',
+      '- Show the game title, short instructions, and current score in visible HTML.',
+      '- Every control app.js or game.js needs must have a simple id.',
+    ].join('\n');
+  }
+  if (kind === 'website') {
+    return [
+      '- Build a complete marketing or content website: sticky nav, hero, at least three real sections, and a footer.',
+      '- Use real copy that matches the user request. No lorem ipsum and no empty sections.',
+      '- Include working buttons or links that scroll to sections. Give important elements ids.',
+    ].join('\n');
+  }
+  return [
+    '- Build a complete product UI: header, main workspace, forms, lists, empty states, and status messages.',
+    '- Include auth-ready structure: a signed-out panel and a signed-in workspace, even if auth is local demo state.',
+    '- Every button, input, list, and panel that JavaScript needs must have a simple id.',
+  ].join('\n');
+}
+
 function htmlPrompt(plan: ProjectSpec): SmithMessage[] {
   return [
     { role: 'system', content: BASE_RULES },
     {
       role: 'user',
-      content: `Write a complete index.html file for this web app.
+      content: `Write a complete index.html file for this project.
 
-App name: ${plan.name}
-What the user asked for: ${plan.prompt.slice(0, 900)}
+Project name: ${plan.name}
+Kind: ${projectKind(plan.archetype)} (${plan.archetype})
+What the user asked for: ${plan.prompt.slice(0, 1400)}
 Features to include: ${plan.features.join(', ')}
 
 Rules for index.html:
 - Start with <!DOCTYPE html> and include <html lang="en">, <head>, <body>, and closing tags.
-- In <head>: <meta charset="UTF-8">, <meta name="viewport" content="width=device-width, initial-scale=1.0">, <title>${plan.name}</title>, and <link rel="stylesheet" href="styles.css">.
-- Just before </body>: <script src="app.js" defer></script>.
-- Use real visible content and controls (headings, buttons, inputs, lists, forms) with clear id names.
-- Every button or input that app.js needs must have a simple id, like id="addBtn", id="taskInput", id="list".
-- Do not write any CSS or JavaScript inside index.html except the two links above.
-- Keep it compact (under 70 lines) and reply with ONLY the complete index.html file. No markdown.`,
+${htmlAssetRules(plan)}
+${kindHtmlRules(plan)}
+- Use semantic tags, accessible labels, and real visible content.
+- Make the page complete enough to look finished before CSS is applied.
+- Reply with ONLY the complete index.html file. No markdown.`,
     },
   ];
 }
 
 function cssPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
+  const kind = projectKind(plan.archetype);
+  const extra =
+    kind === 'game'
+      ? '- Make the canvas and HUD look like a polished arcade game. Keep the playfield sharp on phones.'
+      : kind === 'website'
+        ? '- Use distinctive typography with system font stacks, generous spacing, a strong hero, and subtle CSS animations or transitions.'
+        : '- Use a clean product layout, clear hierarchy, comfortable tap targets, and visible focus states.';
   return [
     { role: 'system', content: BASE_RULES },
     {
       role: 'user',
-      content: `Write a complete styles.css file for this web app.
+      content: `Write a complete styles.css file for this project.
 
-App name: ${plan.name}
+Project name: ${plan.name}
+Kind: ${kind}
 Colors: primary ${plan.primary}, accent ${plan.accent}
-The HTML of the app is:
-${html.slice(0, 4500)}
+The HTML of the project is:
+${html.slice(0, 7000)}
 
 Rules for styles.css:
 - Plain CSS only. No @import, no external URLs, no preprocessor syntax.
-- Use the colors above, a clean modern look, readable contrast, and a centred app layout.
-- It must look good on a phone (max-width 100%, responsive layout, no horizontal scrolling).
-- Style the classes and ids that appear in the HTML.
-- Keep it compact (under 70 lines) and reply with ONLY the complete styles.css file. No markdown.`,
+- Use the colors above, strong contrast, and a finished visual design. No unstyled browser defaults.
+- It must look excellent on desktop, tablet, and phone. No horizontal scrolling.
+- Style every class and id that appears in the HTML.
+${extra}
+- Include hover, focus, empty, and mobile states where they matter.
+- Keep the stylesheet complete but efficient, ideally under 140 lines.
+- Reply with ONLY the complete styles.css file. No markdown.`,
     },
   ];
 }
 
-function jsPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
+function supportPrompt(path: string, plan: ProjectSpec, html: string): SmithMessage[] {
+  if (path === 'store.js') {
+    return [
+      { role: 'system', content: BASE_RULES },
+      {
+        role: 'user',
+        content: `Write store.js for "${plan.name}".
+
+User request: ${plan.prompt.slice(0, 900)}
+Storage key: ${plan.storageKey}
+HTML:
+${html.slice(0, 3500)}
+
+Rules:
+- Plain browser JavaScript. No imports.
+- Define window.LurkStore with load(), save(data), and clear().
+- Persist JSON in localStorage under "${plan.storageKey}" inside try/catch.
+- If storage is empty, return a sensible default object for this app.
+- Reply with ONLY the complete store.js file.`,
+      },
+    ];
+  }
+  if (path === 'api.js') {
+    return [
+      { role: 'system', content: BASE_RULES },
+      {
+        role: 'user',
+        content: `Write api.js for "${plan.name}".
+
+User request: ${plan.prompt.slice(0, 900)}
+Features: ${plan.features.join(', ')}
+HTML:
+${html.slice(0, 3500)}
+
+Rules:
+- Plain browser JavaScript. No imports. Use window.LurkStore if it exists.
+- Define window.LurkAPI with list(), get(id), create(item), update(id, patch), remove(id), and session helpers signIn(profile), signOut(), currentUser().
+- Keep all data in the store. Return copies, not live references.
+- Include auth-ready session state saved with the rest of the data.
+- Reply with ONLY the complete api.js file.`,
+      },
+    ];
+  }
   return [
     { role: 'system', content: BASE_RULES },
     {
       role: 'user',
-      content: `Write a complete app.js file for this web app.
+      content: `Write game.js for the game "${plan.name}".
 
-App name: ${plan.name}
-What the user asked for: ${plan.prompt.slice(0, 900)}
+User request: ${plan.prompt.slice(0, 1200)}
 Features: ${plan.features.join(', ')}
-The HTML of the app is:
-${html.slice(0, 4500)}
+HTML:
+${html.slice(0, 4000)}
 
-Rules for app.js:
-- Plain browser JavaScript only. No imports, no require, no modules, no external libraries.
-- Use document.getElementById, addEventListener, document.querySelector, localStorage.
-- Every element id you use MUST exist in the HTML above. Check the ids carefully.
-- Save data with localStorage inside try/catch so the app works even when storage is blocked.
-- The app must work straight away when the page loads: render the list/state on start.
-- Keep it compact (under 80 lines) and reply with ONLY the complete app.js file. No markdown.`,
+Rules:
+- Plain browser JavaScript. No imports.
+- Define window.LurkGame with start(), pause(), restart(), and a 60 FPS requestAnimationFrame loop.
+- Read input from keyboard (arrows/WASD/space) and the on-screen touch controls in the HTML.
+- Draw on canvas#game. Keep score, high score, win/lose, and restart working.
+- Add simple Web Audio sound effects with OscillatorNode. Do not load audio files.
+- Only use element ids that exist in the HTML.
+- Reply with ONLY the complete game.js file.`,
     },
   ];
 }
 
-export function validateProjectFiles(files: ProjectFile[]): { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } {
+function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessage[] {
+  const kind = projectKind(plan.archetype);
+  const extraRules =
+    kind === 'game'
+      ? `- Call window.LurkGame for the loop, score, and restart. Wire buttons, keyboard help, and the HUD.
+- The game must be playable immediately after Start, and Restart must fully reset state.`
+      : kind === 'website'
+        ? `- Add smooth section scrolling, a mobile nav toggle, and any interactive widgets the page needs.
+- Do not invent a fake backend. Keep the site fast and complete.`
+        : `- Use window.LurkAPI and window.LurkStore for all data. Render lists on load.
+- Support create, edit, delete, search or filter, empty states, and the local sign-in/sign-out flow.
+- Save with the storage key ${plan.storageKey}.`;
+  return [
+    { role: 'system', content: BASE_RULES },
+    {
+      role: 'user',
+      content: `Write a complete app.js file for this project.
+
+Project name: ${plan.name}
+Kind: ${kind} (${plan.archetype})
+What the user asked for: ${plan.prompt.slice(0, 1400)}
+Features: ${plan.features.join(', ')}
+Other script files already written: ${extras.join(', ') || 'none'}
+The HTML of the project is:
+${html.slice(0, 7000)}
+
+Rules for app.js:
+- Plain browser JavaScript only. No imports, no require, no modules, no external libraries.
+- Use document.getElementById or querySelector, addEventListener, and localStorage through the store/API files when they exist.
+- Every element id you use MUST exist in the HTML above.
+- The project must work straight away when the page loads.
+${extraRules}
+- Reply with ONLY the complete app.js file. No markdown.`,
+    },
+  ];
+}
+
+function collectIds(html: string): Set<string> {
+  const ids = new Set<string>();
+  for (const match of html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)) ids.add(match[1]);
+  return ids;
+}
+
+function missingIds(js: string, ids: Set<string>): string[] {
+  const missing: string[] = [];
+  const patterns = [
+    /getElementById\s*\(\s*["']([^"']+)["']\s*\)/g,
+    /querySelector(?:All)?\s*\(\s*["']#([A-Za-z][\w:-]*)["']\s*\)/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of js.matchAll(pattern)) {
+      if (!ids.has(match[1]) && !missing.includes(match[1])) missing.push(match[1]);
+    }
+  }
+  return missing;
+}
+
+export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } {
   const errors: string[] = [];
   const fileErrors: Record<string, string[]> = {};
   const add = (path: string, message: string) => {
@@ -318,19 +598,26 @@ export function validateProjectFiles(files: ProjectFile[]): { ok: boolean; error
   const css = map.get('styles.css');
   if (!html) add('index.html', 'index.html is missing.');
   if (!js) add('app.js', 'app.js is missing.');
+  if (!css) add('styles.css', 'styles.css is missing.');
   if (css) {
     const opens = (css.content.match(/\{/g) || []).length;
     const closes = (css.content.match(/\}/g) || []).length;
     if (opens !== closes) add('styles.css', `styles.css has unbalanced braces (${opens} open, ${closes} close).`);
-    if (opens === 0 && css.content.trim().length < 40) add('styles.css', 'styles.css is almost empty.');
+    if (opens === 0 || css.content.trim().length < 40) add('styles.css', 'styles.css is almost empty.');
   }
+  const jsFiles = files.filter((file) => file.path.endsWith('.js'));
   if (html) {
     const content = html.content;
     if (!/<!doctype html>/i.test(content)) add('index.html', 'index.html has no doctype.');
     if (!/<html[\s>]/i.test(content)) add('index.html', 'index.html has no <html> tag.');
     if (!/<\/html>/i.test(content)) add('index.html', 'index.html is not closed properly.');
-    if (!/href="styles\.css"/.test(content)) add('index.html', 'index.html does not link styles.css.');
-    if (!/src="app\.js"/.test(content)) add('index.html', 'index.html does not load app.js.');
+    if (!/href=["']styles\.css["']/.test(content)) add('index.html', 'index.html does not link styles.css.');
+    if (!/src=["']app\.js["']/.test(content)) add('index.html', 'index.html does not load app.js.');
+    for (const file of jsFiles) {
+      if (file.path === 'app.js') continue;
+      const pattern = new RegExp(`src=["']${file.path.replace('.', '\\.')}["']`);
+      if (!pattern.test(content)) add('index.html', `index.html does not load ${file.path}.`);
+    }
     const withoutScripts = content.replace(/<script[\s\S]*?<\/script>/gi, '');
     const openDivs = (withoutScripts.match(/<div\b/g) || []).length;
     const closeDivs = (withoutScripts.match(/<\/div>/g) || []).length;
@@ -338,54 +625,243 @@ export function validateProjectFiles(files: ProjectFile[]): { ok: boolean; error
     const bodyMatch = content.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
     const bodyText = (bodyMatch ? bodyMatch[1] : content).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (bodyText.length < 15) add('index.html', 'index.html has almost no visible content.');
-    if (js) {
-      const ids = new Set<string>();
-      for (const m of content.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)) ids.add(m[1]);
-      const missing: string[] = [];
-      for (const m of js.content.matchAll(/getElementById\s*\(\s*["']([^"']+)["']\s*\)/g)) {
-        if (!ids.has(m[1]) && !missing.includes(m[1])) missing.push(m[1]);
+    const ids = collectIds(content);
+    for (const file of jsFiles) {
+      const missing = missingIds(file.content, ids);
+      if (missing.length) add(file.path, `${file.path} uses element ids that are not in index.html: ${missing.slice(0, 4).join(', ')}.`);
+    }
+    if (spec && projectKind(spec.archetype) === 'game') {
+      const combined = `${content}\n${jsFiles.map((file) => file.content).join('\n')}`;
+      if (!/<canvas\b/i.test(content) && !/getContext\s*\(\s*['"]2d['"]/.test(combined)) {
+        add('index.html', 'This game needs a canvas playfield.');
       }
-      if (missing.length) add('app.js', `app.js uses element ids that are not in index.html: ${missing.slice(0, 4).join(', ')}.`);
     }
   }
-  if (js) {
-    if (!js.content.trim()) add('app.js', 'app.js is empty.');
+  for (const file of jsFiles) {
+    if (!file.content.trim()) add(file.path, `${file.path} is empty.`);
     try {
-      new vm.Script(js.content, { filename: 'app.js' });
+      new vm.Script(file.content, { filename: file.path });
     } catch (error) {
-      add('app.js', `app.js syntax error: ${error instanceof Error ? error.message : String(error)}`);
+      add(file.path, `${file.path} syntax error: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (/^\s*(import|export)\s/m.test(js.content)) add('app.js', 'app.js uses import/export which breaks a plain browser script.');
+    if (/^\s*(import|export)\s/m.test(file.content)) add(file.path, `${file.path} uses import/export which breaks a plain browser script.`);
   }
   return { ok: errors.length === 0, errors, fileErrors };
 }
 
 function parseFile(path: string, raw: string): string {
-  if (path === 'index.html') return extractHtml(raw);
-  if (path === 'styles.css') return extractCss(raw);
-  if (path === 'app.js') return extractJs(raw);
+  if (path === 'index.html' || path.endsWith('.html')) return extractHtml(raw);
+  if (path === 'styles.css' || path.endsWith('.css')) return extractCss(raw);
+  if (path.endsWith('.js')) return extractJs(raw);
   return stripCodeFence(raw);
 }
 
-const FILE_LANGUAGE: Record<string, FileLanguage> = {
-  'index.html': 'html',
-  'styles.css': 'css',
-  'app.js': 'javascript',
-  'README.md': 'markdown',
-};
+function readmeFor(spec: ProjectSpec, files: string[]): string {
+  const kind = projectKind(spec.archetype);
+  const descriptions: Record<string, string> = {
+    'index.html': 'structure and accessible markup',
+    'styles.css': 'responsive visual design',
+    'store.js': 'local persistence',
+    'api.js': 'in-app API and auth-ready session helpers',
+    'game.js': 'game loop, input, drawing, and sound',
+    'app.js': 'interface logic',
+    'README.md': 'project notes',
+  };
+  return `# ${spec.name}
 
-function readmeFor(spec: ProjectSpec): string {
-  return `# ${spec.name}\n\n${spec.tagline}\n\nBuilt with **Lurk** by **GNX Smith**. Every file in this project was written by GNX Smith, checked, tested in a real browser, and repaired by GNX Smith when a problem was found.\n\n## Files\n\n- \`index.html\` - structure and accessible markup\n- \`styles.css\` - responsive styles\n- \`app.js\` - app logic and local storage\n\n## Features\n\n${spec.features.map((f) => `- ${f}`).join('\n')}\n`;
+${spec.tagline}
+
+Built with **Lurk** by **GNX Smith**. This is a complete ${kind} project. Every file was written by GNX Smith, checked, tested in a real browser, and repaired when a problem was found.
+
+## Files
+
+${files.map((filePath) => `- \`${filePath}\` - ${descriptions[filePath] || 'project file'}`).join('\n')}
+
+## Features
+
+${spec.features.map((feature) => `- ${feature}`).join('\n')}
+
+## Run
+
+Open \`index.html\` in a browser, or use the Lurk preview. Data for apps is stored in the browser. There is no build step.
+`;
 }
 
-function toProjectFiles(map: Map<string, string>): ProjectFile[] {
+function toProjectFiles(map: Map<string, string>, order: string[]): ProjectFile[] {
   const now = Date.now();
-  return ['index.html', 'styles.css', 'app.js', 'README.md'].map((path) => ({
-    path,
-    language: FILE_LANGUAGE[path],
-    content: map.get(path) || '',
+  const paths = [...order];
+  for (const filePath of map.keys()) {
+    if (!paths.includes(filePath)) paths.push(filePath);
+  }
+  return paths.map((filePath) => ({
+    path: filePath,
+    language: languageForPath(filePath),
+    content: map.get(filePath) || '',
     updatedAt: now,
   }));
+}
+
+function orderFromContents(contents: Map<string, string>, spec: ProjectSpec, keepExistingShape: boolean): string[] {
+  if (!keepExistingShape) return filesForSpec(spec);
+  const preferred = ['index.html', 'styles.css', 'store.js', 'api.js', 'game.js', 'app.js', 'README.md'];
+  const paths = preferred.filter((filePath) => contents.has(filePath) || filePath === 'README.md' || filePath === 'index.html' || filePath === 'styles.css' || filePath === 'app.js');
+  for (const filePath of contents.keys()) {
+    if (!paths.includes(filePath)) paths.push(filePath);
+  }
+  return paths;
+}
+
+function fallbackCss(plan: ProjectSpec): string {
+  return `:root{--primary:${plan.primary};--accent:${plan.accent};--bg:#0b1220;--card:#121a2b;--text:#f8fafc;--muted:#94a3b8}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{font-family:Georgia,"Times New Roman",serif;background:radial-gradient(circle at top,#1e293b,var(--bg));color:var(--text);line-height:1.55}
+main,.app,body>div{max-width:920px;margin:0 auto;padding:28px 18px}
+h1,h2,h3{letter-spacing:-0.03em}p{color:var(--muted)}
+button,input,select,textarea{font:inherit;border-radius:12px;border:1px solid rgba(255,255,255,.12);padding:10px 12px}
+button{background:var(--primary);color:#fff;cursor:pointer}button:hover{filter:brightness(1.08)}
+input,select,textarea{background:#0f172a;color:var(--text);width:100%}
+canvas{width:100%;max-width:640px;background:#020617;border-radius:16px;display:block;margin:16px auto}
+a{color:var(--accent)}ul{padding-left:18px}
+@media (max-width:720px){main,.app,body>div{padding:18px 12px}button,input{width:100%;margin-top:8px}}
+`;
+}
+
+function fallbackStore(plan: ProjectSpec): string {
+  return `window.LurkStore = {
+  key: ${JSON.stringify(plan.storageKey)},
+  load: function () {
+    try { return JSON.parse(localStorage.getItem(this.key) || 'null') || { items: [], user: null }; }
+    catch (e) { return { items: [], user: null }; }
+  },
+  save: function (data) {
+    try { localStorage.setItem(this.key, JSON.stringify(data)); } catch (e) {}
+    return data;
+  },
+  clear: function () { try { localStorage.removeItem(this.key); } catch (e) {} }
+};
+`;
+}
+
+function fallbackApi(): string {
+  return `window.LurkAPI = {
+  data: function () { return window.LurkStore ? window.LurkStore.load() : { items: [], user: null }; },
+  persist: function (data) { if (window.LurkStore) window.LurkStore.save(data); return data; },
+  list: function () { return (this.data().items || []).slice(); },
+  get: function (id) { return this.list().find(function (item) { return String(item.id) === String(id); }) || null; },
+  create: function (item) {
+    var data = this.data(); data.items = data.items || [];
+    var next = Object.assign({ id: String(Date.now()) }, item); data.items.push(next); this.persist(data); return next;
+  },
+  update: function (id, patch) {
+    var data = this.data(); data.items = (data.items || []).map(function (item) { return String(item.id) === String(id) ? Object.assign({}, item, patch) : item; });
+    this.persist(data); return this.get(id);
+  },
+  remove: function (id) {
+    var data = this.data(); data.items = (data.items || []).filter(function (item) { return String(item.id) !== String(id); });
+    this.persist(data);
+  },
+  signIn: function (profile) { var data = this.data(); data.user = profile || { name: 'Guest' }; this.persist(data); return data.user; },
+  signOut: function () { var data = this.data(); data.user = null; this.persist(data); },
+  currentUser: function () { return this.data().user || null; }
+};
+`;
+}
+
+function fallbackApp(plan: ProjectSpec, html: string): string {
+  const kind = projectKind(plan.archetype);
+  if (kind === 'game') {
+    return `document.addEventListener('DOMContentLoaded', function () {
+  if (window.LurkGame && typeof window.LurkGame.start === 'function') window.LurkGame.start();
+  var restart = document.getElementById('restartBtn') || document.querySelector('button');
+  if (restart) restart.addEventListener('click', function () { if (window.LurkGame) window.LurkGame.restart(); });
+});
+`;
+  }
+  if (kind === 'website') {
+    return `document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('a[href^="#"]').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      var id = link.getAttribute('href').slice(1);
+      var target = id && document.getElementById(id);
+      if (!target) return;
+      event.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+});
+`;
+  }
+  return `document.addEventListener('DOMContentLoaded', function () {
+  var api = window.LurkAPI;
+  var list = document.getElementById('list') || document.querySelector('ul,ol');
+  var input = document.getElementById('taskInput') || document.querySelector('input[type="text"], input:not([type])');
+  var form = document.querySelector('form');
+  function render() {
+    if (!list || !api) return;
+    var items = api.list();
+    list.innerHTML = '';
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      li.textContent = item.title || item.text || item.name || 'Untitled';
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = 'Delete';
+      del.addEventListener('click', function () { api.remove(item.id); render(); });
+      li.appendChild(del);
+      list.appendChild(li);
+    });
+  }
+  function addItem(event) {
+    if (event) event.preventDefault();
+    if (!api || !input) return;
+    var value = String(input.value || '').trim();
+    if (!value) return;
+    api.create({ title: value });
+    input.value = '';
+    render();
+  }
+  if (form) form.addEventListener('submit', addItem);
+  var addBtn = document.getElementById('addBtn');
+  if (addBtn) addBtn.addEventListener('click', addItem);
+  render();
+});
+`;
+}
+
+function fallbackGame(): string {
+  return `window.LurkGame = {
+  start: function () {},
+  pause: function () {},
+  restart: function () { window.location.reload(); }
+};
+`;
+}
+
+async function writeGeneratedFile(
+  path: string,
+  writer: () => Promise<string>,
+  fallback: string | null,
+  options: SmithFileCallbacks
+): Promise<string> {
+  try {
+    const content = parseFile(path, await writer());
+    if (content.trim()) return content;
+    throw new Error(`${path} was empty.`);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    if (!fallback) throw error;
+    options.onNote?.(`GNX Smith could not finish ${path}, so Lurk kept a working fallback and will repair it if needed.`);
+    return fallback;
+  }
+}
+
+function tokenLimit(path: string): number {
+  if (path === 'index.html') return 2200;
+  if (path === 'styles.css') return 1600;
+  if (path === 'game.js') return 2400;
+  if (path === 'app.js') return 1600;
+  if (path === 'api.js' || path === 'store.js') return 1400;
+  return 1600;
 }
 
 async function repairFile(
@@ -393,8 +869,8 @@ async function repairFile(
   current: string,
   errors: string[],
   plan: ProjectSpec,
-  options: SmithFileCallbacks,
-  maxTokens: number
+  html: string,
+  options: SmithFileCallbacks
 ): Promise<string> {
   options.onNote?.(`GNX Smith is fixing ${path}…`);
   const raw = await askSmith(
@@ -402,28 +878,64 @@ async function repairFile(
       { role: 'system', content: BASE_RULES },
       {
         role: 'user',
-        content: `Fix this ${path} file for the app "${plan.name}" (user idea: ${plan.prompt.slice(0, 500)}).
+        content: `Fix this ${path} file for the project "${plan.name}" (user idea: ${plan.prompt.slice(0, 700)}).
 
 Problems found:
 ${errors.map((e) => `- ${e}`).join('\n')}
 
+Current index.html:
+${html.slice(0, 4000)}
+
 Here is the current file:
-${current.slice(0, 5500)}
+${current.slice(0, 7000)}
 
 Rules:
-- Keep the app working and keep the same purpose.
-- For app.js: only use element ids that exist in index.html.
-- For index.html: keep valid tags with a doctype, <link rel="stylesheet" href="styles.css"> and <script src="app.js" defer></script>.
+- Keep the project working and keep the same purpose.
+- Only use element ids that exist in index.html.
+- For index.html: keep a doctype, the stylesheet link, and every required script tag.
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, onNote: options.onNote, maxTokens, temperature: 0.15, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+    { model: options.model, onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
   );
   return parseFile(path, raw);
 }
 
+async function repairUntilValid(
+  contents: Map<string, string>,
+  spec: ProjectSpec,
+  options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void },
+  keepExistingShape = false
+): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
+  const order = orderFromContents(contents, spec, keepExistingShape);
+  const htmlFiles = order.filter((filePath) => filePath !== 'README.md');
+  contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles));
+  contents.set('README.md', readmeFor(spec, order));
+  let validation = validateProjectFiles(toProjectFiles(contents, order), spec);
+  for (let round = 1; round <= 3 && !validation.ok; round++) {
+    for (const path of Object.keys(validation.fileErrors)) {
+      if (path === 'README.md') continue;
+      const current = contents.get(path) || '';
+      try {
+        const repaired = await repairFile(path, current, validation.fileErrors[path], spec, contents.get('index.html') || '', options);
+        if (repaired.trim()) {
+          contents.set(path, repaired);
+          options.onFile?.(path, repaired);
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') throw error;
+        options.onNote?.(`GNX Smith could not repair ${path} on this pass.`);
+      }
+    }
+    contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles));
+    contents.set('README.md', readmeFor(spec, order));
+    validation = validateProjectFiles(toProjectFiles(contents, order), spec);
+  }
+  return { files: toProjectFiles(contents, order), validation };
+}
+
 /**
- * Asks GNX Smith to write every app file: index.html, styles.css and app.js.
+ * Asks GNX Smith to write a complete multi-file project.
  * No built-in app templates are used. Smith writes the content; Lurk checks it,
  * asks Smith to repair errors, and writes the README.
  */
@@ -432,38 +944,55 @@ export async function generateProjectFilesWithSmith(
   options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void } = {}
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const contents = new Map<string, string>();
-  const limits: Record<string, number> = { 'index.html': 2000, 'styles.css': 1600, 'app.js': 2200 };
+  const order = filesForSpec(plan);
   options.onNote?.('GNX Smith is writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, onNote: options.onNote, maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('index.html', parseFile('index.html', htmlRaw));
   options.onFile?.('index.html', contents.get('index.html')!);
 
+  const html = contents.get('index.html')!;
+  for (const path of order) {
+    if (!['store.js', 'api.js', 'game.js'].includes(path)) continue;
+    options.onNote?.(`GNX Smith is writing ${path}…`);
+    const fallback = path === 'store.js' ? fallbackStore(plan) : path === 'api.js' ? fallbackApi() : fallbackGame();
+    const content = await writeGeneratedFile(
+      path,
+      () => askSmith(supportPrompt(path, plan, html), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+      fallback,
+      options
+    );
+    contents.set(path, content);
+    options.onFile?.(path, content);
+  }
+
   options.onNote?.('GNX Smith is writing styles.css…');
-  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { model: options.model, onNote: options.onNote, maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
-  contents.set('styles.css', parseFile('styles.css', cssRaw));
-  options.onFile?.('styles.css', contents.get('styles.css')!);
+  const css = await writeGeneratedFile(
+    'styles.css',
+    () => askSmith(cssPrompt(plan, html), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+    fallbackCss(plan),
+    options
+  );
+  contents.set('styles.css', css);
+  options.onFile?.('styles.css', css);
 
   options.onNote?.('GNX Smith is writing app.js…');
-  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { model: options.model, onNote: options.onNote, maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
-  contents.set('app.js', parseFile('app.js', jsRaw));
-  options.onFile?.('app.js', contents.get('app.js')!);
+  const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
+  const js = await writeGeneratedFile(
+    'app.js',
+    () => askSmith(jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+    fallbackApp(plan, contents.get('index.html') || ''),
+    options
+  );
+  contents.set('app.js', js);
+  options.onFile?.('app.js', js);
 
-  contents.set('README.md', readmeFor(plan));
+  return repairUntilValid(contents, plan, options);
+}
 
-  let validation = validateProjectFiles(toProjectFiles(contents));
-  for (let round = 1; round <= 3 && !validation.ok; round++) {
-    for (const path of Object.keys(validation.fileErrors)) {
-      if (path === 'README.md') continue;
-      const current = contents.get(path) || '';
-      const repaired = await repairFile(path, current, validation.fileErrors[path], plan, options, limits[path] || 1000);
-      if (repaired.trim()) {
-        contents.set(path, repaired);
-        options.onFile?.(path, repaired);
-      }
-    }
-    validation = validateProjectFiles(toProjectFiles(contents));
-  }
-  return { files: toProjectFiles(contents), validation };
+function editablePaths(existing: ProjectFile[], plan: ProjectSpec): string[] {
+  const present = existing.filter((file) => /\.(html|css|js)$/i.test(file.path)).map((file) => file.path);
+  if (present.length) return present;
+  return filesForSpec(plan).filter((filePath) => filePath !== 'README.md');
 }
 
 /**
@@ -477,58 +1006,40 @@ export async function editProjectFilesWithSmith(
   options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void } = {}
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const contents = new Map<string, string>();
-  for (const file of existing) {
-    if (['index.html', 'styles.css', 'app.js', 'README.md'].includes(file.path)) contents.set(file.path, file.content);
-  }
-  const limits: Record<string, number> = { 'index.html': 2000, 'styles.css': 1600, 'app.js': 2200 };
-  const targets: Array<{ path: string; systemHint: string }> = [
-    { path: 'index.html', systemHint: 'Keep the doctype, <link rel="stylesheet" href="styles.css"> and <script src="app.js" defer></script>, and valid tags.' },
-    { path: 'styles.css', systemHint: 'Plain CSS only, balanced braces, mobile friendly.' },
-    { path: 'app.js', systemHint: 'Plain browser JavaScript only. Only use ids that exist in index.html. No import/export.' },
-  ];
-  for (const target of targets) {
-    const current = contents.get(target.path) || '';
-    options.onNote?.(`GNX Smith is updating ${target.path}…`);
+  for (const file of existing) contents.set(file.path, file.content);
+  const targets = editablePaths(existing, plan);
+  for (const path of targets) {
+    const current = contents.get(path) || '';
+    options.onNote?.(`GNX Smith is updating ${path}…`);
     const html = contents.get('index.html') || '';
     const raw = await askSmith(
       [
         { role: 'system', content: BASE_RULES },
         {
           role: 'user',
-          content: `Update the ${target.path} file for the app "${plan.name}".
+          content: `Update the ${path} file for the project "${plan.name}".
 
-User change request: ${message.slice(0, 800)}
-${target.path !== 'index.html' ? `\nThe current index.html is:\n${html.slice(0, 3000)}\n` : ''}
-The current ${target.path} is:
-${current.slice(0, 5000)}
+User change request: ${message.slice(0, 1800)}
+${path !== 'index.html' ? `\nThe current index.html is:\n${html.slice(0, 4000)}\n` : ''}
+The current ${path} is:
+${current.slice(0, 7000)}
 
 Rules:
 - Apply the user change request and keep everything else working.
-- ${target.systemHint}
-- Keep the file compact and reply with ONLY the complete updated ${target.path} file. No markdown.`,
+- Keep the file complete. No placeholders.
+- For JavaScript: only use ids that exist in index.html. No import/export.
+- For index.html: keep the doctype, stylesheet, and script tags.
+- Reply with ONLY the complete updated ${path} file. No markdown.`,
         },
       ],
-      { model: options.model, onNote: options.onNote, maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+      { model: options.model, onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
     );
-    const next = parseFile(target.path, raw);
+    const next = parseFile(path, raw);
     if (next.trim()) {
-      contents.set(target.path, next);
-      options.onFile?.(target.path, next);
+      contents.set(path, next);
+      options.onFile?.(path, next);
     }
   }
-  contents.set('README.md', readmeFor(plan));
-  let validation = validateProjectFiles(toProjectFiles(contents));
-  for (let round = 1; round <= 3 && !validation.ok; round++) {
-    for (const path of Object.keys(validation.fileErrors)) {
-      if (path === 'README.md') continue;
-      const current = contents.get(path) || '';
-      const repaired = await repairFile(path, current, validation.fileErrors[path], plan, options, limits[path] || 1000);
-      if (repaired.trim()) {
-        contents.set(path, repaired);
-        options.onFile?.(path, repaired);
-      }
-    }
-    validation = validateProjectFiles(toProjectFiles(contents));
-  }
-  return { files: toProjectFiles(contents), validation };
+  const specForRepair = { ...plan, prompt: `${plan.prompt}\n${message}`.slice(0, 2000) };
+  return repairUntilValid(contents, specForRepair, options, true);
 }

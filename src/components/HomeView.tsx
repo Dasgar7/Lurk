@@ -199,6 +199,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setPrompt('');
     setAttachments([]);
     setAttachNote('');
+    if (attachments.length === 0 && isQuestionMessage(text)) {
+      if (!user) {
+        onSignIn();
+        return;
+      }
+      void askQuestion(text);
+      return;
+    }
     onBuild(text.slice(0, 16000), model);
   };
 
@@ -252,7 +260,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </div>
         <div className="drawer-foot">
-          <button type="button" className="drawer-link" onClick={() => (user ? onOpenAccount() : onSignIn())}>
+          <button type="button" className="drawer-link" onClick={() => { setDrawerOpen(false); user ? onOpenAccount() : onSignIn(); }}>
             <span className="avatar avatar-sm">{user?.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={15} />}</span>
             <span className="truncate">{user ? (user.displayName || 'Account') : 'Sign in'}</span>
           </button>
@@ -318,7 +326,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 submit();
               }

@@ -24,6 +24,12 @@ export const CodeEditModal: React.FC<CodeEditModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    setDraft(code);
+    setPath(defaultCodePath(language));
+    setCopied(false);
+  }, [code, language]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };

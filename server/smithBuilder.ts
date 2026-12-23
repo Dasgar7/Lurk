@@ -401,7 +401,7 @@ function kindHtmlRules(spec: ProjectSpec): string {
   }
   return [
     '- Build a complete product UI: header, main workspace, forms, lists, empty states, and status messages.',
-    '- Include auth-ready structure: a signed-out panel and a signed-in workspace, even if auth is local demo state.',
+    '- Include auth-ready structure: a signed-out panel and a signed-in workspace. Use window.LurkApp.auth for register, login, me, and logout.',
     '- Every button, input, list, and panel that JavaScript needs must have a simple id.',
   ].join('\n');
 }
@@ -477,8 +477,9 @@ ${html.slice(0, 3500)}
 
 Rules:
 - Plain browser JavaScript. No imports.
-- Define window.LurkStore with load(), save(data), and clear().
-- Persist JSON in localStorage under "${plan.storageKey}" inside try/catch.
+- If window.LurkApp is missing, define a localStorage fallback on window.LurkApp with db.list/get/create/update/remove, kv.get/set/del, and auth.register/login/me/logout. All of those methods must return Promises.
+- Define window.LurkStore with load(), save(data), and clear() that can still cache a snapshot under "${plan.storageKey}".
+- Prefer window.LurkApp for persistent multi-user data. Use localStorage only as the offline fallback.
 - If storage is empty, return a sensible default object for this app.
 - Reply with ONLY the complete store.js file.`,
       },
@@ -497,10 +498,10 @@ HTML:
 ${html.slice(0, 3500)}
 
 Rules:
-- Plain browser JavaScript. No imports. Use window.LurkStore if it exists.
-- Define window.LurkAPI with list(), get(id), create(item), update(id, patch), remove(id), and session helpers signIn(profile), signOut(), currentUser().
-- Keep all data in the store. Return copies, not live references.
-- Include auth-ready session state saved with the rest of the data.
+- Plain browser JavaScript. No imports. Use window.LurkApp when it exists, otherwise window.LurkStore.
+- Define window.LurkAPI with async list(), get(id), create(item), update(id, patch), remove(id), and session helpers signIn(profile), signOut(), currentUser(), register(profile).
+- Persist records with window.LurkApp.db against collection "items". Use window.LurkApp.auth for real register/login/me/logout.
+- Return copies, not live references. Every LurkAPI method must return a Promise.
 - Reply with ONLY the complete api.js file.`,
       },
     ];
@@ -537,9 +538,9 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
       : kind === 'website'
         ? `- Add smooth section scrolling, a mobile nav toggle, and any interactive widgets the page needs.
 - Do not invent a fake backend. Keep the site fast and complete.`
-        : `- Use window.LurkAPI and window.LurkStore for all data. Render lists on load.
-- Support create, edit, delete, search or filter, empty states, and the local sign-in/sign-out flow.
-- Save with the storage key ${plan.storageKey}.`;
+        : `- Use window.LurkAPI, window.LurkStore, and window.LurkApp for all data. Render lists on load.
+- Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
+- Await every LurkAPI and LurkApp call. Save with the storage key ${plan.storageKey} only as an offline cache.`;
   return [
     { role: 'system', content: BASE_RULES },
     {
@@ -556,7 +557,7 @@ ${html.slice(0, 7000)}
 
 Rules for app.js:
 - Plain browser JavaScript only. No imports, no require, no modules, no external libraries.
-- Use document.getElementById or querySelector, addEventListener, and localStorage through the store/API files when they exist.
+- Use document.getElementById or querySelector, addEventListener, and window.LurkApp (with localStorage fallback) through the store/API files when they exist.
 - Every element id you use MUST exist in the HTML above.
 - The project must work straight away when the page loads.
 ${extraRules}
@@ -661,8 +662,8 @@ function readmeFor(spec: ProjectSpec, files: string[]): string {
   const descriptions: Record<string, string> = {
     'index.html': 'structure and accessible markup',
     'styles.css': 'responsive visual design',
-    'store.js': 'local persistence',
-    'api.js': 'in-app API and auth-ready session helpers',
+    'store.js': 'LurkApp persistence with a localStorage fallback',
+    'api.js': 'in-app API and LurkApp auth helpers',
     'game.js': 'game loop, input, drawing, and sound',
     'app.js': 'interface logic',
     'README.md': 'project notes',
@@ -683,7 +684,11 @@ ${spec.features.map((feature) => `- ${feature}`).join('\n')}
 
 ## Run
 
-Open \`index.html\` in a browser, or use the Lurk preview. Data for apps is stored in the browser. There is no build step.
+Open \`index.html\` in a browser, or use the Lurk preview. In Lurk preview, apps can use the hosted \`/api/app\` backend. Exported copies fall back to localStorage. There is no build step.
+
+## Deploy
+
+This is a static site. Drag the folder onto Netlify Drop, or import it in Vercel as a static project with no build command and output directory \`.\`.
 `;
 }
 
@@ -727,7 +732,62 @@ a{color:var(--accent)}ul{padding-left:18px}
 }
 
 function fallbackStore(plan: ProjectSpec): string {
-  return `window.LurkStore = {
+  return `(function () {
+  if (!window.LurkApp) {
+    var ns = ${JSON.stringify(plan.storageKey)};
+    function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; } catch (e) { return fallback; } }
+    function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+    window.LurkApp = {
+      db: {
+        list: function (collection, query) {
+          var rows = read(ns + ':db:' + collection, []);
+          if (query) rows = rows.filter(function (row) { return Object.keys(query).every(function (key) { return key === 'limit' || String(row[key]) === String(query[key]); }); });
+          return Promise.resolve(rows);
+        },
+        get: function (collection, id) { return Promise.resolve(read(ns + ':db:' + collection, []).filter(function (row) { return String(row.id) === String(id); })[0] || null); },
+        create: function (collection, item) {
+          var rows = read(ns + ':db:' + collection, []); var now = Date.now();
+          var record = Object.assign({}, item || {}, { id: uid(), createdAt: now, updatedAt: now });
+          rows.push(record); write(ns + ':db:' + collection, rows); return Promise.resolve(record);
+        },
+        update: function (collection, id, patch) {
+          var next = null; var rows = read(ns + ':db:' + collection, []).map(function (row) {
+            if (String(row.id) !== String(id)) return row;
+            next = Object.assign({}, row, patch || {}, { id: row.id, createdAt: row.createdAt, updatedAt: Date.now() }); return next;
+          });
+          write(ns + ':db:' + collection, rows); return Promise.resolve(next);
+        },
+        remove: function (collection, id) {
+          write(ns + ':db:' + collection, read(ns + ':db:' + collection, []).filter(function (row) { return String(row.id) !== String(id); }));
+          return Promise.resolve(true);
+        }
+      },
+      kv: {
+        get: function (key) { var store = read(ns + ':kv', {}); return Promise.resolve(Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null); },
+        set: function (key, value) { var store = read(ns + ':kv', {}); store[key] = value; write(ns + ':kv', store); return Promise.resolve(value); },
+        del: function (key) { var store = read(ns + ':kv', {}); delete store[key]; write(ns + ':kv', store); return Promise.resolve(true); }
+      },
+      auth: {
+        register: function (profile) {
+          profile = profile || {};
+          var users = read(ns + ':users', []);
+          var user = { id: uid(), email: profile.email || null, username: profile.username || null, createdAt: Date.now() };
+          users.push(user); write(ns + ':users', users); write(ns + ':user', user); return Promise.resolve(user);
+        },
+        login: function (profile) {
+          var users = read(ns + ':users', []);
+          var login = String((profile && (profile.login || profile.email || profile.username)) || '');
+          var user = users.filter(function (entry) { return entry.email === login || entry.username === login; })[0] || { id: uid(), email: login, username: login, createdAt: Date.now() };
+          write(ns + ':user', user); return Promise.resolve(user);
+        },
+        me: function () { return Promise.resolve(read(ns + ':user', null)); },
+        logout: function () { try { localStorage.removeItem(ns + ':user'); } catch (e) {} return Promise.resolve(true); }
+      }
+    };
+  }
+})();
+window.LurkStore = {
   key: ${JSON.stringify(plan.storageKey)},
   load: function () {
     try { return JSON.parse(localStorage.getItem(this.key) || 'null') || { items: [], user: null }; }
@@ -746,23 +806,42 @@ function fallbackApi(): string {
   return `window.LurkAPI = {
   data: function () { return window.LurkStore ? window.LurkStore.load() : { items: [], user: null }; },
   persist: function (data) { if (window.LurkStore) window.LurkStore.save(data); return data; },
-  list: function () { return (this.data().items || []).slice(); },
-  get: function (id) { return this.list().find(function (item) { return String(item.id) === String(id); }) || null; },
+  list: function () {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.list('items');
+    return Promise.resolve((this.data().items || []).slice());
+  },
+  get: function (id) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.get('items', id);
+    return this.list().then(function (items) { return items.find(function (item) { return String(item.id) === String(id); }) || null; });
+  },
   create: function (item) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.create('items', item || {});
     var data = this.data(); data.items = data.items || [];
-    var next = Object.assign({ id: String(Date.now()) }, item); data.items.push(next); this.persist(data); return next;
+    var next = Object.assign({ id: String(Date.now()) }, item); data.items.push(next); this.persist(data); return Promise.resolve(next);
   },
   update: function (id, patch) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.update('items', id, patch || {});
     var data = this.data(); data.items = (data.items || []).map(function (item) { return String(item.id) === String(id) ? Object.assign({}, item, patch) : item; });
     this.persist(data); return this.get(id);
   },
   remove: function (id) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.remove('items', id);
     var data = this.data(); data.items = (data.items || []).filter(function (item) { return String(item.id) !== String(id); });
-    this.persist(data);
+    this.persist(data); return Promise.resolve(true);
   },
-  signIn: function (profile) { var data = this.data(); data.user = profile || { name: 'Guest' }; this.persist(data); return data.user; },
-  signOut: function () { var data = this.data(); data.user = null; this.persist(data); },
-  currentUser: function () { return this.data().user || null; }
+  register: function (profile) { return window.LurkApp && window.LurkApp.auth ? window.LurkApp.auth.register(profile || {}) : Promise.resolve(profile || { name: 'Guest' }); },
+  signIn: function (profile) {
+    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.login(profile || {});
+    var data = this.data(); data.user = profile || { name: 'Guest' }; this.persist(data); return Promise.resolve(data.user);
+  },
+  signOut: function () {
+    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.logout();
+    var data = this.data(); data.user = null; this.persist(data); return Promise.resolve(true);
+  },
+  currentUser: function () {
+    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.me();
+    return Promise.resolve(this.data().user || null);
+  }
 };
 `;
 }
@@ -798,17 +877,18 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
   var form = document.querySelector('form');
   function render() {
     if (!list || !api) return;
-    var items = api.list();
-    list.innerHTML = '';
-    items.forEach(function (item) {
-      var li = document.createElement('li');
-      li.textContent = item.title || item.text || item.name || 'Untitled';
-      var del = document.createElement('button');
-      del.type = 'button';
-      del.textContent = 'Delete';
-      del.addEventListener('click', function () { api.remove(item.id); render(); });
-      li.appendChild(del);
-      list.appendChild(li);
+    Promise.resolve(api.list()).then(function (items) {
+      list.innerHTML = '';
+      (items || []).forEach(function (item) {
+        var li = document.createElement('li');
+        li.textContent = item.title || item.text || item.name || 'Untitled';
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = 'Delete';
+        del.addEventListener('click', function () { Promise.resolve(api.remove(item.id)).then(render); });
+        li.appendChild(del);
+        list.appendChild(li);
+      });
     });
   }
   function addItem(event) {
@@ -816,9 +896,10 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
     if (!api || !input) return;
     var value = String(input.value || '').trim();
     if (!value) return;
-    api.create({ title: value });
-    input.value = '';
-    render();
+    Promise.resolve(api.create({ title: value })).then(function () {
+      input.value = '';
+      render();
+    });
   }
   if (form) form.addEventListener('submit', addItem);
   var addBtn = document.getElementById('addBtn');
@@ -860,7 +941,7 @@ function tokenLimit(path: string): number {
   if (path === 'styles.css') return 1600;
   if (path === 'game.js') return 2400;
   if (path === 'app.js') return 1600;
-  if (path === 'api.js' || path === 'store.js') return 1400;
+  if (path === 'api.js' || path === 'store.js') return 1800;
   return 1600;
 }
 

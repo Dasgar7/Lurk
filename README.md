@@ -6,11 +6,12 @@ Lurk is a free AI builder powered only by **GNX Smith** (Genex's small, free mod
 
 - **GNX Smith only**: one model brain, no API keys, no other text providers. It retries 502/503 wake-ups (about 8 seconds, up to 5 attempts), streams answers, removes leading refusal phrases, and falls back to a deterministic planner if the small model is asleep.
 - **Agent builder**: plans the project, then writes a complete multi-file app, game, or website. Apps include `store.js` and `api.js` for persistence and auth-ready session helpers. Games include `game.js` with a canvas loop, controls, score, sound, and restart. Every build is checked, previewed, and repaired from the exact browser or runtime error when something fails.
-- **Live preview**: desktop, tablet, and phone viewports, refresh, console/error drawer, and one-click Fix errors. The real browser workspace still has address bar, tabs, back/forward/reload, screenshots, console logs, and failed-request inspection.
+- **Live preview**: desktop, tablet, and phone viewports, refresh, copy preview link, console/error drawer, Auto-heal (one automatic repair per build), and **Fix with AI**. The real browser workspace still has address bar, tabs, back/forward/reload, screenshots, console logs, and failed-request inspection.
+- **Per-project app backend**: each preview token unlocks `/api/app/:token/db`, `/kv`, and scoped end-user auth. Generated apps use `window.LurkApp`, with a localStorage fallback after export.
 - **Private per-user browser profile**: sign in to your own accounts on the visible page (never type passwords into chat). Cookies and local storage are saved per Lurk account, so the signed-in session persists and no other user can see it. "Clear browser data" wipes it.
 - **Dictation mic**: typing only, live into the message box. It never sends the message. Tap again to stop, edit, then send yourself. Unsupported or blocked microphones show a clear message.
 - **Light and dark themes**: semantic color tokens for every screen, panel, modal, chat bubble, code block, browser chrome, and empty state, at phone and desktop sizes. The purple swirl dark look is preserved.
-- **Code blocks and export**: whole code blocks are never clipped and include Copy and Edit buttons. Files can be edited in the Code tab and downloaded as a ZIP.
+- **Code blocks and export**: whole code blocks are never clipped and include Copy and Edit buttons. Files can be created, renamed, edited, and deleted (except `index.html`), then downloaded as a ZIP that includes a README with local and Vercel/Netlify deploy steps.
 - **Free for everyone**: every feature is open to all users.
 
 ## Quick start

@@ -25,6 +25,7 @@ import {
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
 import { publicCatalog, findModel } from './server/models';
 import { injectPreviewRuntime } from './server/previewRuntime';
+import { deleteProjectBackend, registerProjectBackendRoutes } from './server/projectBackend';
 
 dotenv.config();
 
@@ -289,6 +290,9 @@ async function startServer() {
   app.get('/api/preview/:token', servePreview);
   app.get('/api/preview/:token/*', servePreview);
 
+  // ---- Per-project generated-app backend, scoped by preview token ----
+  registerProjectBackendRoutes(app);
+
   // ---- Attach identity cookie for every API call ----
   app.use((req, _res, next) => {
     getUser(req, _res);
@@ -411,6 +415,7 @@ async function startServer() {
       return;
     }
     const ok = deleteProject(user.id, String(req.params.id));
+    if (ok) deleteProjectBackend(user.id, String(req.params.id));
     res.json({ ok });
   });
 

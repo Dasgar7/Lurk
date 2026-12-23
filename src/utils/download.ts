@@ -68,9 +68,53 @@ export function buildZip(files: ProjectFile[]): Uint8Array {
   return out;
 }
 
+export function exportReadme(project: Pick<Project, 'name' | 'summary' | 'files'>): string {
+  const fileList = project.files.map((file) => `- \`${file.path}\``).join('\n') || '- `index.html`';
+  return `# ${project.name || 'Lurk project'}
+
+${project.summary || 'A complete static project built with Lurk and GNX Smith.'}
+
+This export is a static HTML/CSS/JS site. There is no build step.
+
+## Files
+
+${fileList}
+
+## Run locally
+
+1. Unzip the download.
+2. Open \`index.html\` in a browser, or serve the folder:
+
+\`\`\`bash
+npx --yes serve .
+\`\`\`
+
+## Deploy in one step
+
+- **Netlify:** drag the unzipped folder onto [Netlify Drop](https://app.netlify.com/drop).
+- **Vercel:** import the folder as a static project. Leave the build command empty and set the output directory to \`.\`.
+
+Lurk preview can use the hosted app backend. After export, generated apps keep working with the localStorage fallback in \`store.js\` / \`api.js\`.
+`;
+}
+
+export function filesForExport(project: Pick<Project, 'name' | 'summary' | 'files'>): ProjectFile[] {
+  const files = project.files.map((file) => ({ ...file }));
+  const hasReadme = files.some((file) => file.path.replace(/^\.?\//, '').toLowerCase() === 'readme.md');
+  if (!hasReadme) {
+    files.push({
+      path: 'README.md',
+      language: 'markdown',
+      content: exportReadme(project),
+      updatedAt: Date.now(),
+    });
+  }
+  return files;
+}
+
 export function downloadProjectZip(project: Project): void {
   if (!project.files.length) return;
-  const bytes = buildZip(project.files);
+  const bytes = buildZip(filesForExport(project));
   const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

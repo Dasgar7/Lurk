@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home,
   ArrowUp,
@@ -9,8 +9,10 @@ import {
   Copy,
   Download,
   FileCode2,
+  FilePlus2,
   Files,
   Globe,
+  Link2,
   Loader2,
   MessageSquare,
   Mic,
@@ -21,13 +23,16 @@ import {
   Sparkles,
   Square,
   Sun,
+  Trash2,
   UserRound,
   XCircle,
 } from 'lucide-react';
-import type { AgentStep, FileLanguage, Project, ProjectFile } from '../types/lurk';
+import type { AgentStep, Project, ProjectFile } from '../types/lurk';
 import { useDictation } from '../hooks/useDictation';
 import { isQuestionMessage } from '../utils/intent';
 import { downloadProjectZip } from '../utils/download';
+import { armAutoHealCycle, markAutoHealStarted } from '../utils/autoHeal';
+import { canDeleteProjectFile, createProjectFile, deleteProjectFile, languageForPath, renameProjectFile } from '../utils/projectFiles';
 import { ModelPicker } from './ModelPicker';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
@@ -52,16 +57,6 @@ interface WorkspaceViewProps {
   effectiveTheme: EffectiveTheme;
   onToggleTheme: () => void;
   onOpenAccount: () => void;
-}
-
-function inferenceLanguage(path: string): FileLanguage {
-  const lower = path.toLowerCase();
-  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'html';
-  if (lower.endsWith('.css')) return 'css';
-  if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'javascript';
-  if (lower.endsWith('.json')) return 'json';
-  if (lower.endsWith('.md')) return 'markdown';
-  return 'plaintext';
 }
 
 function formatBytes(length: number): string {
@@ -138,11 +133,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [selectedPath, setSelectedPath] = useState(project.files[0]?.path || 'index.html');
   const [draft, setDraft] = useState(project.files[0]?.content || '');
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [editSnippet, setEditSnippet] = useState<{ code: string; language: string } | null>(null);
+  const [autoHealEnabled, setAutoHealEnabled] = useState(true);
+  const [autoHealing, setAutoHealing] = useState(false);
+  const [autoHealCycleArmed, setAutoHealCycleArmed] = useState(false);
+  const [autoHealRepairs, setAutoHealRepairs] = useState(0);
+  const [autoHealCancelled, setAutoHealCancelled] = useState(false);
+  const [fileActionError, setFileActionError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastUpdatedRef = useRef(project.updatedAt);
   const wasBusyRef = useRef(isBusy);
+  const healBusyRef = useRef(false);
   const draftTouchedRef = useRef(false);
 
   const selectedFile = useMemo(
@@ -168,14 +171,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   }, [project.updatedAt]);
 
-  // When an agent build finishes, open the live preview on the result.
+  // When an agent build finishes, open the live preview on the result and arm one auto-heal pass.
   useEffect(() => {
     if (wasBusyRef.current && !isBusy) {
       setTab('preview');
       setMobileTab('preview');
+      if (healBusyRef.current) {
+        healBusyRef.current = false;
+        setAutoHealing(false);
+      } else {
+        const next = armAutoHealCycle();
+        setAutoHealCycleArmed(next.cycleArmed);
+        setAutoHealRepairs(next.repairsThisCycle);
+        setAutoHealCancelled(next.cancelled);
+      }
     }
     wasBusyRef.current = isBusy;
-  }, [isBusy]);
+  }, [isBusy, autoHealing]);
 
   // Load the selected file into the editor when files first arrive or change on disk,
   // unless the user is in the middle of typing in that file.
@@ -238,13 +250,86 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
-  const fixPreviewErrors = (issues: PreviewIssue[]) => {
-    if (!issues.length || isBusy) return;
-    const report = issues
+  const previewErrorReport = (issues: PreviewIssue[]) =>
+    issues
       .slice(0, 6)
       .map((issue, index) => `${index + 1}. ${issue.message}${issue.filename ? ` (${issue.filename}${issue.lineno ? `:${issue.lineno}` : ''})` : ''}${issue.stack ? `\n${issue.stack}` : ''}`)
       .join('\n\n');
-    onIterate(`The live preview threw these errors. Fix them and keep the project working:\n\n${report}`);
+
+  const fixPreviewErrors = (issues: PreviewIssue[]) => {
+    if (!issues.length || isBusy) return;
+    onIterate(`The live preview threw these errors. Fix them and keep the project working:\n\n${previewErrorReport(issues)}`);
+  };
+
+  const autoHealPreviewErrors = useCallback((issues: PreviewIssue[]) => {
+    if (!issues.length || isBusy || autoHealing) return;
+    healBusyRef.current = true;
+    setAutoHealing(true);
+    setAutoHealRepairs((count) => markAutoHealStarted(count));
+    onIterate(`The live preview threw these runtime errors after the latest build. Repair them in one targeted pass and keep the project working:\n\n${previewErrorReport(issues)}`);
+  }, [autoHealing, isBusy, onIterate]);
+
+  const cancelAutoHeal = () => {
+    setAutoHealCancelled(true);
+    setAutoHealing(false);
+    healBusyRef.current = true;
+    onStop();
+  };
+
+  const copyPreviewLink = async () => {
+    if (!project.previewPath) return;
+    const url = new URL(project.previewPath, window.location.origin).toString();
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1600);
+    } catch {
+      window.prompt('Copy this preview link', url);
+    }
+  };
+
+  const createFile = () => {
+    const name = window.prompt('New file name', 'about.html');
+    if (!name) return;
+    const result = createProjectFile(project.files, name);
+    if (result.error || !result.path) {
+      setFileActionError(result.error || 'Could not create that file.');
+      return;
+    }
+    setFileActionError(null);
+    draftTouchedRef.current = false;
+    onSaveFiles(result.files);
+    setSelectedPath(result.path);
+    setDraft(result.files.find((file) => file.path === result.path)?.content || '');
+    openTab('code');
+  };
+
+  const renameFile = (path: string) => {
+    const name = window.prompt('Rename file', path);
+    if (!name || name === path) return;
+    const result = renameProjectFile(project.files, path, name);
+    if (result.error || !result.path) {
+      setFileActionError(result.error || 'Could not rename that file.');
+      return;
+    }
+    setFileActionError(null);
+    onSaveFiles(result.files);
+    if (selectedPath === path) setSelectedPath(result.path);
+  };
+
+  const removeFile = (path: string) => {
+    if (!canDeleteProjectFile(path)) {
+      setFileActionError('index.html is required and cannot be deleted.');
+      return;
+    }
+    if (!window.confirm(`Delete ${path}?`)) return;
+    const result = deleteProjectFile(project.files, path);
+    if (result.error) {
+      setFileActionError(result.error);
+      return;
+    }
+    setFileActionError(null);
+    onSaveFiles(result.files);
   };
 
   const applyCodeEdit = (code: string, path: string, language: string) => {
@@ -252,7 +337,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     const now = Date.now();
     const next = existing
       ? project.files.map((f) => (f.path === path ? { ...f, content: code, updatedAt: now } : f))
-      : [...project.files, { path, language: inferenceLanguage(path), content: code, updatedAt: now }];
+      : [...project.files, { path, language: languageForPath(path), content: code, updatedAt: now }];
     draftTouchedRef.current = false;
     onSaveFiles(next);
     setSelectedPath(path);
@@ -278,6 +363,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </div>
         </div>
         <div className="row gap-1">
+          <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title={copiedLink ? 'Preview link copied' : 'Copy preview link'} disabled={!project.previewPath}>
+            {copiedLink ? <Check size={18} /> : <Link2 size={18} />}
+          </button>
           <button type="button" className="icon-btn" onClick={() => downloadProjectZip(project)} aria-label="Download project ZIP" title="Download ZIP">
             <Download size={18} />
           </button>
@@ -414,7 +502,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
           <div className="ws-panel">
             <div className={`preview-tab-pane ${tab === 'preview' ? '' : 'pane-hidden'}`}>
-              <PreviewPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} onFixErrors={fixPreviewErrors} />
+              <PreviewPane
+                project={project}
+                refreshSignal={refreshSignal}
+                agentBusy={isBusy}
+                autoHealEnabled={autoHealEnabled}
+                autoHealing={autoHealing}
+                autoHealCycleArmed={autoHealCycleArmed}
+                autoHealRepairs={autoHealRepairs}
+                autoHealCancelled={autoHealCancelled}
+                onFixErrors={fixPreviewErrors}
+                onAutoHeal={autoHealPreviewErrors}
+                onCancelAutoHeal={cancelAutoHeal}
+                onToggleAutoHeal={setAutoHealEnabled}
+              />
             </div>
             <div className={`browser-tab-pane ${tab === 'browser' ? '' : 'pane-hidden'}`}>
               <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />
@@ -438,6 +539,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     ))}
                   </div>
                   <div className="row gap-2">
+                    <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>
+                      <FilePlus2 size={14} />
+                      <span className="hide-xs">New file</span>
+                    </button>
+                    {selectedFile && selectedFile.path !== 'index.html' && (
+                      <button type="button" className="btn btn-sm" onClick={() => renameFile(selectedFile.path)} disabled={isBusy}>
+                        Rename
+                      </button>
+                    )}
+                    {selectedFile && canDeleteProjectFile(selectedFile.path) && (
+                      <button type="button" className="btn btn-sm btn-danger-outline" onClick={() => removeFile(selectedFile.path)} disabled={isBusy}>
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                     {selectedFile && (
                       <button type="button" className="btn btn-sm" onClick={() => void copyFile({ ...selectedFile, content: draft })}>
                         {copiedPath === selectedFile.path ? <Check size={14} /> : <Copy size={14} />}
@@ -483,10 +598,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <div className="strong">{project.files.length} project files</div>
                     <div className="muted tiny">Built with GNX Smith · {project.summary}</div>
                   </div>
-                  <button type="button" className="btn btn-sm" onClick={() => downloadProjectZip(project)}>
-                    <Download size={14} /> ZIP
-                  </button>
+                  <div className="row gap-2">
+                    <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>
+                      <FilePlus2 size={14} /> New file
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => downloadProjectZip(project)}>
+                      <Download size={14} /> ZIP
+                    </button>
+                  </div>
                 </div>
+                {fileActionError && <div className="notice notice-error file-action-error" role="alert">{fileActionError}</div>}
                 <div className="file-list">
                   {project.files.map((file) => (
                     <article key={file.path} className={`file-card ${file.path === 'index.html' ? 'entry' : ''}`}>
@@ -499,6 +620,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copyFile(file)} aria-label={`Copy ${file.path}`} title="Copy whole file">
                           {copiedPath === file.path ? <Check size={15} /> : <Copy size={15} />}
                         </button>
+                        <button type="button" className="btn btn-sm" onClick={() => renameFile(file.path)} disabled={isBusy || file.path === 'index.html'}>
+                          Rename
+                        </button>
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -508,6 +632,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           }}
                         >
                           <Pencil size={13} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-sm"
+                          onClick={() => removeFile(file.path)}
+                          disabled={isBusy || !canDeleteProjectFile(file.path)}
+                          aria-label={canDeleteProjectFile(file.path) ? `Delete ${file.path}` : 'index.html cannot be deleted'}
+                          title={canDeleteProjectFile(file.path) ? `Delete ${file.path}` : 'index.html cannot be deleted'}
+                        >
+                          <Trash2 size={15} />
                         </button>
                       </div>
                     </article>

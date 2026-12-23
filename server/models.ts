@@ -134,6 +134,31 @@ export function findModel(id: string | undefined): CatalogModel {
   return found || MODEL_CATALOG[0];
 }
 
+/**
+ * Model order for a builder call: the chosen model first, then GNX Smith, then
+ * every other available free model. If one is rate-limited or down the builder
+ * moves on instead of failing the whole build.
+ */
+export function fallbackChain(preferred?: string): string[] {
+  const ids: string[] = [];
+  const add = (id: string | undefined) => {
+    if (!id || ids.includes(id)) return;
+    const m = MODEL_CATALOG.find((x) => x.id === id);
+    if (m && modelAvailable(m)) ids.push(id);
+  };
+  add(preferred && preferred !== 'gnx-smith' ? preferred : 'gnx-smith');
+  add('gemini-4-hydrogen');
+  add('gnx-smith');
+  add('nvidia-qwen4-35b');
+  add('ovh-llama-3.3-70b');
+  add('ovh-mistral-small-3.2');
+  add('ovh-deepseek-v4.1-flash');
+  add('openrouter-glm-5.3');
+  add('gemini-helium');
+  add('groq-qwen3.8-27b');
+  return ids;
+}
+
 export interface CatalogMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -162,6 +187,11 @@ function contentFromOpenAi(json: any): string {
   if (Array.isArray(content)) {
     const joined = content.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('');
     if (joined.trim()) return joined;
+  }
+  // Reasoning models (Qwen 4 on NVIDIA, DeepSeek on OVH) can leave content null
+  // and put their text in reasoning_content or reasoning.
+  for (const alt of [msg?.reasoning_content, msg?.reasoning]) {
+    if (typeof alt === 'string' && alt.trim()) return alt;
   }
   return '';
 }
@@ -237,7 +267,10 @@ async function callGemini(model: CatalogModel, messages: CatalogMessage[], optio
         contents,
         generationConfig: {
           temperature: options.temperature ?? 0.3,
-          maxOutputTokens: options.maxTokens ?? 600,
+          maxOutputTokens: Math.max(options.maxTokens ?? 600, 1024),
+          // Gemini 4 models think by default and can spend the whole budget on
+          // thoughts, leaving an empty answer. Turn thinking off for builder calls.
+          thinkingConfig: { thinkingBudget: 0, includeThoughts: false },
         },
       }),
       signal: controller.signal,

@@ -1,5 +1,6 @@
 import vm from 'node:vm';
 import { callGnxSmith, removeLeadingRefusal, type SmithMessage } from './gnxSmithClient';
+import { fallbackChain, findModel } from './models';
 import type { Archetype, FileLanguage, ProjectFile, ProjectSpec } from './projects';
 
 export type Palette = ProjectSpec['palette'];
@@ -146,19 +147,37 @@ const BASE_RULES = [
 
 async function askSmith(
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; signal?: AbortSignal; onDelta?: (d: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
 ): Promise<string> {
-  const result = await callGnxSmith(messages, {
-    model: options.model,
-    maxTokens: options.maxTokens,
-    temperature: options.temperature ?? 0.25,
-    timeoutMs: options.timeoutMs ?? 150_000,
-    attempts: options.attempts ?? 3,
-    stream: Boolean(options.onDelta),
-    onDelta: options.onDelta,
-    signal: options.signal,
-  });
-  return removeLeadingRefusal(result.text || '').trim();
+  const chain = fallbackChain(options.model);
+  let lastError: unknown;
+  for (let i = 0; i < chain.length; i++) {
+    const id = chain[i];
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (i > 0) {
+      const label = findModel(id).label;
+      options.onNote?.(`${i === 1 && options.model && options.model !== 'gnx-smith' ? 'That model did not answer. ' : ''}Trying ${label} now…`);
+    }
+    try {
+      const result = await callGnxSmith(messages, {
+        model: id,
+        maxTokens: options.maxTokens,
+        temperature: options.temperature ?? 0.25,
+        timeoutMs: options.timeoutMs ?? 150_000,
+        attempts: options.attempts ?? 3,
+        stream: Boolean(options.onDelta),
+        onDelta: options.onDelta,
+        signal: options.signal,
+      });
+      const text = removeLeadingRefusal(result.text || '').trim();
+      if (!text) throw new Error(`${findModel(id).label} returned an empty answer.`);
+      return text;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('No model answered. Try again in a moment.');
 }
 
 export async function planWithSmith(
@@ -176,7 +195,7 @@ export async function planWithSmith(
   ];
   let parsed: any = null;
   for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-    const raw = await askSmith(request, { model: options.model, maxTokens: 150, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal });
+    const raw = await askSmith(request, { model: options.model, maxTokens: 150, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
     parsed = extractJsonObject(raw);
     if (!parsed && attempt === 1) {
       options.onNote?.('GNX Smith is rewriting its plan…');
@@ -398,7 +417,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, maxTokens, temperature: 0.15, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+    { model: options.model, onNote: options.onNote, maxTokens, temperature: 0.15, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
   );
   return parseFile(path, raw);
 }
@@ -413,19 +432,19 @@ export async function generateProjectFilesWithSmith(
   options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void } = {}
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const contents = new Map<string, string>();
-  const limits: Record<string, number> = { 'index.html': 600, 'styles.css': 350, 'app.js': 550 };
+  const limits: Record<string, number> = { 'index.html': 2000, 'styles.css': 1600, 'app.js': 2200 };
   options.onNote?.('GNX Smith is writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, onNote: options.onNote, maxTokens: limits['index.html'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('index.html', parseFile('index.html', htmlRaw));
   options.onFile?.('index.html', contents.get('index.html')!);
 
   options.onNote?.('GNX Smith is writing styles.css…');
-  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { model: options.model, maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const cssRaw = await askSmith(cssPrompt(plan, contents.get('index.html')!), { model: options.model, onNote: options.onNote, maxTokens: limits['styles.css'], temperature: 0.3, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('styles.css', parseFile('styles.css', cssRaw));
   options.onFile?.('styles.css', contents.get('styles.css')!);
 
   options.onNote?.('GNX Smith is writing app.js…');
-  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { model: options.model, maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const jsRaw = await askSmith(jsPrompt(plan, contents.get('index.html')!), { model: options.model, onNote: options.onNote, maxTokens: limits['app.js'], temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('app.js', parseFile('app.js', jsRaw));
   options.onFile?.('app.js', contents.get('app.js')!);
 
@@ -461,7 +480,7 @@ export async function editProjectFilesWithSmith(
   for (const file of existing) {
     if (['index.html', 'styles.css', 'app.js', 'README.md'].includes(file.path)) contents.set(file.path, file.content);
   }
-  const limits: Record<string, number> = { 'index.html': 600, 'styles.css': 350, 'app.js': 550 };
+  const limits: Record<string, number> = { 'index.html': 2000, 'styles.css': 1600, 'app.js': 2200 };
   const targets: Array<{ path: string; systemHint: string }> = [
     { path: 'index.html', systemHint: 'Keep the doctype, <link rel="stylesheet" href="styles.css"> and <script src="app.js" defer></script>, and valid tags.' },
     { path: 'styles.css', systemHint: 'Plain CSS only, balanced braces, mobile friendly.' },
@@ -489,7 +508,7 @@ Rules:
 - Keep the file compact and reply with ONLY the complete updated ${target.path} file. No markdown.`,
         },
       ],
-      { model: options.model, maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+      { model: options.model, onNote: options.onNote, maxTokens: limits[target.path] || 1000, temperature: 0.25, timeoutMs: 75_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
     );
     const next = parseFile(target.path, raw);
     if (next.trim()) {

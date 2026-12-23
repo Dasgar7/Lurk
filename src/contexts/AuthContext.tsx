@@ -1,4 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { GenexProviderId, GenexProviderInfo } from '../auth/types';
+import { goToAuthPage, isAuthPath, leaveAuthPage, oauthReturnTo, readReturnToFromSearch } from '../auth/routing';
+
+export type { GenexProviderId, GenexProviderInfo };
 
 export interface AuthUser {
   uid: string;
@@ -7,18 +11,6 @@ export interface AuthUser {
   photoURL: string | null;
   providerId: string;
   providerIds: string[];
-}
-
-export type GenexProviderId = 'google' | 'github' | 'facebook' | 'telegram' | 'worter';
-
-export interface GenexProviderInfo {
-  id: GenexProviderId;
-  label: string;
-  kind: 'redirect' | 'google-id-token' | 'telegram-widget' | 'oidc';
-  enabled: boolean;
-  reason?: string;
-  clientId?: string;
-  botUsername?: string;
 }
 
 interface AuthContextValue {
@@ -33,6 +25,7 @@ interface AuthContextValue {
   sessionEpoch: number;
   openAuthModal: () => void;
   closeAuthModal: () => void;
+  openAuthPage: (returnTo?: string) => void;
   signInWithProvider: (id: GenexProviderId) => Promise<void>;
   completeTelegram: (payload: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
@@ -147,9 +140,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearAuthQuery();
       if (callbackError || exchangeError) {
         setError(callbackError || exchangeError);
-        setIsAuthModalOpen(true);
+        if (isAuthPath(window.location.pathname)) {
+          setIsAuthModalOpen(false);
+        } else {
+          goToAuthPage(`${window.location.pathname}${window.location.search}`);
+        }
       } else if (loggedIn || exchangeToken) {
         setSessionEpoch((n) => n + 1);
+        if (isAuthPath(window.location.pathname)) leaveAuthPage(readReturnToFromSearch());
       }
     })();
     return () => {
@@ -166,6 +164,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
     setIsAuthModalOpen(false);
   }, []);
+  const openAuthPage = useCallback((returnTo?: string) => {
+    setError(null);
+    setIsAuthModalOpen(false);
+    goToAuthPage(returnTo);
+  }, []);
 
   const finishLogin = useCallback(async (data: any) => {
     const next = readAuthUser(data?.user);
@@ -174,6 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSessionEpoch((n) => n + 1);
     setIsAuthModalOpen(false);
     setError(null);
+    if (isAuthPath(window.location.pathname)) leaveAuthPage(readReturnToFromSearch());
   }, []);
 
   const completeGoogleCredential = useCallback(
@@ -256,7 +260,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setAuthActionLoading(id);
       setError(null);
-      const returnTo = `${window.location.pathname}${window.location.search}`;
+      const returnTo = oauthReturnTo();
       window.location.assign(`/api/genex/auth/${encodeURIComponent(id)}/start?returnTo=${encodeURIComponent(returnTo)}`);
     },
     [authActionLoading, providers, startGoogleIdToken]
@@ -305,6 +309,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sessionEpoch,
         openAuthModal,
         closeAuthModal,
+        openAuthPage,
         signInWithProvider,
         completeTelegram,
         signOut,

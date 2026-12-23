@@ -50,7 +50,7 @@ The frontend has no auth keys. All sign-in calls go to `/api/genex/auth/*` on th
 - Google Identity Services: add `https://lurk-vibe.vercel.app` and the backend origin as authorized JavaScript origins.
 - Telegram: set the website domain for `@ZenVerifyBot` in BotFather.
 
-Sign-in buttons stay disabled, with a short reason, until the matching server variables and the shared Supabase key are set. Check `GET /api/health` for `genexAuthConnected` and `genexProviders`.
+Sign-in buttons stay gated, with a short reason, until the matching server variables and the shared Supabase key are set. Check `GET /api/health` for `genexAuthConnected` and `genexProviders`. The dedicated page is `/login` on the frontend origin.
 
 ## Local Docker check
 

@@ -192,7 +192,7 @@ async function startServer() {
             'https://t.me',
             'https:',
           ],
-          frameAncestors: ["'self'", 'https:', 'http://localhost:*', 'http://127.0.0.1:*'],
+          frameAncestors: ["*"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],
           formAction: ["'self'", 'https:'],

@@ -5,6 +5,8 @@ import { ProjectsView } from './components/ProjectsView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { AccountMenu } from './components/AccountMenu';
 import { AuthModal } from './components/AuthModal';
+import { AuthPage } from './auth/AuthPage';
+import { AUTH_NAVIGATE_EVENT, isAuthPath } from './auth/routing';
 import { apiJson, streamSse } from './utils/sse';
 import { titleFromPrompt } from './utils/intent';
 import {
@@ -113,8 +115,9 @@ function createPlaceholderProject(id: string, prompt: string): Project {
 }
 
 const LurkApp: React.FC = () => {
-  const { user, loading: authLoading, sessionEpoch, openAuthModal } = useAuth();
+  const { user, loading: authLoading, sessionEpoch, openAuthModal, openAuthPage } = useAuth();
   const [view, setView] = useState<View>('home');
+  const [path, setPath] = useState(() => (typeof window === 'undefined' ? '/' : window.location.pathname));
   const [projects, setProjects] = useState<Project[]>([]);
   const [currentProject, setCurrentProjectState] = useState<Project | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -138,6 +141,16 @@ const LurkApp: React.FC = () => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
+  }, []);
+
+  useEffect(() => {
+    const syncPath = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', syncPath);
+    window.addEventListener(AUTH_NAVIGATE_EVENT, syncPath);
+    return () => {
+      window.removeEventListener('popstate', syncPath);
+      window.removeEventListener(AUTH_NAVIGATE_EVENT, syncPath);
+    };
   }, []);
 
   // Theme tokens: always resolved to an explicit dark or light value on <html>.
@@ -619,6 +632,15 @@ const LurkApp: React.FC = () => {
     void persistProject(next);
   }, [persistProject, setCurrentOnly]);
 
+  if (isAuthPath(path)) {
+    return (
+      <div className="app-shell auth-shell">
+        <AuthPage effectiveTheme={effectiveTheme} onToggleTheme={toggleTheme} />
+        {toast && <div className="toast" role="status">{toast}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       {view === 'home' && (
@@ -630,6 +652,7 @@ const LurkApp: React.FC = () => {
           onOpenProjects={() => setView('projects')}
           recentProjects={projects}
           onOpenAccount={() => setAccountOpen(true)}
+          onSignIn={() => openAuthPage('/')}
           effectiveTheme={effectiveTheme}
           onToggleTheme={toggleTheme}
         />

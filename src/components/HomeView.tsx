@@ -32,6 +32,7 @@ interface HomeViewProps {
   onOpenProjects: () => void;
   recentProjects: Project[];
   onOpenAccount: () => void;
+  onSignIn: () => void;
   effectiveTheme: EffectiveTheme;
   onToggleTheme: () => void;
 }
@@ -44,10 +45,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenProjects,
   recentProjects,
   onOpenAccount,
+  onSignIn,
   effectiveTheme,
   onToggleTheme,
 }) => {
-  const { user, openAuthModal } = useAuth();
+  const { user } = useAuth();
   const [prompt, setPrompt] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [answer, setAnswer] = useState<{ question: string; text: string; streaming: boolean; error?: string } | null>(null);
@@ -250,7 +252,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </div>
         <div className="drawer-foot">
-          <button type="button" className="drawer-link" onClick={onOpenAccount}>
+          <button type="button" className="drawer-link" onClick={() => (user ? onOpenAccount() : onSignIn())}>
             <span className="avatar avatar-sm">{user?.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={15} />}</span>
             <span className="truncate">{user ? (user.displayName || 'Account') : 'Sign in'}</span>
           </button>
@@ -268,7 +270,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button type="button" className="icon-btn" onClick={onToggleTheme} aria-label={effectiveTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title="Switch theme">
             {effectiveTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button type="button" className={`account-pill ${user ? 'signed-in' : ''}`} onClick={() => (user ? onOpenAccount() : openAuthModal())}>
+          <button type="button" className={`account-pill ${user ? 'signed-in' : ''}`} onClick={() => (user ? onOpenAccount() : onSignIn())}>
             {user ? (
               <>
                 <span className="avatar avatar-sm">{user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={14} />}</span>

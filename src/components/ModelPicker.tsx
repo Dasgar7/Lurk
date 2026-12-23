@@ -11,7 +11,7 @@ export interface ModelOption {
 let cachedModels: ModelOption[] | null = null;
 
 export function useModelList(): ModelOption[] {
-  const [models, setModels] = useState<ModelOption[]>(cachedModels || [{ id: 'gnx-smith', label: 'GNX Smith', provider: 'Genex', tag: 'Our model' }]);
+  const [models, setModels] = useState<ModelOption[]>(cachedModels || [{ id: 'claude-opus-5-6', label: 'Claude Opus 5.6', provider: 'Anthropic', tag: 'Default builder' }]);
   useEffect(() => {
     if (cachedModels) return;
     let alive = true;
@@ -26,7 +26,7 @@ export function useModelList(): ModelOption[] {
         }
       })
       .catch(() => {
-        // Keep GNX Smith as fallback.
+        // Keep Claude Opus 5.6 as the default builder fallback.
       });
     return () => {
       alive = false;
@@ -35,7 +35,7 @@ export function useModelList(): ModelOption[] {
   return models;
 }
 
-export const DEFAULT_MODEL = 'gnx-smith';
+export const DEFAULT_MODEL = 'claude-opus-5-6';
 
 export function modelLogo(m: { id: string; label: string }): string {
   const key = `${m.id} ${m.label}`.toLowerCase();
@@ -49,6 +49,7 @@ export function modelLogo(m: { id: string; label: string }): string {
   if (key.includes('minimax')) return '/logos/minimax-color.svg';
   if (key.includes('qwen')) return '/logos/qwen-color.svg';
   if (key.includes('gemini')) return '/logos/googlegemini.svg';
+  if (key.includes('claude') || key.includes('anthropic') || key.includes('opus')) return '/logos/anthropic.svg';
   if (key.includes('nemotron') || key.includes('nvidia')) return '/logos/nvidia.svg';
   return '/genex-swirl.png';
 }

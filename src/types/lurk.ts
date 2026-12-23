@@ -1,4 +1,4 @@
-export const DEFAULT_MODEL_ID = 'gnx-smith';
+export const DEFAULT_MODEL_ID = 'claude-opus-5-6';
 
 export type FileLanguage = 'html' | 'css' | 'javascript' | 'json' | 'markdown' | 'plaintext';
 

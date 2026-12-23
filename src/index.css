@@ -1735,7 +1735,7 @@ html.home-doc .home-main > * {
   bottom: calc(100% + 8px);
   z-index: 60;
   width: min(280px, calc(100vw - 24px));
-  max-height: min(360px, 52dvh);
+  max-height: min(320px, calc(100dvh - 280px));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 6px;

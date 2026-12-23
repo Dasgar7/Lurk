@@ -20,6 +20,12 @@ Environment variables:
 | `CORS_ORIGINS` | No | Extra comma-separated browser origins allowed by CORS. |
 | `GNX_SMITH_URL` | No | Defaults to `https://smith-63p0.onrender.com`. |
 | `GNX_SMITH_MODEL` | No | Defaults to `smith`. |
+| `ANTHROPIC_API_KEY` | Yes for Claude Opus 5.6 | Server-only Anthropic API key. Required for the default builder model `claude-opus-5-6`. If it is missing, the builder skips Opus and continues down the existing fallback chain. |
+| `ANTHROPIC_BASE_URL` | No | Anthropic API origin. Defaults to `https://api.anthropic.com`. |
+| `GEMINI_API_KEY` | No | Enables Gemini 4 Hydrogen and Gemini Helium. |
+| `GROQ_API_KEY` | No | Enables Qwen 3.8 27B on Groq. |
+| `NVIDIA_API_KEY` | No | Enables Qwen 4 35B on NVIDIA NIM. |
+| `OPENROUTER_API_KEY` | No | Enables GLM 5.3 on OpenRouter. |
 | `LURK_DATA_DIR` | No | Store for projects and private browser profiles. Use a persistent disk in production so projects and sign-ins survive restarts. |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Optional system Chromium path. |
 | `GENEX_AUTH_SECRET` | Yes | Shared signing secret for Genex sessions. Falls back to `COOKIE_SECRET`. |
@@ -34,7 +40,7 @@ Environment variables:
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_LOGIN_DOMAIN` | Telegram | Existing `ZenVerifyBot`. Add the Lurk domain in BotFather. |
 | `WORTER_CLIENT_ID`, `WORTER_CLIENT_SECRET`, `WORTER_AUTH_URL`, `WORTER_TOKEN_URL`, `WORTER_USERINFO_URL` | Worter | OIDC slot. Leave empty until the app exists. |
 
-No AI provider keys and no payment keys are required or read.
+Set `ANTHROPIC_API_KEY` on the Render backend so Claude Opus 5.6 can build in production. The Vercel frontend does not need Anthropic or other model keys. No payment keys are required or read.
 
 If Render deploys from a Blueprint or service settings, use **Docker** and health check `/api/health`. The container runs as the non-root `node` user; mount a persistent disk at `/app/.lurk_data` if you want data to survive redeploys.
 
@@ -42,7 +48,7 @@ If Render deploys from a Blueprint or service settings, use **Docker** and healt
 
 `vercel.json` sends `/api/*` to `https://lurk-backend-od55.onrender.com/api/*` and serves the SPA for all other routes. Build command `npm run build:client`, output `dist`.
 
-The frontend has no auth keys. All sign-in calls go to `/api/genex/auth/*` on the backend. OAuth apps must allow these callback URLs:
+The frontend has no auth keys and no model API keys. All sign-in calls go to `/api/genex/auth/*` on the backend, and builder calls go to `/api/agent/*`. OAuth apps must allow these callback URLs:
 
 - Google: `https://lurk-backend-od55.onrender.com/api/genex/auth/google/callback`
 - GitHub: `https://lurk-backend-od55.onrender.com/api/connectors/github/callback`

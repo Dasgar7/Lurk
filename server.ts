@@ -346,9 +346,14 @@ async function startServer() {
     res.json({ user: null });
   });
 
-  // ---- Projects (stored per signed Lurk user id) ----
+  // ---- Projects (stored per signed Lurk user id; guests have none) ----
   app.get('/api/projects', (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ projects: [] });
+      return;
+    }
     const projects = listProjects(user.id).map((p) => previewWithPath(user.id, p));
     res.setHeader('Cache-Control', 'no-store');
     res.json({ projects });
@@ -356,6 +361,10 @@ async function startServer() {
 
   app.get('/api/projects/:id', (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to open projects.' });
+      return;
+    }
     const project = loadProject(user.id, req.params.id);
     if (!project) {
       res.status(404).json({ error: 'Project not found.' });
@@ -366,6 +375,10 @@ async function startServer() {
 
   app.put('/api/projects/:id', (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to save projects.' });
+      return;
+    }
     const id = String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
     const existing = loadProject(user.id, id);
     const clean = normalizeProjectInput(req.body, user.id, id, existing);
@@ -379,12 +392,20 @@ async function startServer() {
 
   app.delete('/api/projects/:id', (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to manage projects.' });
+      return;
+    }
     const ok = deleteProject(user.id, String(req.params.id));
     res.json({ ok });
   });
 
   app.post('/api/projects/:id/preview-token', (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to open projects.' });
+      return;
+    }
     const project = loadProject(user.id, String(req.params.id));
     if (!project) {
       res.status(404).json({ error: 'Project not found.' });
@@ -398,6 +419,10 @@ async function startServer() {
   // ---- Agent: build / iterate / chat (Server-Sent Events) ----
   app.post('/api/agent/build', agentLimiter, async (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to build and save projects.' });
+      return;
+    }
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 16000) : '';
     if (!prompt) {
       res.status(400).json({ error: 'Describe what you want to build.' });
@@ -419,6 +444,10 @@ async function startServer() {
 
   app.post('/api/agent/iterate', agentLimiter, async (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to change saved projects.' });
+      return;
+    }
     const projectId = typeof req.body?.projectId === 'string' ? req.body.projectId : '';
     const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
     if (!projectId || !message) {
@@ -444,6 +473,10 @@ async function startServer() {
 
   app.post('/api/agent/chat', agentLimiter, async (req: Request, res: Response) => {
     const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to chat in projects.' });
+      return;
+    }
     const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
     if (!message) {
       res.status(400).json({ error: 'Write a message first.' });

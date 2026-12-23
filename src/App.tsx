@@ -113,7 +113,7 @@ function createPlaceholderProject(id: string, prompt: string): Project {
 }
 
 const LurkApp: React.FC = () => {
-  const { user, loading: authLoading, sessionEpoch } = useAuth();
+  const { user, loading: authLoading, sessionEpoch, openAuthModal } = useAuth();
   const [view, setView] = useState<View>('home');
   const [projects, setProjects] = useState<Project[]>([]);
   const [currentProject, setCurrentProjectState] = useState<Project | null>(null);
@@ -211,31 +211,44 @@ const LurkApp: React.FC = () => {
     }
   }, [mutateProject, showToast]);
 
-  // Load and merge projects for the current identity (guest or signed-in account).
+  // Load projects for the signed-in account. Guests have no saved projects.
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
     const uid = user?.uid || null;
     const nextKey = cacheKeyFor(uid);
     const prevKey = prevCacheKeyRef.current;
+
+    if (!uid) {
+      // Signed out: show no projects and drop any stale guest cache.
+      prevCacheKeyRef.current = nextKey;
+      cacheKeyRef.current = nextKey;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setProjects([]);
+      setCurrentOnly(null);
+      setView('home');
+      setIsBusy(false);
+      try {
+        localStorage.removeItem(CACHE_PREFIX + GUEST_KEY);
+        localStorage.removeItem(CURRENT_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     let local = readCache(nextKey);
 
-    if (prevKey && prevKey !== nextKey) {
-      if (prevKey === GUEST_KEY && nextKey !== GUEST_KEY) {
-        // Keep guest work when this device signs in for the first time.
-        const guest = readCache(GUEST_KEY);
-        const seen = new Set(local.map((p) => p.id));
-        local = [...local, ...guest.filter((p) => !seen.has(p.id) && p.files.length > 0)];
-      } else if (viewRef.current === 'workspace' || viewRef.current === 'projects') {
-        abortRef.current?.abort();
-        setCurrentOnly(null);
-        setView('home');
-        setIsBusy(false);
-        try {
-          localStorage.removeItem(CURRENT_KEY);
-        } catch {
-          // ignore
-        }
+    if (prevKey && prevKey !== nextKey && (viewRef.current === 'workspace' || viewRef.current === 'projects')) {
+      abortRef.current?.abort();
+      setCurrentOnly(null);
+      setView('home');
+      setIsBusy(false);
+      try {
+        localStorage.removeItem(CURRENT_KEY);
+      } catch {
+        // ignore
       }
     }
     prevCacheKeyRef.current = nextKey;
@@ -361,6 +374,10 @@ const LurkApp: React.FC = () => {
   }, []);
 
   const startBuild = useCallback((prompt: string, model: string) => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
     const id = localId('prj');
     const placeholder = createPlaceholderProject(id, prompt);
     const assistantId = placeholder.messages[placeholder.messages.length - 1].id;
@@ -419,7 +436,7 @@ const LurkApp: React.FC = () => {
         finishStream(controller);
       }
     });
-  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, setCurrentOnly]);
+  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, setCurrentOnly, user, openAuthModal]);
 
   const iterateProject = useCallback((message: string) => {
     const cur = currentProjectRef.current;

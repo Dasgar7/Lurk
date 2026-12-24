@@ -31,7 +31,7 @@ import {
   UserRound,
   XCircle,
 } from 'lucide-react';
-import type { AgentStep, Project, ProjectBackendInspection, ProjectFile, ProjectVersionMeta } from '../types/lurk';
+import type { AgentStep, Project, ProjectBackendInspection, ProjectFile, ProjectSecretMeta, ProjectVersionMeta } from '../types/lurk';
 import { useDictation } from '../hooks/useDictation';
 import { isQuestionMessage } from '../utils/intent';
 import { downloadProjectZip } from '../utils/download';
@@ -156,6 +156,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [backendData, setBackendData] = useState<ProjectBackendInspection | null>(null);
+  const [secrets, setSecrets] = useState<ProjectSecretMeta[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [dataBusy, setDataBusy] = useState(false);
@@ -192,8 +193,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // When an agent build finishes, open the live preview on the result and arm one auto-heal pass.
   useEffect(() => {
     if (wasBusyRef.current && !isBusy) {
-      setTab('preview');
-      setMobileTab('preview');
+      if (shouldArmAutoHeal(lastAgentKind) || lastAgentKind === 'build' || lastAgentKind === 'iterate') {
+        setTab('preview');
+        setMobileTab('preview');
+      }
       if (healBusyRef.current) {
         healBusyRef.current = false;
         setAutoHealing(false);
@@ -252,6 +255,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     try {
       const result = await apiJson<ProjectBackendInspection>(`/api/projects/${encodeURIComponent(project.id)}/backend`);
       setBackendData(result);
+      const secretResult = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets`);
+      setSecrets(Array.isArray(secretResult.secrets) ? secretResult.secrets : []);
     } catch (error) {
       setDataError(error instanceof Error ? error.message : 'Could not load live data.');
     } finally {
@@ -673,31 +678,29 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     ))}
                   </div>
                   <div className="row gap-2">
-                    <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>
-                      <FilePlus2 size={14} />
-                      <span className="hide-xs">New file</span>
+                    <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
+                      <FilePlus2 size={16} />
                     </button>
                     {selectedFile && selectedFile.path !== 'index.html' && (
-                      <button type="button" className="btn btn-sm" onClick={() => renameFile(selectedFile.path)} disabled={isBusy}>
-                        Rename
+                      <button type="button" className="icon-btn" onClick={() => renameFile(selectedFile.path)} disabled={isBusy} aria-label="Rename file" title="Rename">
+                        <Pencil size={16} />
                       </button>
                     )}
                     {selectedFile && canDeleteProjectFile(selectedFile.path) && (
-                      <button type="button" className="btn btn-sm btn-danger-outline" onClick={() => removeFile(selectedFile.path)} disabled={isBusy}>
-                        <Trash2 size={14} />
+                      <button type="button" className="icon-btn" onClick={() => removeFile(selectedFile.path)} disabled={isBusy} aria-label="Delete file" title="Delete">
+                        <Trash2 size={16} />
                       </button>
                     )}
                     {selectedFile && (
-                      <button type="button" className="btn btn-sm" onClick={() => void copyFile({ ...selectedFile, content: draft })}>
-                        {copiedPath === selectedFile.path ? <Check size={14} /> : <Copy size={14} />}
-                        <span className="hide-xs">{copiedPath === selectedFile.path ? 'Copied' : 'Copy all'}</span>
+                      <button type="button" className="icon-btn" onClick={() => void copyFile({ ...selectedFile, content: draft })} aria-label="Copy file" title="Copy">
+                        {copiedPath === selectedFile.path ? <Check size={16} /> : <Copy size={16} />}
                       </button>
                     )}
-                    <button type="button" className="btn btn-sm" onClick={() => openTab('preview')}>
-                      Preview
+                    <button type="button" className="icon-btn" onClick={() => openTab('preview')} aria-label="Open preview" title="Preview">
+                      <MonitorPlay size={16} />
                     </button>
-                    <button type="button" className="btn btn-primary btn-sm" disabled={!dirty || isBusy} onClick={saveDraft}>
-                      Save
+                    <button type="button" className="icon-btn" disabled={!dirty || isBusy} onClick={saveDraft} aria-label="Save file" title="Save">
+                      <Check size={16} />
                     </button>
                   </div>
                 </div>
@@ -734,11 +737,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <div className="muted tiny">{project.summary || `${project.files.length} files`}</div>
                   </div>
                   <div className="row gap-2">
-                    <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>
-                      <FilePlus2 size={14} /> New file
+                    <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
+                      <FilePlus2 size={16} />
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={() => downloadProjectZip(project)}>
-                      <Download size={14} /> ZIP
+                    <button type="button" className="icon-btn" onClick={() => downloadProjectZip(project)} aria-label="Download ZIP" title="Download ZIP">
+                      <Download size={16} />
                     </button>
                   </div>
                 </div>
@@ -755,18 +758,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copyFile(file)} aria-label={`Copy ${file.path}`} title="Copy whole file">
                           {copiedPath === file.path ? <Check size={15} /> : <Copy size={15} />}
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={() => renameFile(file.path)} disabled={isBusy || file.path === 'index.html'}>
-                          Rename
+                        <button type="button" className="icon-btn icon-btn-sm" onClick={() => renameFile(file.path)} disabled={isBusy || file.path === 'index.html'} aria-label={`Rename ${file.path}`} title="Rename">
+                          <Pencil size={15} />
                         </button>
                         <button
                           type="button"
-                          className="btn btn-sm"
+                          className="icon-btn icon-btn-sm"
                           onClick={() => {
                             pickFile(file.path);
                             openTab('code');
                           }}
+                          aria-label={`Edit ${file.path}`}
+                          title="Edit"
                         >
-                          <Pencil size={13} /> Edit
+                          <Code2 size={15} />
                         </button>
                         <button
                           type="button"
@@ -788,6 +793,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             {tab === 'data' && (
               <DataInspector
                 data={backendData}
+                secrets={secrets}
                 loading={dataLoading}
                 error={dataError}
                 busy={dataBusy}
@@ -795,6 +801,33 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 onDeleteRecord={(collection, recordId) => void deleteBackendRecord(collection, recordId)}
                 onDeleteKv={(key) => void deleteBackendKv(key)}
                 onReset={() => void resetBackend()}
+                onSaveSecret={async (name, value) => {
+                  setDataBusy(true);
+                  try {
+                    const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
+                      method: 'PUT',
+                      body: JSON.stringify({ value }),
+                    });
+                    setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
+                  } catch (error) {
+                    setDataError(error instanceof Error ? error.message : 'Could not save that secret.');
+                  } finally {
+                    setDataBusy(false);
+                  }
+                }}
+                onDeleteSecret={async (name) => {
+                  setDataBusy(true);
+                  try {
+                    const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
+                      method: 'DELETE',
+                    });
+                    setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
+                  } catch (error) {
+                    setDataError(error instanceof Error ? error.message : 'Could not delete that secret.');
+                  } finally {
+                    setDataBusy(false);
+                  }
+                }}
               />
             )}
           </div>

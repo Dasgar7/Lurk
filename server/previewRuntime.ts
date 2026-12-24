@@ -181,6 +181,16 @@ const LURK_APP_RUNTIME = `(function(){
         setSessionToken('');
         return Promise.resolve(true);
       }
+    },
+    secrets: {
+      list: function(){
+        if (!hosted) return Promise.resolve([]);
+        return api('GET', '/secrets').then(function(data){ return data.secrets || []; });
+      },
+      fetch: function(secretName, url, header){
+        if (!hosted) return Promise.reject(new Error('Secrets are only available in the hosted preview.'));
+        return api('POST', '/secrets/fetch', { secretName: secretName, url: url, header: header || 'Authorization' });
+      }
     }
   };
 })();`;

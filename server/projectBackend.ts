@@ -678,4 +678,18 @@ export function registerProjectBackendRoutes(app: Express): void {
       res.json({ ok: true });
     });
   });
+
+  app.get('/api/app/:token/secrets', (req, res) => {
+    withProject(req, res, async (project) => {
+      const { listProjectSecrets } = await import('./projectSecrets');
+      res.json({ secrets: listProjectSecrets(project.uid, project.projectId) });
+    });
+  });
+
+  app.post('/api/app/:token/secrets/fetch', (req, res) => {
+    withProject(req, res, async (project) => {
+      const { fetchWithProjectSecret } = await import('./projectSecrets');
+      res.json(await fetchWithProjectSecret(project.uid, project.projectId, req.body));
+    });
+  });
 }

@@ -3,8 +3,6 @@ import {
   AlertCircle,
   Bug,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   ExternalLink,
   Monitor,
@@ -195,18 +193,14 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
             />
             <span>Auto-heal</span>
           </label>
-          <button type="button" className={`btn btn-sm ${issues.length ? 'btn-warn-soft' : ''}`} onClick={() => setConsoleOpen((v) => !v)} aria-expanded={consoleOpen}>
-            <Bug size={14} />
-            <span>Console{issues.length ? ` (${issues.length})` : ''}</span>
-            {consoleOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          <button type="button" className={`icon-btn ${issues.length ? 'btn-warn-soft' : ''}`} onClick={() => setConsoleOpen((v) => !v)} aria-expanded={consoleOpen} aria-label="Console" title="Console">
+            <Bug size={16} />
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title="Copy preview link">
-            {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-            <span className="hide-xs">{copiedLink ? 'Copied' : 'Copy link'}</span>
+          <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title="Copy preview link">
+            {copiedLink ? <Check size={16} /> : <Copy size={16} />}
           </button>
-          <button type="button" className="btn btn-sm" onClick={reload} aria-label="Refresh preview" title="Refresh preview">
-            <RefreshCw size={14} />
-            <span className="hide-xs">Refresh</span>
+          <button type="button" className="icon-btn" onClick={reload} aria-label="Refresh preview" title="Refresh preview">
+            <RefreshCw size={16} />
           </button>
           <button
             type="button"

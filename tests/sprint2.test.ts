@@ -19,6 +19,7 @@ describe('preview runtime LurkApp helper', () => {
     const once = injectPreviewRuntime(html);
     expect(once).toContain('data-lurk-preview-runtime');
     expect(once).toContain('window.LurkApp');
+    expect(once).toContain('secrets');
     expect(once).toContain('/api/app/');
     expect(injectPreviewRuntime(once)).toBe(once);
   });

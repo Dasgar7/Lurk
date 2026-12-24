@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Circle, FileCode2, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Circle, FileCode2, Loader2, ShieldCheck } from 'lucide-react';
 import type { AgentStep, ProjectFile } from '../types/lurk';
 
 interface BuildProgressProps {
@@ -18,16 +18,24 @@ function formatElapsed(ms: number): string {
   return `${minutes}m ${seconds}s`;
 }
 
-function thoughtLabel(steps: AgentStep[], elapsedMs: number, busy: boolean): string {
-  const plan = steps.find((step) => step.id === 'plan' || step.type === 'plan');
-  if (!plan || plan.status === 'running') return busy ? 'Thinking...' : 'Thought for a moment';
-  return `Thought for ${formatElapsed(Math.min(elapsedMs, 56_000) || 1000)}`;
+function filesMentioned(steps: AgentStep[], files: ProjectFile[]): string[] {
+  const paths = files.map((file) => file.path);
+  const found: string[] = [];
+  for (const step of steps) {
+    const detail = step.detail || '';
+    for (const filePath of paths) {
+      if (detail.includes(filePath) && !found.includes(filePath)) found.push(filePath);
+    }
+  }
+  return found;
 }
 
 export const BuildProgress: React.FC<BuildProgressProps> = ({ steps, files, startedAt, busy, iterate = false }) => {
   const [now, setNow] = useState(Date.now());
+  const [openThought, setOpenThought] = useState(false);
   const [openRead, setOpenRead] = useState(false);
   const [openWrote, setOpenWrote] = useState(false);
+  const [openChecks, setOpenChecks] = useState(false);
 
   useEffect(() => {
     if (!busy) return;
@@ -35,28 +43,40 @@ export const BuildProgress: React.FC<BuildProgressProps> = ({ steps, files, star
     return () => window.clearInterval(timer);
   }, [busy]);
 
-  const elapsed = formatElapsed((busy ? now : Date.now()) - startedAt);
+  const elapsedMs = (busy ? now : Date.now()) - startedAt;
+  const elapsed = formatElapsed(elapsedMs);
+  const plan = steps.find((step) => step.id === 'plan' || step.type === 'plan');
+  const thinking = busy && (!plan || plan.status === 'running');
+  const thoughtSeconds = Math.max(1, Math.round(elapsedMs / 1000));
+
   const filePaths = files.map((file) => file.path);
-  const wroteCount = filePaths.length;
-  const readCount = iterate ? Math.max(wroteCount, 1) : 0;
+  const mentioned = filesMentioned(steps, files);
+  const writtenFiles = mentioned.length ? mentioned : filePaths;
+  const readFiles = iterate ? filePaths : [];
+
+  const checkSteps = steps.filter((step) => step.id === 'check' || step.id === 'browser' || step.type === 'test' || step.type === 'browser');
+  const checkLines = checkSteps.flatMap((step) => [step.label, step.detail].filter(Boolean) as string[]);
+
   const checklist = useMemo(() => {
     const defaults: Array<{ id: string; label: string }> = [
-      { id: 'plan', label: 'Planning the app' },
+      { id: 'plan', label: iterate ? 'Understanding your change' : 'Planning the app' },
       { id: 'build', label: iterate ? 'Updating project files' : 'Writing app files' },
       { id: 'check', label: 'Checking code' },
       { id: 'browser', label: 'Testing preview' },
       { id: 'fix', label: 'Fixing issues' },
       { id: 'done', label: 'Ready' },
     ];
-    return defaults.map((item) => {
-      const match = steps.find((step) => step.id === item.id);
-      return {
-        ...item,
-        status: match?.status || (item.id === 'fix' && !steps.some((step) => step.id === 'fix') ? 'skip' : 'pending'),
-        detail: match?.detail,
-        label: match?.label || item.label,
-      };
-    }).filter((item) => item.status !== 'skip');
+    return defaults
+      .map((item) => {
+        const match = steps.find((step) => step.id === item.id);
+        return {
+          ...item,
+          status: match?.status || (item.id === 'fix' && !steps.some((step) => step.id === 'fix') ? 'skip' : 'pending'),
+          detail: match?.detail,
+          label: match?.label || item.label,
+        };
+      })
+      .filter((item) => item.status !== 'skip');
   }, [iterate, steps]);
 
   return (
@@ -66,37 +86,57 @@ export const BuildProgress: React.FC<BuildProgressProps> = ({ steps, files, star
         <span>{busy ? `Running for ${elapsed}` : `Finished in ${elapsed}`}</span>
       </div>
 
-      <button type="button" className="activity-row" onClick={() => setOpenRead((value) => !value)}>
-        <span className="activity-icon">{busy && !steps.some((step) => step.status === 'done') ? <Loader2 size={14} className="spin" /> : <Check size={14} />}</span>
-        <span className="activity-label">{thoughtLabel(steps, now - startedAt, busy && steps.every((step) => step.id === 'plan' || step.status === 'running'))}</span>
-        {openRead ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-      </button>
+      <div>
+        <button type="button" className="activity-row" onClick={() => setOpenThought((value) => !value)}>
+          <span className="activity-icon">{thinking ? <Loader2 size={14} className="spin" /> : <Check size={14} />}</span>
+          <span className="activity-label">{thinking ? 'Thinking...' : `Thought for ${thoughtSeconds}s`}</span>
+          {openThought ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </button>
+        {openThought && plan?.detail && <p className="activity-note">{plan.detail}</p>}
+      </div>
 
-      {readCount > 0 && (
+      {readFiles.length > 0 && (
         <div>
           <button type="button" className="activity-row" onClick={() => setOpenRead((value) => !value)}>
             <span className="activity-icon"><FileCode2 size={14} /></span>
-            <span className="activity-label">Read {readCount} files</span>
+            <span className="activity-label">Read {readFiles.length} files</span>
             {openRead ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
           {openRead && (
             <ul className="activity-files">
-              {filePaths.map((path) => <li key={`read-${path}`}>{path}</li>)}
+              {readFiles.map((path) => <li key={`read-${path}`}>{path}</li>)}
             </ul>
           )}
         </div>
       )}
 
-      {wroteCount > 0 && (
+      {writtenFiles.length > 0 && (
         <div>
           <button type="button" className="activity-row" onClick={() => setOpenWrote((value) => !value)}>
             <span className="activity-icon"><FileCode2 size={14} /></span>
-            <span className="activity-label">{iterate ? `Edited ${wroteCount} files` : `Wrote ${wroteCount} files`}</span>
+            <span className="activity-label">{iterate ? `Edited ${writtenFiles.length} files` : `Wrote ${writtenFiles.length} files`}</span>
             {openWrote ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
           {openWrote && (
             <ul className="activity-files">
-              {filePaths.map((path) => <li key={`wrote-${path}`}>{path}</li>)}
+              {writtenFiles.map((path) => <li key={`wrote-${path}`}>{path}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {checkSteps.length > 0 && (
+        <div>
+          <button type="button" className="activity-row" onClick={() => setOpenChecks((value) => !value)}>
+            <span className="activity-icon">
+              {checkSteps.some((step) => step.status === 'running') ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
+            </span>
+            <span className="activity-label">Ran checks</span>
+            {openChecks ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+          {openChecks && (
+            <ul className="activity-files">
+              {checkLines.map((line, index) => <li key={`check-${index}`}>{line}</li>)}
             </ul>
           )}
         </div>
@@ -106,7 +146,7 @@ export const BuildProgress: React.FC<BuildProgressProps> = ({ steps, files, star
         {checklist.map((item) => (
           <li key={item.id} className={`task-item ${item.status}`}>
             <span className="task-icon">
-              {item.status === 'done' ? <Check size={14} /> : item.status === 'running' ? <Loader2 size={14} className="spin" /> : item.status === 'error' ? <Circle size={14} /> : <Circle size={13} />}
+              {item.status === 'done' ? <Check size={14} /> : item.status === 'running' ? <Loader2 size={14} className="spin" /> : <Circle size={13} />}
             </span>
             <span className="task-body">
               <span className="task-label">{item.label}</span>

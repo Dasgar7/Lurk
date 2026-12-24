@@ -12,6 +12,12 @@ import { sanitizePublicText } from '../server/publicCopy';
 import { injectPreviewRuntime } from '../server/previewRuntime';
 import { shouldArmAutoHeal } from '../src/utils/autoHeal';
 import { PREVIEW_IFRAME_SANDBOX } from '../src/utils/previewSandbox';
+import { selectFilesForChange } from '../server/smithBuilder';
+import { listProjectSecrets, readProjectSecret, setProjectSecret } from '../server/projectSecrets';
+import type { ProjectFile } from '../src/types/lurk';
+import { ensureProjectBrandAssets } from '../src/utils/brandAssets';
+import { filesForExport, exportSingleFileHtml } from '../src/utils/download';
+import { filesForSpec } from '../server/smithBuilder';
 
 const SAMPLE_SPEC = {
   archetype: 'todo' as const,
@@ -189,6 +195,89 @@ describe('preview isolation and auto-heal arming', () => {
     expect(shouldArmAutoHeal('iterate')).toBe(true);
     expect(shouldArmAutoHeal('chat')).toBe(false);
     expect(shouldArmAutoHeal(null)).toBe(false);
+  });
+});
+
+describe('targeted edits, secrets, and design freedom', () => {
+  let temp = '';
+  let oldDir = '';
+
+  beforeEach(() => {
+    oldDir = config.dataDir;
+    temp = fs.mkdtempSync(path.join(os.tmpdir(), 'lurk-secrets-'));
+    config.dataDir = temp;
+    saveProject('user-a', sampleProject('prj_one'));
+  });
+
+  afterEach(() => {
+    config.dataDir = oldDir;
+  });
+
+  it('edits only styles.css for a background-color follow-up', () => {
+    const files: ProjectFile[] = [
+      { path: 'index.html', language: 'html', content: '<html></html>', updatedAt: 1 },
+      { path: 'styles.css', language: 'css', content: 'body{}', updatedAt: 1 },
+      { path: 'app.js', language: 'javascript', content: 'console.log(1)', updatedAt: 1 },
+    ];
+    expect(selectFilesForChange('make the background black', files)).toEqual(['styles.css']);
+  });
+
+  it('stores encrypted secrets and never lists their values', () => {
+    setProjectSecret('user-a', 'prj_one', 'WEATHER_KEY', 'super-secret-value');
+    const listed = listProjectSecrets('user-a', 'prj_one');
+    expect(listed).toEqual([{ name: 'WEATHER_KEY', updatedAt: listed[0].updatedAt }]);
+    expect(JSON.stringify(listed)).not.toContain('super-secret-value');
+    expect(readProjectSecret('user-a', 'prj_one', 'WEATHER_KEY')).toBe('super-secret-value');
+    const storedFiles: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (full.includes(`${path.sep}secrets${path.sep}`)) storedFiles.push(full);
+      }
+    };
+    walk(temp);
+    expect(storedFiles.length).toBeGreaterThan(0);
+    expect(fs.readFileSync(storedFiles[0], 'utf8')).not.toContain('super-secret-value');
+  });
+
+  it('lets the builder choose a project-specific design instead of a forced palette', () => {
+    const builder = fs.readFileSync(path.join(process.cwd(), 'server/smithBuilder.ts'), 'utf8');
+    expect(builder).toContain('Choose the design system, palette, typography, layout, motion, and aesthetic');
+    expect(builder).not.toContain('Use the colors above, strong contrast');
+  });
+});
+
+describe('generated app icons and social previews', () => {
+  it('adds favicon, touch icon, and a 1200x630 social image to every project file set', () => {
+    expect(filesForSpec({ ...SAMPLE_SPEC, archetype: 'landing' })).toEqual(expect.arrayContaining(['favicon.svg', 'icon.svg', 'og-image.svg']));
+    const files = ensureProjectBrandAssets(
+      [{ path: 'index.html', language: 'html', content: '<!DOCTYPE html><html><head><title>Ember</title></head><body><h1>Ember</h1></body></html>', updatedAt: 1 }],
+      { ...SAMPLE_SPEC, name: 'Ember & Bean', tagline: 'Coffee shop', archetype: 'landing' }
+    );
+    const html = files.find((file) => file.path === 'index.html')?.content || '';
+    expect(html).toContain('rel="icon"');
+    expect(html).toContain('apple-touch-icon');
+    expect(html).toContain('og:image');
+    expect(html).toContain('twitter:card');
+    expect(files.find((file) => file.path === 'favicon.svg')?.content).toContain('<svg');
+    expect(files.find((file) => file.path === 'og-image.svg')?.content).toContain('width="1200"');
+    expect(files.find((file) => file.path === 'og-image.svg')?.content).toContain('Ember');
+  });
+
+  it('keeps icon and social preview metadata in ZIP and single-file export', () => {
+    const project = {
+      name: 'Ember & Bean',
+      summary: 'Coffee shop',
+      spec: { ...SAMPLE_SPEC, name: 'Ember & Bean', tagline: 'Coffee shop', archetype: 'landing' as const },
+      files: [{ path: 'index.html', language: 'html' as const, content: '<!DOCTYPE html><html><head><title>Ember</title></head><body><h1>Ember</h1></body></html>', updatedAt: 1 }],
+    };
+    const exported = filesForExport(project);
+    expect(exported.some((file) => file.path === 'favicon.svg')).toBe(true);
+    expect(exported.some((file) => file.path === 'og-image.svg')).toBe(true);
+    const single = exportSingleFileHtml({ name: project.name, files: exported });
+    expect(single).toContain('og:image');
+    expect(single).toContain('data:image/svg+xml');
   });
 });
 

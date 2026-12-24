@@ -109,6 +109,11 @@ export interface ProjectBackendInspection {
   users: Array<{ id: string; email: string | null; username: string | null; createdAt: number }>;
 }
 
+export interface ProjectSecretMeta {
+  name: string;
+  updatedAt: number;
+}
+
 export interface MeResponse {
   user: {
     uid: string;

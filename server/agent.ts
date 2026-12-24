@@ -12,6 +12,8 @@ import {
 import { callGnxSmith, removeLeadingRefusal } from './gnxSmithClient';
 import { markModelFailure, markModelSuccess, routeModels } from './modelRouter';
 import { sanitizePublicText } from './publicCopy';
+import { attachOgPng } from './brandAssets';
+import { ensureHtmlBrandTags } from '../src/utils/brandAssets';
 import {
   captureProjectVersion,
   ensurePreviewToken,
@@ -265,7 +267,12 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     updateStep({ ...buildStep, status: 'error', label: 'Could not write the files', detail: errorText(error) });
     throw error;
   }
-  let files = result.files;
+  let files = await attachOgPng(result.files);
+  if (files.some((file) => file.path === 'og-image.png')) {
+    files = files.map((file) => file.path === 'index.html'
+      ? { ...file, content: ensureHtmlBrandTags(file.content.replace(/og-image\.svg/g, 'og-image.png'), spec) }
+      : file);
+  }
   let validation = result.validation;
   emitFiles(emit, files);
   updateStep({
@@ -414,7 +421,12 @@ export async function runIterateAgent(options: {
     updateStep({ ...buildStep, status: 'error', label: 'Could not update the files', detail: errorText(error) });
     throw error;
   }
-  let files = result.files;
+  let files = await attachOgPng(result.files);
+  if (files.some((file) => file.path === 'og-image.png')) {
+    files = files.map((file) => file.path === 'index.html'
+      ? { ...file, content: ensureHtmlBrandTags(file.content.replace(/og-image\.svg/g, 'og-image.png'), existing.spec) }
+      : file);
+  }
   let validation = result.validation;
   pushStep({
     ...planStep,

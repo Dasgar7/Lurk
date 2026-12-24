@@ -1,4 +1,5 @@
 import type { Project, ProjectFile } from '../types/lurk';
+import { ensureProjectBrandAssets, svgToDataUri } from './brandAssets';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -23,7 +24,9 @@ export function buildZip(files: ProjectFile[]): Uint8Array {
   let offset = 0;
   for (const file of files) {
     const name = enc.encode(file.path.replace(/^\/+/, ''));
-    const data = enc.encode(file.content || '');
+    const data = file.path.toLowerCase().endsWith('.png') && /^[A-Za-z0-9+/=\s]+$/.test(file.content || '') && !(file.content || '').includes('<')
+      ? Uint8Array.from(atob((file.content || '').replace(/\s/g, '')), (ch) => ch.charCodeAt(0))
+      : enc.encode(file.content || '');
     const crc = crc32(data);
     const localHeader = new Uint8Array(30 + name.length);
     const lv = new DataView(localHeader.buffer);
@@ -112,8 +115,15 @@ export const EXPORT_NETLIFY_TOML = `[build]
   publish = "."
 `;
 
-export function filesForExport(project: Pick<Project, 'name' | 'summary' | 'files'>): ProjectFile[] {
-  const files = project.files.map((file) => ({ ...file }));
+export function filesForExport(project: Pick<Project, 'name' | 'summary' | 'files'> & { spec?: Project['spec'] }): ProjectFile[] {
+  const files = ensureProjectBrandAssets(project.files.map((file) => ({ ...file })), {
+    name: project.name,
+    tagline: project.summary,
+    prompt: project.summary,
+    primary: project.spec?.primary || '#7c3aed',
+    accent: project.spec?.accent || '#ec4899',
+    archetype: project.spec?.archetype || 'website',
+  });
   const has = (name: string) => files.some((file) => exportPathKey(file.path) === name);
   const now = Date.now();
   if (!has('readme.md')) {
@@ -159,8 +169,15 @@ export function exportSingleFileHtml(project: Pick<Project, 'name' | 'files'>): 
   html = html.replace(/<link\b([^>]*?)href\s*=\s*["']([^"']+)["']([^>]*)>/gi, (full, before: string, href: string, after: string) => {
     if (isExternalRef(href)) return full;
     const file = fileByRef(project.files, href);
-    if (!file || !/\.css$/i.test(file.path)) return full;
-    return `<style data-lurk-inline="${file.path}">\n${file.content}\n</style>`;
+    if (!file) return full;
+    if (/\.css$/i.test(file.path)) return `<style data-lurk-inline="${file.path}">\n${file.content}\n</style>`;
+    if (/\.svg$/i.test(file.path)) return full.replace(href, svgToDataUri(file.content));
+    return full;
+  });
+  html = html.replace(/(<meta\b[^>]*(?:property|name)=["'](?:og:image|twitter:image)["'][^>]*content=["'])([^"']+)(["'][^>]*>)/gi, (full, start: string, href: string, end: string) => {
+    const file = fileByRef(project.files, href);
+    if (!file || !/\.svg$/i.test(file.path)) return full;
+    return `${start}${svgToDataUri(file.content)}${end}`;
   });
   html = html.replace(/<script\b([^>]*?)src\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (full, before: string, src: string, after: string) => {
     if (isExternalRef(src)) return full;

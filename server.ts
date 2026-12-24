@@ -308,6 +308,10 @@ async function startServer() {
       // Isolate generated preview documents from Lurk's origin, including top-level opens.
       res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-modals allow-popups');
     }
+    if (ext === 'png' && /^[A-Za-z0-9+/=\s]+$/.test(file.content) && !file.content.includes('<')) {
+      res.send(Buffer.from(file.content, 'base64'));
+      return;
+    }
     res.send(ext === 'html' || ext === 'htm' ? injectPreviewRuntime(file.content) : file.content);
   };
   app.get('/api/preview/:token', servePreview);

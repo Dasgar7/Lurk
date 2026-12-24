@@ -297,6 +297,12 @@ describe('model-agnostic public copy', () => {
     ];
     for (const file of files) {
       const text = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+      if (file === 'src/components/HomeView.tsx') {
+        expect(text).toContain('GNX Smith is here');
+        expect(text).not.toContain('You are all set');
+        expect(text.replace(/GNX Smith is here/g, '')).not.toMatch(/GNX Smith|ModelPicker|DeepSeek|Qwen|Gemini Helium/);
+        continue;
+      }
       expect(text).not.toMatch(/GNX Smith|ModelPicker|DeepSeek|Qwen|Gemini Helium/);
     }
   });

@@ -7,8 +7,10 @@ import path from 'node:path';
 const ENV_KEYS = [
   'GENEX_AUTH_SECRET',
   'GENEX_SUPABASE_SERVICE_ROLE_KEY',
+  'GENEX_SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_KEY',
+  'SUPABASE_URL',
   'GENEX_ALLOW_LOCAL_USERS',
   'GENEX_GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_ID',
@@ -38,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -125,6 +128,39 @@ describe('Genex providers', () => {
   });
 });
 
+describe('Google profile fields', () => {
+  it('prefers Google name, then given_name, and keeps the Google picture', async () => {
+    const { googleProfileName } = await import('../server/genexAuth');
+    expect(googleProfileName({ name: 'Dasgar', given_name: 'Das' })).toBe('Dasgar');
+    expect(googleProfileName({ given_name: 'Dasgar' })).toBe('Dasgar');
+    expect(googleProfileName({ name: '  ', given_name: '' })).toBeNull();
+  });
+
+  it('reads given_name and picture from a Google ID token', async () => {
+    process.env.GENEX_GOOGLE_CLIENT_ID = 'google-client';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            aud: 'google-client',
+            sub: 'google-sub',
+            email: 'dasgar@example.com',
+            email_verified: 'true',
+            given_name: 'Dasgar',
+            picture: 'https://lh3.googleusercontent.com/a/photo',
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    const { verifyGoogleIdToken } = await import('../server/genexAuth');
+    const identity = await verifyGoogleIdToken('header.payload.sig');
+    expect(identity.name).toBe('Dasgar');
+    expect(identity.picture).toBe('https://lh3.googleusercontent.com/a/photo');
+  });
+});
+
 describe('Telegram login widget', () => {
   it('accepts a signed payload and rejects a changed name', async () => {
     const token = '123456:test-token';
@@ -178,6 +214,74 @@ describe('Genex accounts', () => {
     });
     expect(github.id).toBe(google.id);
     expect(github.providers.sort()).toEqual(['github', 'google']);
+  });
+
+  it('updates a GitHub-created local account to the Google name and photo', async () => {
+    process.env.GENEX_ALLOW_LOCAL_USERS = '1';
+    const { resolveGenexUser } = await import('../server/genexAuth');
+    const github = await resolveGenexUser({
+      provider: 'github',
+      subject: 'github-dasgar',
+      email: 'dasgar@example.com',
+      name: 'Dasgar7',
+      picture: 'https://avatars.githubusercontent.com/u/1?v=4',
+    });
+    const google = await resolveGenexUser({
+      provider: 'google',
+      subject: 'google-dasgar',
+      email: 'dasgar@example.com',
+      name: 'Dasgar',
+      picture: 'https://lh3.googleusercontent.com/a/photo',
+    });
+    expect(google.id).toBe(github.id);
+    expect(google.name).toBe('Dasgar');
+    expect(google.picture).toBe('https://lh3.googleusercontent.com/a/photo');
+    expect(google.providers.sort()).toEqual(['github', 'google']);
+    expect(google.name).not.toMatch(/\d/);
+  });
+
+  it('updates a GitHub-created Supabase account to the Google name and photo', async () => {
+    process.env.GENEX_SUPABASE_SERVICE_ROLE_KEY = 'service-role';
+    process.env.GENEX_SUPABASE_URL = 'https://example.supabase.co';
+    const githubUser = {
+      id: 'user-github',
+      email: 'dasgar@example.com',
+      user_metadata: {
+        full_name: 'Dasgar7',
+        name: 'Dasgar7',
+        avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
+        genex_identities: { 'github:99': '99' },
+        genex_providers: ['github'],
+      },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const href = String(input);
+        if (href.includes('/auth/v1/admin/users?')) {
+          return new Response(JSON.stringify({ users: [githubUser] }), { status: 200 });
+        }
+        if (href.includes('/auth/v1/admin/users/user-github') && init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body || '{}')) as { user_metadata?: Record<string, unknown> };
+          expect(body.user_metadata?.full_name).toBe('Dasgar');
+          expect(body.user_metadata?.avatar_url).toBe('https://lh3.googleusercontent.com/a/photo');
+          return new Response(JSON.stringify({ ...githubUser, user_metadata: body.user_metadata }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      })
+    );
+    const { resolveGenexUser } = await import('../server/genexAuth');
+    const user = await resolveGenexUser({
+      provider: 'google',
+      subject: 'google-dasgar',
+      email: 'dasgar@example.com',
+      name: 'Dasgar',
+      picture: 'https://lh3.googleusercontent.com/a/photo',
+    });
+    expect(user.id).toBe('user-github');
+    expect(user.name).toBe('Dasgar');
+    expect(user.picture).toBe('https://lh3.googleusercontent.com/a/photo');
+    expect(user.providers.sort()).toEqual(['github', 'google']);
   });
 
   it('refuses to create accounts when Supabase is missing in production mode', async () => {

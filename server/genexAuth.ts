@@ -351,6 +351,23 @@ function formBody(fields: Record<string, string>): string {
   return new URLSearchParams(fields).toString();
 }
 
+function trimmedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** Prefer Google's full display name, then given_name. Never invent a handle. */
+export function googleProfileName(who: Record<string, unknown>): string | null {
+  return trimmedString(who.name) || trimmedString(who.given_name);
+}
+
+function nextDisplayName(identity: GenexIdentity, existing?: string | null): string {
+  return trimmedString(identity.name) || trimmedString(existing) || trimmedString(identity.email) || 'Genex user';
+}
+
+function nextPicture(identity: GenexIdentity, existing?: string | null): string | null {
+  return trimmedString(identity.picture) || trimmedString(existing) || null;
+}
+
 async function exchangeGoogle(req: Request, code: string): Promise<GenexIdentity> {
   const clientId = env('GOOGLE_CLIENT_ID');
   const clientSecret = env('GOOGLE_CLIENT_SECRET');
@@ -375,8 +392,8 @@ async function exchangeGoogle(req: Request, code: string): Promise<GenexIdentity
     provider: 'google',
     subject: String(who.sub),
     email: typeof who.email === 'string' ? who.email.toLowerCase() : null,
-    name: typeof who.name === 'string' ? who.name : null,
-    picture: typeof who.picture === 'string' ? who.picture : null,
+    name: googleProfileName(who),
+    picture: trimmedString(who.picture),
   };
 }
 
@@ -396,8 +413,8 @@ export async function verifyGoogleIdToken(idToken: string): Promise<GenexIdentit
     provider: 'google',
     subject: String(who.sub),
     email: typeof who.email === 'string' ? who.email.toLowerCase() : null,
-    name: typeof who.name === 'string' ? who.name : null,
-    picture: typeof who.picture === 'string' ? who.picture : null,
+    name: googleProfileName(who),
+    picture: trimmedString(who.picture),
   };
 }
 
@@ -611,8 +628,8 @@ function localUserFor(identity: GenexIdentity): GenexUser {
   if (existing) {
     existing.identities[identityKey] = identity.subject;
     existing.email = existing.email || email;
-    existing.name = existing.name || identity.name || email || 'Genex user';
-    existing.picture = existing.picture || identity.picture || null;
+    existing.name = nextDisplayName(identity, existing.name);
+    existing.picture = nextPicture(identity, existing.picture);
     existing.providers = Array.from(new Set([...existing.providers, identity.provider]));
     existing.provider = identity.provider;
     writeLocalStore(store);
@@ -622,8 +639,8 @@ function localUserFor(identity: GenexIdentity): GenexUser {
   const user: StoredUser = {
     id,
     email,
-    name: identity.name || email || 'Genex user',
-    picture: identity.picture || null,
+    name: nextDisplayName(identity),
+    picture: nextPicture(identity),
     provider: identity.provider,
     providers: [identity.provider],
     createdAt: Date.now(),
@@ -659,11 +676,12 @@ function metadataFor(identity: GenexIdentity, existing?: SupabaseUser): Record<s
   const old = existing?.user_metadata || {};
   const identities = { ...(old.genex_identities || {}), [`${identity.provider}:${identity.subject}`]: identity.subject };
   const providers = Array.from(new Set([...(Array.isArray(old.genex_providers) ? old.genex_providers : []), identity.provider]));
+  const displayName = nextDisplayName(identity, old.full_name || old.name);
   return {
     ...old,
-    full_name: old.full_name || identity.name || identity.email || 'Genex user',
-    name: old.name || identity.name || identity.email || 'Genex user',
-    avatar_url: old.avatar_url || identity.picture || null,
+    full_name: displayName,
+    name: displayName,
+    avatar_url: nextPicture(identity, old.avatar_url),
     genex_identities: identities,
     genex_providers: providers,
     genex_primary_provider: identity.provider,
@@ -706,8 +724,8 @@ async function supabaseUserFor(identity: GenexIdentity): Promise<GenexUser> {
     return {
       id: updated.id || existing.id,
       email: identity.email || null,
-      name: updated.user_metadata?.full_name || existing.user_metadata?.full_name || identity.name || 'Genex user',
-      picture: updated.user_metadata?.avatar_url || existing.user_metadata?.avatar_url || identity.picture || null,
+      name: nextDisplayName(identity, updated.user_metadata?.full_name || existing.user_metadata?.full_name),
+      picture: nextPicture(identity, updated.user_metadata?.avatar_url || existing.user_metadata?.avatar_url),
       provider: identity.provider,
       providers,
       createdAt: 0,
@@ -732,8 +750,8 @@ async function supabaseUserFor(identity: GenexIdentity): Promise<GenexUser> {
   return {
     id: created.id,
     email: identity.email || null,
-    name: identity.name || identity.email || 'Genex user',
-    picture: identity.picture || null,
+    name: nextDisplayName(identity),
+    picture: nextPicture(identity),
     provider: identity.provider,
     providers: [identity.provider],
     createdAt: Date.now(),

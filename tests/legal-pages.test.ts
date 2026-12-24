@@ -99,6 +99,37 @@ describe('Google Search Console verification', () => {
   });
 });
 
+describe('Search engine indexing files', () => {
+  it('allows crawlers and points robots.txt at the public sitemap', () => {
+    const robots = read('public/robots.txt');
+    expect(robots).toContain('User-agent: *');
+    expect(robots).toContain('Allow: /');
+    expect(robots).toContain('Sitemap: https://lurk-vibe.vercel.app/sitemap.xml');
+  });
+
+  it('lists the homepage, privacy, and terms in the sitemap', () => {
+    const sitemap = read('public/sitemap.xml');
+    expect(sitemap).toContain('<loc>https://lurk-vibe.vercel.app/</loc>');
+    expect(sitemap).toContain('<loc>https://lurk-vibe.vercel.app/privacy</loc>');
+    expect(sitemap).toContain('<loc>https://lurk-vibe.vercel.app/terms</loc>');
+  });
+
+  it('sets a clean description, canonical URL, and Open Graph tags', () => {
+    const html = read('index.html');
+    expect(html).toContain(
+      '<meta name="description" content="Lurk is a Genex app. Describe an app, site, tool, or game and Lurk builds it, tests it in a real browser, and helps you keep going." />'
+    );
+    expect(html).toContain('<link rel="canonical" href="https://lurk-vibe.vercel.app/" />');
+    expect(html).toContain('<meta property="og:title" content="Lurk - Build apps, sites, tools and games" />');
+    expect(html).toContain(
+      '<meta property="og:description" content="Lurk is a Genex app. Describe an app, site, tool, or game and Lurk builds it, tests it in a real browser, and helps you keep going." />'
+    );
+    expect(html).toContain(
+      '<meta name="google-site-verification" content="Pc00V9G5eHKpqfe6Ki0GClrCkpQGBxHT2rSAVHSTnas" />'
+    );
+  });
+});
+
 describe('Google OAuth proxy', () => {
   it('forwards the Vercel Google callback to the Render backend', () => {
     const vercel = JSON.parse(read('vercel.json')) as {

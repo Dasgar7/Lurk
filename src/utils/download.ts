@@ -98,18 +98,100 @@ Lurk preview can use the hosted app backend. After export, generated apps keep w
 `;
 }
 
+function exportPathKey(filePath: string): string {
+  return filePath.replace(/^\.?\//, '').toLowerCase();
+}
+
+export const EXPORT_VERCEL_JSON = `{
+  "cleanUrls": true,
+  "trailingSlash": false
+}
+`;
+
+export const EXPORT_NETLIFY_TOML = `[build]
+  publish = "."
+`;
+
 export function filesForExport(project: Pick<Project, 'name' | 'summary' | 'files'>): ProjectFile[] {
   const files = project.files.map((file) => ({ ...file }));
-  const hasReadme = files.some((file) => file.path.replace(/^\.?\//, '').toLowerCase() === 'readme.md');
-  if (!hasReadme) {
+  const has = (name: string) => files.some((file) => exportPathKey(file.path) === name);
+  const now = Date.now();
+  if (!has('readme.md')) {
     files.push({
       path: 'README.md',
       language: 'markdown',
       content: exportReadme(project),
-      updatedAt: Date.now(),
+      updatedAt: now,
+    });
+  }
+  if (!has('vercel.json')) {
+    files.push({
+      path: 'vercel.json',
+      language: 'json',
+      content: EXPORT_VERCEL_JSON,
+      updatedAt: now,
+    });
+  }
+  if (!has('netlify.toml')) {
+    files.push({
+      path: 'netlify.toml',
+      language: 'plaintext',
+      content: EXPORT_NETLIFY_TOML,
+      updatedAt: now,
     });
   }
   return files;
+}
+
+function fileByRef(files: ProjectFile[], ref: string): ProjectFile | undefined {
+  const clean = ref.replace(/\\/g, '/').replace(/^\.?\//, '').split('?')[0].split('#')[0];
+  return files.find((file) => file.path.replace(/^\.?\//, '') === clean);
+}
+
+function isExternalRef(ref: string): boolean {
+  const value = ref.trim();
+  return /^(https?:)?\/\//i.test(value) || /^data:/i.test(value) || value.startsWith('#') || value.startsWith('/api/');
+}
+
+export function exportSingleFileHtml(project: Pick<Project, 'name' | 'files'>): string {
+  const htmlFile = project.files.find((file) => file.path.replace(/^\.?\//, '').toLowerCase() === 'index.html');
+  let html = htmlFile?.content || '<!DOCTYPE html><html><head><title>Lurk project</title></head><body></body></html>';
+  html = html.replace(/<link\b([^>]*?)href\s*=\s*["']([^"']+)["']([^>]*)>/gi, (full, before: string, href: string, after: string) => {
+    if (isExternalRef(href)) return full;
+    const file = fileByRef(project.files, href);
+    if (!file || !/\.css$/i.test(file.path)) return full;
+    return `<style data-lurk-inline="${file.path}">\n${file.content}\n</style>`;
+  });
+  html = html.replace(/<script\b([^>]*?)src\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (full, before: string, src: string, after: string) => {
+    if (isExternalRef(src)) return full;
+    const file = fileByRef(project.files, src);
+    if (!file) return full;
+    const safe = file.content.replace(/<\/script/gi, '<\\/script');
+    return `<script data-lurk-inline="${file.path}">\n${safe}\n</script>`;
+  });
+  if (!/<title[\s>]/i.test(html) && project.name) {
+    html = html.replace(/<head([^>]*)>/i, `<head$1>\n  <title>${project.name}</title>`);
+  }
+  return html;
+}
+
+export function downloadTextFile(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function downloadSingleFileHtml(project: Project): void {
+  if (!project.files.length) return;
+  const html = exportSingleFileHtml(project);
+  const slug = (project.name || 'lurk-project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lurk-project';
+  downloadTextFile(`${slug}.html`, html, 'text/html;charset=utf-8');
 }
 
 export function downloadProjectZip(project: Project): void {

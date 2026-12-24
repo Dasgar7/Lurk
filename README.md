@@ -12,6 +12,9 @@ Lurk is a free AI builder powered only by **GNX Smith** (Genex's small, free mod
 - **Dictation mic**: typing only, live into the message box. It never sends the message. Tap again to stop, edit, then send yourself. Unsupported or blocked microphones show a clear message.
 - **Light and dark themes**: semantic color tokens for every screen, panel, modal, chat bubble, code block, browser chrome, and empty state, at phone and desktop sizes. The purple swirl dark look is preserved.
 - **Code blocks and export**: whole code blocks are never clipped and include Copy and Edit buttons. Files can be created, renamed, edited, and deleted (except `index.html`), then downloaded as a ZIP that includes a README with local and Vercel/Netlify deploy steps.
+- **History and rollback**: Lurk saves a checkpoint before each AI build, iteration, auto-heal repair, and restore (last 15). Open **History** in the workspace to restore a previous file snapshot. Restoring always saves the current files first.
+- **Live data inspector**: the **Data** tab shows this project's collections, key-value entries, and app users. Password hashes stay hidden. You can refresh, delete a row, or reset the store.
+- **Split view and sharing**: desktop **Split** shows Code and Live Preview side by side. **Share / Deploy** copies the preview URL, downloads a production ZIP with `vercel.json` and `netlify.toml` when missing, or exports one portable HTML file.
 - **Free for everyone**: every feature is open to all users.
 
 ## Quick start

@@ -176,6 +176,44 @@ export function deleteProjectBackend(uid: string, projectId: string): boolean {
   return true;
 }
 
+export interface InspectedCollection {
+  name: string;
+  count: number;
+  records: AppRecord[];
+}
+
+export interface InspectedKvEntry {
+  key: string;
+  value: unknown;
+}
+
+export interface ProjectBackendInspection {
+  collections: InspectedCollection[];
+  kv: InspectedKvEntry[];
+  users: AppUserPublic[];
+}
+
+export function inspectProjectBackend(uid: string, projectId: string): ProjectBackendInspection {
+  const store = loadBackendStore(uid, projectId);
+  const collections = Object.keys(store.collections)
+    .sort()
+    .map((name) => {
+      const records = Array.isArray(store.collections[name]) ? store.collections[name].map(cloneRecord) : [];
+      return { name, count: records.length, records };
+    });
+  const kv = Object.keys(store.kv)
+    .sort()
+    .map((key) => ({ key, value: store.kv[key] }));
+  const users = store.users.map(publicUser);
+  return { collections, kv, users };
+}
+
+export async function resetProjectBackend(uid: string, projectId: string): Promise<void> {
+  await withStoreLock(uid, projectId, () => {
+    saveBackendStore(uid, projectId, emptyStore());
+  });
+}
+
 export interface ResolvedPreviewProject {
   uid: string;
   projectId: string;

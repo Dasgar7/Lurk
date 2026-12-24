@@ -572,6 +572,49 @@ function collectIds(html: string): Set<string> {
   return ids;
 }
 
+export function normalizeProjectPath(filePath: string): string {
+  return String(filePath || '')
+    .replace(/\\/g, '/')
+    .replace(/^\.?\//, '')
+    .replace(/^\/+/, '');
+}
+
+export function isIgnoredHtmlRef(raw: string): boolean {
+  const value = String(raw || '').trim();
+  if (!value) return true;
+  if (/^https?:\/\//i.test(value)) return true;
+  if (value.startsWith('//')) return true;
+  if (/^data:/i.test(value)) return true;
+  if (value.startsWith('#')) return true;
+  if (value.startsWith('/api/')) return true;
+  return false;
+}
+
+export function localHtmlRefPath(raw: string): string | null {
+  const value = String(raw || '').trim();
+  if (isIgnoredHtmlRef(value)) return null;
+  const withoutHash = value.split('#')[0];
+  const withoutQuery = withoutHash.split('?')[0];
+  const cleaned = normalizeProjectPath(withoutQuery);
+  if (!cleaned || cleaned === '.' || cleaned.startsWith('..')) return cleaned || null;
+  return cleaned;
+}
+
+export function collectLocalHtmlRefs(html: string): string[] {
+  const refs: string[] = [];
+  const patterns = [
+    /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi,
+    /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi,
+  ];
+  for (const pattern of patterns) {
+    for (const match of html.matchAll(pattern)) {
+      const local = localHtmlRefPath(match[1]);
+      if (local && !refs.includes(local)) refs.push(local);
+    }
+  }
+  return refs;
+}
+
 function missingIds(js: string, ids: Set<string>): string[] {
   const missing: string[] = [];
   const patterns = [
@@ -618,6 +661,10 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       if (file.path === 'app.js') continue;
       const pattern = new RegExp(`src=["']${file.path.replace('.', '\\.')}["']`);
       if (!pattern.test(content)) add('index.html', `index.html does not load ${file.path}.`);
+    }
+    const knownPaths = new Set(files.map((file) => normalizeProjectPath(file.path)));
+    for (const ref of collectLocalHtmlRefs(content)) {
+      if (!knownPaths.has(ref)) add('index.html', `index.html references missing local file "${ref}".`);
     }
     const withoutScripts = content.replace(/<script[\s\S]*?<\/script>/gi, '');
     const openDivs = (withoutScripts.match(/<div\b/g) || []).length;

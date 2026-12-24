@@ -26,6 +26,7 @@ import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from
 import { publicCatalog, findModel } from './server/models';
 import { injectPreviewRuntime } from './server/previewRuntime';
 import { deleteProjectBackend, registerProjectBackendRoutes } from './server/projectBackend';
+import { registerOwnerWorkspaceRoutes } from './server/ownerWorkspace';
 
 dotenv.config();
 
@@ -292,6 +293,9 @@ async function startServer() {
 
   // ---- Per-project generated-app backend, scoped by preview token ----
   registerProjectBackendRoutes(app);
+
+  // ---- Owner-only project history and live data inspector ----
+  registerOwnerWorkspaceRoutes(app);
 
   // ---- Attach identity cookie for every API call ----
   app.use((req, _res, next) => {

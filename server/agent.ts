@@ -11,9 +11,11 @@ import {
 } from './smithBuilder';
 import { callGnxSmith, removeLeadingRefusal } from './gnxSmithClient';
 import {
+  captureProjectVersion,
   ensurePreviewToken,
   loadProject,
   saveProject,
+  snapshotLabelForIterate,
   type AgentStep,
   type ChatMessage,
   type LurkProject,
@@ -181,6 +183,8 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   const { uid, prompt, emit, signal } = options;
   const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
   const projectId = options.projectId || `prj_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+  const existingBuild = loadProject(uid, projectId);
+  if (existingBuild) captureProjectVersion(uid, existingBuild, 'Before AI build');
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
     const idx = steps.findIndex((s) => s.id === step.id);
@@ -348,6 +352,7 @@ export async function runIterateAgent(options: {
   const existing = loadProject(uid, projectId);
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  captureProjectVersion(uid, existing, snapshotLabelForIterate(message));
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
     const idx = steps.findIndex((s) => s.id === step.id);

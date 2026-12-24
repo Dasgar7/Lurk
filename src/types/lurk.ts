@@ -89,6 +89,26 @@ export interface ProjectFileEvent {
   lines: number;
 }
 
+export interface ProjectVersionMeta {
+  id: string;
+  label: string;
+  createdAt: number;
+  fileCount: number;
+}
+
+export interface BackendRecord {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  [key: string]: unknown;
+}
+
+export interface ProjectBackendInspection {
+  collections: Array<{ name: string; count: number; records: BackendRecord[] }>;
+  kv: Array<{ key: string; value: unknown }>;
+  users: Array<{ id: string; email: string | null; username: string | null; createdAt: number }>;
+}
+
 export interface MeResponse {
   user: {
     uid: string;

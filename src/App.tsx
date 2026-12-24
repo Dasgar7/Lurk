@@ -709,6 +709,10 @@ const LurkApp: React.FC = () => {
           onStop={handleStop}
           isBusy={isBusy}
           onSaveFiles={saveFiles}
+          onReplaceProject={(next) => {
+            replaceCurrentAndStore(next);
+            setRefreshSignal((n) => n + 1);
+          }}
           refreshSignal={refreshSignal}
           effectiveTheme={effectiveTheme}
           onToggleTheme={toggleTheme}

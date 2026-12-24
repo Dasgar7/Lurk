@@ -89,6 +89,18 @@ describe('project file validation', () => {
     expect(result.errors.join(' ')).toMatch(/syntax error/i);
   });
 
+  it('rejects invented LurkApp auth helpers and store getters', () => {
+    const files = sampleFiles().map((file) =>
+      file.path === 'app.js'
+        ? { ...file, content: "window.LurkApp.auth.getCurrentUser(); window.LurkStore.get('x');" }
+        : file
+    );
+    const result = validateProjectFiles(files);
+    expect(result.ok).toBe(false);
+    expect(result.errors.join(' ')).toMatch(/getCurrentUser/);
+    expect(result.errors.join(' ')).toMatch(/LurkStore\.get/);
+  });
+
   it('catches app.js ids that are missing from index.html', () => {
     const files = sampleFiles().map((f) =>
       f.path === 'app.js' ? { ...f, content: "document.getElementById('missingId');" } : f

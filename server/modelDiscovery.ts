@@ -23,7 +23,8 @@ let refreshing: Promise<DiscoveredModel[]> | null = null;
 let discovered: DiscoveredModel[] = [];
 
 const PAID_PROVIDER_RE = /^(openai|anthropic|azure|amazon|bedrock|cohere)\b/i;
-const SKIP_MODEL_RE = /(embed|embedding|whisper|tts|audio|imagen|veo|image|moderation|guard|rerank|clip|diffusion)/i;
+const NON_CHAT_MODEL_RE =
+  /(embed(?:ding)?|bge[-_]|whisper|tts|audio|speech|transcri|solaria|imagen|\bveo\b|\bflux\b|nano[-_]?banana|lyria|music[-_]|moderation|guard|rerank|\bclip\b|diffusion|stable[-_]?diffusion|translat|riva[-_]|starcoder|robotics|computer[-_]?use|\bocr\b|nvr-tts)/i;
 const TEXT_MODEL_RE = /(instruct|chat|coder|code|flash|mini|small|pro|llama|qwen|gemma|mistral|mixtral|deepseek|glm|kimi|gemini|nemotron|phi|yi-|command)/i;
 
 function env(name: string): string {
@@ -46,19 +47,29 @@ function slug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 72);
 }
 
+export function isNonChatModel(id: string, extra = ''): boolean {
+  return NON_CHAT_MODEL_RE.test(`${id} ${extra}`);
+}
+
 function looksTextCapable(id: string, extra = ''): boolean {
   const text = `${id} ${extra}`;
-  if (SKIP_MODEL_RE.test(text)) return false;
+  if (isNonChatModel(id, extra)) return false;
   return TEXT_MODEL_RE.test(text) || /:free$/i.test(id);
 }
 
-function classify(id: string): Pick<DiscoveredModel, 'coding' | 'fast' | 'reasoning'> {
+export function classify(id: string): Pick<DiscoveredModel, 'coding' | 'fast' | 'reasoning'> {
   const text = id.toLowerCase();
+  const reasoning = /(reason|think|r1|qwq|qwen3|deepseek-v4|deepseek-r|gemma-4|nemotron3-nano|olala|hydrogen)/i.test(text);
   return {
     coding: /(coder|code|devstral|codestral|deepseek|qwen)/i.test(text),
-    fast: /(flash|mini|small|lite|fast|8b|7b|9b)/i.test(text),
-    reasoning: /(reason|think|r1|pro|hydrogen|70b|72b|405b)/i.test(text),
+    fast: !reasoning && /(flash|mini|small|lite|fast|8b|7b|9b)/i.test(text),
+    reasoning,
   };
+}
+
+function completionBudget(model: any): number | undefined {
+  const value = Number(model?.max_completion_tokens ?? model?.max_output_tokens);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 function makeModel(partial: {
@@ -90,14 +101,15 @@ function makeModel(partial: {
 
 export function isFreeOpenRouterModel(model: any): boolean {
   const id = String(model?.id || '');
-  if (!id || PAID_PROVIDER_RE.test(id) || SKIP_MODEL_RE.test(id)) return false;
-  if (id.endsWith(':free')) return looksTextCapable(id, String(model?.name || ''));
+  const name = String(model?.name || '');
+  if (!id || PAID_PROVIDER_RE.test(id) || isNonChatModel(id, name)) return false;
+  if (id.endsWith(':free')) return looksTextCapable(id, name);
   const prompt = Number(model?.pricing?.prompt);
   const completion = Number(model?.pricing?.completion);
   if (!(prompt === 0 && completion === 0)) return false;
   const modality = String(model?.architecture?.modality || model?.architecture?.output_modalities?.join(',') || 'text');
   if (modality && !/text/i.test(modality)) return false;
-  return looksTextCapable(id, String(model?.name || ''));
+  return looksTextCapable(id, name);
 }
 
 export function parseOpenRouterModels(payload: any): DiscoveredModel[] {
@@ -122,7 +134,7 @@ export function parseGeminiModels(payload: any): DiscoveredModel[] {
     .filter((model: any) => {
       const name = String(model?.name || '').replace(/^models\//, '');
       const methods: string[] = Array.isArray(model?.supportedGenerationMethods) ? model.supportedGenerationMethods : [];
-      if (!name || SKIP_MODEL_RE.test(name)) return false;
+      if (!name || isNonChatModel(name)) return false;
       if (methods.length && !methods.includes('generateContent')) return false;
       return /gemini/i.test(name);
     })
@@ -146,8 +158,10 @@ export function parseOpenAiCompatModels(
   return list
     .filter((model: any) => {
       const id = String(model?.id || model?.name || '');
-      if (!id || PAID_PROVIDER_RE.test(id) || SKIP_MODEL_RE.test(id)) return false;
-      return looksTextCapable(id);
+      if (!id || PAID_PROVIDER_RE.test(id) || isNonChatModel(id, String(model?.name || ''))) return false;
+      if (/openai/i.test(String(model?.owned_by || '')) || /^gpt-oss/i.test(id)) return false;
+      if (completionBudget(model) === 0) return false;
+      return looksTextCapable(id, String(model?.name || ''));
     })
     .map((model: any) =>
       makeModel({

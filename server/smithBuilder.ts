@@ -90,15 +90,26 @@ export function ensureHtmlAssets(html: string, files: string[], spec?: Pick<Proj
   return text.trim();
 }
 
-function extractHtml(raw: string): string {
+export function extractHtml(raw: string): string {
   let text = stripCodeFence(raw);
   const start = text.search(/<!doctype\s+html|<html[\s>]/i);
   if (start > 0) text = text.slice(start);
   const endMatch = text.match(/<\/html\s*>/i);
   if (endMatch && endMatch.index !== undefined) text = text.slice(0, endMatch.index + endMatch[0].length);
   if (/<html[\s>]/i.test(text) && !/<!doctype\s+html>/i.test(text)) text = `<!DOCTYPE html>\n${text}`;
-  if (/<html[\s>]/i.test(text) && !/<\/html\s*>/i.test(text)) text = `${text}\n</html>`;
   return text.trim();
+}
+
+export function ensureStoreKeepsHostedApp(store: string): string {
+  if (!/window\.LurkApp\s*=/.test(store) || /window\.LurkApp\s*=\s*window\.LurkApp\s*\|\|/.test(store) || /if\s*\(\s*!window\.LurkApp/.test(store)) {
+    return store;
+  }
+  return store.replace(/window\.LurkApp\s*=/, 'window.LurkApp = window.LurkApp ||');
+}
+
+export function htmlLooksComplete(html: string): boolean {
+  const text = (html || '').trim();
+  return /<html[\s>]/i.test(text) && /<\/html\s*>/i.test(text) && /<body[\s>]/i.test(text);
 }
 
 export function extractCss(raw: string): string {
@@ -238,22 +249,22 @@ const BASE_RULES = [
   'You write complete, production-quality multi-file web projects.',
   'Choose the design system, palette, typography, layout, motion, and aesthetic specifically for what the user asked for. Do not reuse a generic violet theme.',
   'Prefer plain HTML, CSS, and JavaScript. Three.js from a CDN is allowed when the user asks for 3D or WebGL.',
-  'Use window.LurkApp for db, kv, and auth. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
+  'Use window.LurkApp for db, kv, and auth. Never replace window.LurkApp when it already exists. Auth methods are register(profile), login(profile), me(), and logout(). Store methods are load(), save(data), and clear(). Never invent getCurrentUser, LurkStore.get, or LurkStore.set. Use let for values that change, such as timers.',
+  'Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs.',
   'Reply with ONLY the file content. No explanation. No markdown code fences.',
 ].join(' ');
 
 async function askSmith(
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void; validate?: (text: string) => boolean }
 ): Promise<string> {
   const chain = routeModels(options.task || 'code');
-  const fallback = chain.length ? chain : fallbackChain();
+  const routed = chain.length ? chain : fallbackChain();
+  const fallback = [...routed.filter((id) => id !== 'gnx-smith'), ...routed.filter((id) => id === 'gnx-smith')];
   let lastError: unknown;
-  const skipped = new Set<string>();
   for (let i = 0; i < fallback.length; i++) {
     const id = fallback[i];
-    if (skipped.has(id)) continue;
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (i > 0) options.onNote?.('Trying another free model…');
     try {
@@ -261,7 +272,7 @@ async function askSmith(
         model: id,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: i === 0 ? (options.timeoutMs ?? 120_000) : Math.min(options.timeoutMs ?? 45_000, 45_000),
+        timeoutMs: options.timeoutMs ?? (i === 0 ? 120_000 : 90_000),
         attempts: i === 0 ? (options.attempts ?? 2) : 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,
@@ -269,18 +280,16 @@ async function askSmith(
       });
       const text = removeLeadingRefusal(result.text || '').trim();
       if (!text) throw new Error('The model returned an empty answer.');
+      if (options.validate && !options.validate(text)) throw new Error('The model returned an incomplete file.');
       markModelSuccess(id);
       return text;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
-      const status = /\b429\b/.test(message) ? 429 : /\b5\d\d\b/.test(message) ? 503 : undefined;
+      const status = /\b429\b/.test(message) ? 429 : /\b5\d\d\b/.test(message) ? 503 : /\b400\b/.test(message) ? 400 : undefined;
       markModelFailure(id, status);
-      if (status === 429 && id.startsWith('ovh-')) {
-        for (const other of fallback) {
-          if (other.startsWith('ovh-')) skipped.add(other);
-        }
+      if (status === 429) {
         options.onNote?.('A free model is busy. Trying the next available model…');
       }
     }
@@ -300,7 +309,7 @@ async function askSmith(
         signal: options.signal,
       });
       const text = removeLeadingRefusal(result.text || '').trim();
-      if (text) {
+      if (text && (!options.validate || options.validate(text))) {
         markModelSuccess(primary);
         return text;
       }
@@ -356,10 +365,9 @@ export async function planWithSmith(
     { role: 'user', content: prompt.slice(0, 1600) },
   ];
   let parsed: any = null;
-  let modelUsed = true;
   try {
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
+      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 1200, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
       parsed = extractJsonObject(raw);
       if (!parsed && attempt === 1) {
         options.onNote?.('Rewriting the plan…');
@@ -369,15 +377,12 @@ export async function planWithSmith(
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    options.onNote?.('Planning fell back to a local plan so the build can continue.');
-    modelUsed = false;
+    throw new SmithBuildError(error instanceof Error ? error.message : 'Lurk could not plan this app.');
   }
   if (!parsed || typeof parsed !== 'object') {
-    options.onNote?.('Using a local plan so the build can continue.');
-    parsed = { name: fallbackName(prompt), tagline: prompt.slice(0, 140), features: [], palette: detectPalette(prompt) };
-    modelUsed = false;
+    throw new SmithBuildError('Lurk could not plan this app from the model response.');
   }
-  return { spec: specFromParsed(prompt, parsed), modelUsed };
+  return { spec: specFromParsed(prompt, parsed), modelUsed: true };
 }
 
 export interface FileGenResult {
@@ -490,9 +495,11 @@ ${html.slice(0, 3500)}
 Rules:
 - Plain browser JavaScript. No imports.
 - If window.LurkApp is missing, define a localStorage fallback on window.LurkApp with db.list/get/create/update/remove, kv.get/set/del, and auth.register/login/me/logout. All of those methods must return Promises.
-- Define window.LurkStore with load(), save(data), and clear() that can still cache a snapshot under "${plan.storageKey}".
+- Never overwrite window.LurkApp when it already exists.
+- Define window.LurkStore with load(), save(data), and clear() that can still cache a snapshot under "${plan.storageKey}". Do not add get() or set() on LurkStore.
 - Prefer window.LurkApp for persistent multi-user data. Use localStorage only as the offline fallback.
-- If storage is empty, return a sensible default object for this app.
+- If storage is empty, return a sensible default object for this app. Never return an empty object when the UI needs fields such as timer lengths.
+- load() must resolve to that object. It is async.
 - Reply with ONLY the complete store.js file.`,
       },
     ];
@@ -553,7 +560,11 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
         ? `- Add smooth section scrolling, a mobile nav toggle, and any interactive widgets the page needs.
 - Do not invent a fake backend. Keep the site fast and complete.`
         : `- Use window.LurkAPI, window.LurkStore, and window.LurkApp for all data. Render lists on load.
-- Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
+- Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.register, LurkApp.auth.login, LurkApp.auth.me, and LurkApp.auth.logout.
+- Read and write settings with window.LurkStore.load() and window.LurkStore.save(data).
+- Use let for timer counters and other values that change. Never assign to a const.
+- If this is a timer, Start must begin the countdown, Pause must stop it, and Reset must restore the starting time. Enable the Pause button while the timer is running.
+- If saved settings are missing fields, use the default values from the HTML instead of showing NaN.
 - Await every LurkAPI and LurkApp call. Save with the storage key ${plan.storageKey} only as an offline cache.`;
   return [
     { role: 'system', content: BASE_RULES },
@@ -692,6 +703,20 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       const missing = missingIds(file.content, ids);
       if (missing.length) add(file.path, `${file.path} uses element ids that are not in index.html: ${missing.slice(0, 4).join(', ')}.`);
     }
+    const allowedAuth = new Set(['register', 'login', 'me', 'logout']);
+    const allowedStore = new Set(['load', 'save', 'clear', 'key']);
+    for (const file of jsFiles) {
+      for (const match of file.content.matchAll(/LurkApp\.auth\.([A-Za-z_$][\w$]*)/g)) {
+        if (!allowedAuth.has(match[1])) add(file.path, `${file.path} calls LurkApp.auth.${match[1]}, but auth only supports register, login, me, and logout.`);
+      }
+      for (const match of file.content.matchAll(/LurkStore\.([A-Za-z_$][\w$]*)/g)) {
+        if (!allowedStore.has(match[1])) add(file.path, `${file.path} calls LurkStore.${match[1]}, but the store only supports load, save, and clear.`);
+      }
+    }
+    const store = map.get('store.js');
+    if (store && /window\.LurkApp\s*=/.test(store.content) && !/if\s*\(\s*!window\.LurkApp/.test(store.content)) {
+      add('store.js', 'store.js replaces window.LurkApp even when it already exists.');
+    }
     if (spec && projectKind(spec.archetype) === 'game') {
       const combined = `${content}\n${jsFiles.map((file) => file.content).join('\n')}`;
       if (!/<canvas\b/i.test(content) && !/getContext\s*\(\s*['"]2d['"]/.test(combined)) {
@@ -781,233 +806,22 @@ function orderFromContents(contents: Map<string, string>, spec: ProjectSpec, kee
   return paths;
 }
 
-function fallbackCss(plan: ProjectSpec): string {
-  return `:root{--primary:${plan.primary};--accent:${plan.accent};--bg:#0b1220;--card:#121a2b;--text:#f8fafc;--muted:#94a3b8}
-*{box-sizing:border-box}html,body{margin:0;padding:0}
-body{font-family:Georgia,"Times New Roman",serif;background:radial-gradient(circle at top,#1e293b,var(--bg));color:var(--text);line-height:1.55}
-main,.app,body>div{max-width:920px;margin:0 auto;padding:28px 18px}
-h1,h2,h3{letter-spacing:-0.03em}p{color:var(--muted)}
-button,input,select,textarea{font:inherit;border-radius:12px;border:1px solid rgba(255,255,255,.12);padding:10px 12px}
-button{background:var(--primary);color:#fff;cursor:pointer}button:hover{filter:brightness(1.08)}
-input,select,textarea{background:#0f172a;color:var(--text);width:100%}
-canvas{width:100%;max-width:640px;background:#020617;border-radius:16px;display:block;margin:16px auto}
-a{color:var(--accent)}ul{padding-left:18px}
-@media (max-width:720px){main,.app,body>div{padding:18px 12px}button,input{width:100%;margin-top:8px}}
-`;
-}
-
-function fallbackStore(plan: ProjectSpec): string {
-  return `(function () {
-  if (!window.LurkApp) {
-    var ns = ${JSON.stringify(plan.storageKey)};
-    function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; } catch (e) { return fallback; } }
-    function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
-    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-    window.LurkApp = {
-      db: {
-        list: function (collection, query) {
-          var rows = read(ns + ':db:' + collection, []);
-          if (query) rows = rows.filter(function (row) { return Object.keys(query).every(function (key) { return key === 'limit' || String(row[key]) === String(query[key]); }); });
-          return Promise.resolve(rows);
-        },
-        get: function (collection, id) { return Promise.resolve(read(ns + ':db:' + collection, []).filter(function (row) { return String(row.id) === String(id); })[0] || null); },
-        create: function (collection, item) {
-          var rows = read(ns + ':db:' + collection, []); var now = Date.now();
-          var record = Object.assign({}, item || {}, { id: uid(), createdAt: now, updatedAt: now });
-          rows.push(record); write(ns + ':db:' + collection, rows); return Promise.resolve(record);
-        },
-        update: function (collection, id, patch) {
-          var next = null; var rows = read(ns + ':db:' + collection, []).map(function (row) {
-            if (String(row.id) !== String(id)) return row;
-            next = Object.assign({}, row, patch || {}, { id: row.id, createdAt: row.createdAt, updatedAt: Date.now() }); return next;
-          });
-          write(ns + ':db:' + collection, rows); return Promise.resolve(next);
-        },
-        remove: function (collection, id) {
-          write(ns + ':db:' + collection, read(ns + ':db:' + collection, []).filter(function (row) { return String(row.id) !== String(id); }));
-          return Promise.resolve(true);
-        }
-      },
-      kv: {
-        get: function (key) { var store = read(ns + ':kv', {}); return Promise.resolve(Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null); },
-        set: function (key, value) { var store = read(ns + ':kv', {}); store[key] = value; write(ns + ':kv', store); return Promise.resolve(value); },
-        del: function (key) { var store = read(ns + ':kv', {}); delete store[key]; write(ns + ':kv', store); return Promise.resolve(true); }
-      },
-      auth: {
-        register: function (profile) {
-          profile = profile || {};
-          var users = read(ns + ':users', []);
-          var user = { id: uid(), email: profile.email || null, username: profile.username || null, createdAt: Date.now() };
-          users.push(user); write(ns + ':users', users); write(ns + ':user', user); return Promise.resolve(user);
-        },
-        login: function (profile) {
-          var users = read(ns + ':users', []);
-          var login = String((profile && (profile.login || profile.email || profile.username)) || '');
-          var user = users.filter(function (entry) { return entry.email === login || entry.username === login; })[0] || { id: uid(), email: login, username: login, createdAt: Date.now() };
-          write(ns + ':user', user); return Promise.resolve(user);
-        },
-        me: function () { return Promise.resolve(read(ns + ':user', null)); },
-        logout: function () { try { localStorage.removeItem(ns + ':user'); } catch (e) {} return Promise.resolve(true); }
-      }
-    };
-  }
-})();
-window.LurkStore = {
-  key: ${JSON.stringify(plan.storageKey)},
-  load: function () {
-    try { return JSON.parse(localStorage.getItem(this.key) || 'null') || { items: [], user: null }; }
-    catch (e) { return { items: [], user: null }; }
-  },
-  save: function (data) {
-    try { localStorage.setItem(this.key, JSON.stringify(data)); } catch (e) {}
-    return data;
-  },
-  clear: function () { try { localStorage.removeItem(this.key); } catch (e) {} }
-};
-`;
-}
-
-function fallbackApi(): string {
-  return `window.LurkAPI = {
-  data: function () { return window.LurkStore ? window.LurkStore.load() : { items: [], user: null }; },
-  persist: function (data) { if (window.LurkStore) window.LurkStore.save(data); return data; },
-  list: function () {
-    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.list('items');
-    return Promise.resolve((this.data().items || []).slice());
-  },
-  get: function (id) {
-    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.get('items', id);
-    return this.list().then(function (items) { return items.find(function (item) { return String(item.id) === String(id); }) || null; });
-  },
-  create: function (item) {
-    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.create('items', item || {});
-    var data = this.data(); data.items = data.items || [];
-    var next = Object.assign({ id: String(Date.now()) }, item); data.items.push(next); this.persist(data); return Promise.resolve(next);
-  },
-  update: function (id, patch) {
-    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.update('items', id, patch || {});
-    var data = this.data(); data.items = (data.items || []).map(function (item) { return String(item.id) === String(id) ? Object.assign({}, item, patch) : item; });
-    this.persist(data); return this.get(id);
-  },
-  remove: function (id) {
-    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.remove('items', id);
-    var data = this.data(); data.items = (data.items || []).filter(function (item) { return String(item.id) !== String(id); });
-    this.persist(data); return Promise.resolve(true);
-  },
-  register: function (profile) { return window.LurkApp && window.LurkApp.auth ? window.LurkApp.auth.register(profile || {}) : Promise.resolve(profile || { name: 'Guest' }); },
-  signIn: function (profile) {
-    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.login(profile || {});
-    var data = this.data(); data.user = profile || { name: 'Guest' }; this.persist(data); return Promise.resolve(data.user);
-  },
-  signOut: function () {
-    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.logout();
-    var data = this.data(); data.user = null; this.persist(data); return Promise.resolve(true);
-  },
-  currentUser: function () {
-    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.me();
-    return Promise.resolve(this.data().user || null);
-  }
-};
-`;
-}
-
-function fallbackApp(plan: ProjectSpec, html: string): string {
-  const kind = projectKind(plan.archetype);
-  if (kind === 'game') {
-    return `document.addEventListener('DOMContentLoaded', function () {
-  if (window.LurkGame && typeof window.LurkGame.start === 'function') window.LurkGame.start();
-  var restart = document.getElementById('restartBtn') || document.querySelector('button');
-  if (restart) restart.addEventListener('click', function () { if (window.LurkGame) window.LurkGame.restart(); });
-});
-`;
-  }
-  if (kind === 'website') {
-    return `document.addEventListener('DOMContentLoaded', function () {
-  document.querySelectorAll('a[href^="#"]').forEach(function (link) {
-    link.addEventListener('click', function (event) {
-      var id = link.getAttribute('href').slice(1);
-      var target = id && document.getElementById(id);
-      if (!target) return;
-      event.preventDefault();
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  });
-});
-`;
-  }
-  return `document.addEventListener('DOMContentLoaded', function () {
-  var api = window.LurkAPI;
-  var list = document.getElementById('list') || document.querySelector('ul,ol');
-  var input = document.getElementById('taskInput') || document.querySelector('input[type="text"], input:not([type])');
-  var form = document.querySelector('form');
-  function render() {
-    if (!list || !api) return;
-    Promise.resolve(api.list()).then(function (items) {
-      list.innerHTML = '';
-      (items || []).forEach(function (item) {
-        var li = document.createElement('li');
-        li.textContent = item.title || item.text || item.name || 'Untitled';
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.textContent = 'Delete';
-        del.addEventListener('click', function () { Promise.resolve(api.remove(item.id)).then(render); });
-        li.appendChild(del);
-        list.appendChild(li);
-      });
-    });
-  }
-  function addItem(event) {
-    if (event) event.preventDefault();
-    if (!api || !input) return;
-    var value = String(input.value || '').trim();
-    if (!value) return;
-    Promise.resolve(api.create({ title: value })).then(function () {
-      input.value = '';
-      render();
-    });
-  }
-  if (form) form.addEventListener('submit', addItem);
-  var addBtn = document.getElementById('addBtn');
-  if (addBtn) addBtn.addEventListener('click', addItem);
-  render();
-});
-`;
-}
-
-function fallbackGame(): string {
-  return `window.LurkGame = {
-  start: function () {},
-  pause: function () {},
-  restart: function () { window.location.reload(); }
-};
-`;
-}
-
 async function writeGeneratedFile(
   path: string,
-  writer: () => Promise<string>,
-  fallback: string | null,
-  options: SmithFileCallbacks
+  writer: () => Promise<string>
 ): Promise<string> {
-  try {
-    const content = parseFile(path, await writer());
-    if (content.trim()) return content;
-    throw new Error(`${path} was empty.`);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    if (!fallback) throw error;
-    options.onNote?.(`Could not finish ${path}, so Lurk kept a working fallback and will repair it if needed.`);
-    return fallback;
-  }
+  const content = parseFile(path, await writer());
+  if (content.trim()) return content;
+  throw new SmithBuildError(`${path} was empty.`);
 }
 
-function tokenLimit(path: string): number {
-  if (path === 'index.html') return 2200;
-  if (path === 'styles.css') return 1600;
-  if (path === 'game.js') return 2400;
-  if (path === 'app.js') return 1600;
-  if (path === 'api.js' || path === 'store.js') return 1800;
-  return 1600;
+export function tokenLimit(path: string): number {
+  if (path === 'index.html') return 8000;
+  if (path === 'styles.css') return 5000;
+  if (path === 'game.js') return 8000;
+  if (path === 'app.js') return 8000;
+  if (path === 'api.js' || path === 'store.js') return 5000;
+  return 4500;
 }
 
 async function repairFile(
@@ -1060,6 +874,7 @@ async function repairUntilValid(
   const htmlFiles = order.filter((filePath) => filePath !== 'README.md');
   contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles, spec));
   contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
+  if (contents.get('store.js')) contents.set('store.js', ensureStoreKeepsHostedApp(contents.get('store.js') || ''));
   contents.set('README.md', readmeFor(spec, order));
   let validation = validateProjectFiles(toProjectFiles(contents, order), spec);
   for (let round = 1; round <= 3 && !validation.ok; round++) {
@@ -1083,8 +898,12 @@ async function repairUntilValid(
     order = orderFromContents(contents, spec, keepExistingShape);
     contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', order.filter((filePath) => filePath !== 'README.md'), spec));
     contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
+    if (contents.get('store.js')) contents.set('store.js', ensureStoreKeepsHostedApp(contents.get('store.js') || ''));
     contents.set('README.md', readmeFor(spec, order));
     validation = validateProjectFiles(toProjectFiles(contents, order), spec);
+  }
+  if (!validation.ok) {
+    throw new SmithBuildError(`Lurk could not finish a valid app: ${validation.errors.slice(0, 4).join(' ')}`);
   }
   return { files: toProjectFiles(contents, order), validation };
 }
@@ -1101,7 +920,18 @@ export async function generateProjectFilesWithSmith(
   const contents = new Map<string, string>();
   const order = filesForSpec(plan);
   options.onNote?.('Writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  const htmlRaw = await askSmith(htmlPrompt(plan), {
+    model: options.model,
+    task: 'code',
+    onNote: options.onNote,
+    maxTokens: tokenLimit('index.html'),
+    temperature: 0.3,
+    timeoutMs: 180_000,
+    attempts: 2,
+    signal: options.signal,
+    onDelta: options.onDelta,
+    validate: (text) => htmlLooksComplete(extractHtml(text)),
+  });
   contents.set('index.html', parseFile('index.html', htmlRaw));
   options.onFile?.('index.html', contents.get('index.html')!);
 
@@ -1109,12 +939,9 @@ export async function generateProjectFilesWithSmith(
   for (const path of order) {
     if (!['store.js', 'api.js', 'game.js'].includes(path)) continue;
     options.onNote?.(`Writing ${path}…`);
-    const fallback = path === 'store.js' ? fallbackStore(plan) : path === 'api.js' ? fallbackApi() : fallbackGame();
     const content = await writeGeneratedFile(
       path,
-      () => askSmith(supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
-      fallback,
-      options
+      () => askSmith(supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta })
     );
     contents.set(path, content);
     options.onFile?.(path, content);
@@ -1123,9 +950,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing styles.css…');
   const css = await writeGeneratedFile(
     'styles.css',
-    () => askSmith(cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
-    fallbackCss(plan),
-    options
+    () => askSmith(cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta })
   );
   contents.set('styles.css', css);
   options.onFile?.('styles.css', css);
@@ -1134,9 +959,7 @@ export async function generateProjectFilesWithSmith(
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    () => askSmith(jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
-    fallbackApp(plan, contents.get('index.html') || ''),
-    options
+    () => askSmith(jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal, onDelta: options.onDelta })
   );
   contents.set('app.js', js);
   options.onFile?.('app.js', js);

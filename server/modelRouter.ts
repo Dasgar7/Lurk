@@ -55,20 +55,29 @@ function gnxReachable(): boolean {
   return true;
 }
 
+function isReasoningHeavy(model: CatalogModel & Partial<DiscoveredModel>): boolean {
+  if (model.reasoning) return true;
+  const text = `${model.id} ${model.upstream} ${model.label}`.toLowerCase();
+  return /(qwen3|deepseek-v4|deepseek-r|gemma-4|nemotron3-nano|olala|qwq|reason|thinking|\br1\b)/.test(text);
+}
+
 function scoreModel(model: CatalogModel & Partial<DiscoveredModel>, task: ModelTask): number {
   const text = `${model.id} ${model.upstream} ${model.label}`.toLowerCase();
+  if (model.kind === 'gnx') return -1000;
   let score = 10;
-  if (model.kind === 'gnx') score += task === 'chat' ? 8 : 4;
-  if (/(coder|code|deepseek|qwen)/.test(text)) score += task === 'code' || task === 'repair' ? 36 : 8;
-  if (/(flash|mini|small|lite|fast)/.test(text)) score += task === 'chat' || task === 'style' ? 28 : 6;
-  if (/(70b|72b|405b|pro|hydrogen|reason)/.test(text)) score += task === 'plan' || task === 'code' ? 22 : 4;
-  if (model.contextLength) score += Math.min(18, model.contextLength / 12000);
+  const reasoning = isReasoningHeavy(model);
+  if (/(instruct|chat)/.test(text) && !reasoning) score += 28;
+  if (/(mistral|llama|gemma|glm)/.test(text) && !reasoning) score += 16;
+  if (/(coder|code)/.test(text) && !reasoning) score += task === 'code' || task === 'repair' ? 18 : 6;
+  if (!reasoning && /(flash|mini|small|lite|fast)/.test(text)) score += task === 'chat' || task === 'style' ? 22 : 12;
+  if (reasoning) score -= task === 'code' || task === 'repair' || task === 'plan' ? 36 : 18;
+  if (model.contextLength) score += Math.min(12, model.contextLength / 18000);
   if (model.created) {
     const ageDays = Math.max(0, (Date.now() / 1000 - model.created) / 86400);
-    score += Math.max(0, 16 - ageDays / 20);
+    score += Math.max(0, 10 - ageDays / 30);
   }
-  if (task === 'style' && /css|flash|mini/.test(text)) score += 6;
-  if (task === 'repair' && /(coder|code|instruct)/.test(text)) score += 10;
+  if (task === 'style' && /css|flash|mini|instruct/.test(text) && !reasoning) score += 6;
+  if (task === 'repair' && /(coder|code|instruct)/.test(text) && !reasoning) score += 10;
   score -= stateFor(model.id).failures * 4;
   return score;
 }
@@ -85,11 +94,13 @@ export function routeModels(task: ModelTask): string[] {
   const pool = (getDiscoveredModels().length ? getDiscoveredModels() : getCatalog()).filter(usable);
   const ranked = [...pool].sort((a, b) => scoreModel(b, task) - scoreModel(a, task));
   const ids = ranked.map((model) => model.id);
-  if (!ids.length) {
+  const ordered = [...ids.filter((id) => id !== 'gnx-smith'), ...ids.filter((id) => id === 'gnx-smith')];
+  if (!ordered.length) {
     const fallback = getCatalog().filter((model) => modelAvailable(model) && !isModelCoolingDown(model.id));
-    return fallback.map((model) => model.id);
+    const fallbackIds = fallback.map((model) => model.id);
+    return [...fallbackIds.filter((id) => id !== 'gnx-smith'), ...fallbackIds.filter((id) => id === 'gnx-smith')];
   }
-  return ids;
+  return ordered;
 }
 
 export function fallbackChain(preferred?: string, task: ModelTask = 'code'): string[] {

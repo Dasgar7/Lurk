@@ -156,16 +156,18 @@ export function fallbackChain(_preferred?: string): string[] {
     const m = getCatalog().find((x) => x.id === id) || MODEL_CATALOG.find((x) => x.id === id);
     if (m && modelAvailable(m)) ids.push(id);
   };
-  add('gemini-4-hydrogen');
-  add('gnx-smith');
-  add('nvidia-qwen4-35b');
-  add('ovh-llama-3.3-70b');
   add('ovh-mistral-small-3.2');
-  add('ovh-deepseek-v4.1-flash');
-  add('openrouter-glm-5.3');
+  add('ovh-llama-3.3-70b');
   add('gemini-helium');
+  add('openrouter-glm-5.3');
+  add('gemini-4-hydrogen');
+  add('nvidia-qwen4-35b');
   add('groq-qwen3.8-27b');
-  for (const model of getCatalog()) add(model.id);
+  add('ovh-deepseek-v4.1-flash');
+  for (const model of getCatalog()) {
+    if (model.kind !== 'gnx') add(model.id);
+  }
+  add('gnx-smith');
   return ids;
 }
 
@@ -190,7 +192,20 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function contentFromOpenAi(json: any): string {
+export class TruncatedGenerationError extends Error {
+  constructor(message = 'The model stopped before finishing the answer.') {
+    super(message);
+    this.name = 'TruncatedGenerationError';
+  }
+}
+
+export function isTruncatedFinishReason(reason: unknown): boolean {
+  const value = String(reason || '').trim().toLowerCase();
+  return value === 'length' || value === 'max_tokens';
+}
+
+/** Visible assistant text only. Reasoning / chain-of-thought is never treated as code. */
+export function contentFromOpenAi(json: any): string {
   const msg = json?.choices?.[0]?.message;
   const content = msg?.content;
   if (typeof content === 'string' && content.trim()) return content;
@@ -198,12 +213,55 @@ function contentFromOpenAi(json: any): string {
     const joined = content.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('');
     if (joined.trim()) return joined;
   }
-  // Reasoning models (Qwen 4 on NVIDIA, DeepSeek on OVH) can leave content null
-  // and put their text in reasoning_content or reasoning.
-  for (const alt of [msg?.reasoning_content, msg?.reasoning]) {
-    if (typeof alt === 'string' && alt.trim()) return alt;
-  }
   return '';
+}
+
+function thinkingDisableParams(model: CatalogModel): Record<string, unknown> {
+  const provider = model.provider.toLowerCase();
+  const upstream = model.upstream.toLowerCase();
+  // OVH rejects unknown extra arguments with HTTP 400, including Qwen thinking flags.
+  if (provider.includes('ovh')) return {};
+  if (provider.includes('groq') && /qwen/.test(upstream)) return { reasoning_effort: 'none' };
+  return {};
+}
+
+async function postOpenAiCompat(
+  model: CatalogModel,
+  messages: CatalogMessage[],
+  options: CatalogCallOptions,
+  extras: Record<string, unknown>,
+  signal: AbortSignal
+): Promise<{ status: number; raw: string }> {
+  const key = model.keyEnv ? ENV(model.keyEnv) : '';
+  const res = await fetch(model.baseUrl!, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(key ? { Authorization: `Bearer ${key}` } : {}),
+      ...(model.headers || {}),
+    },
+    body: JSON.stringify({
+      model: model.upstream,
+      messages,
+      temperature: options.temperature ?? 0.3,
+      max_tokens: Math.max(options.maxTokens ?? 600, 600),
+      stream: false,
+      ...extras,
+    }),
+    signal,
+  });
+  return { status: res.status, raw: await res.text() };
+}
+
+function openAiErrorMessage(status: number, raw: string): Error {
+  let msg = raw.slice(0, 200);
+  try {
+    const j = JSON.parse(raw);
+    msg = j?.error?.message || j?.message || j?.error || msg;
+  } catch {
+    // keep raw
+  }
+  return new Error(`The model returned HTTP ${status}: ${String(msg).slice(0, 180)}`);
 }
 
 async function callOpenAiCompat(model: CatalogModel, messages: CatalogMessage[], options: CatalogCallOptions): Promise<string> {
@@ -215,39 +273,22 @@ async function callOpenAiCompat(model: CatalogModel, messages: CatalogMessage[],
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    const res = await fetch(model.baseUrl!, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(key ? { Authorization: `Bearer ${key}` } : {}),
-        ...(model.headers || {}),
-      },
-      body: JSON.stringify({
-        model: model.upstream,
-        messages,
-        temperature: options.temperature ?? 0.3,
-        max_tokens: Math.max(options.maxTokens ?? 600, 600),
-        stream: false,
-      }),
-      signal: controller.signal,
-    });
-    const raw = await res.text();
-    if (!res.ok) {
-      let msg = raw.slice(0, 200);
-      try {
-        const j = JSON.parse(raw);
-        msg = j?.error?.message || j?.message || j?.error || msg;
-      } catch {
-        // keep raw
-      }
-      throw new Error(`The model returned HTTP ${res.status}: ${String(msg).slice(0, 180)}`);
+    const extras = thinkingDisableParams(model);
+    let { status, raw } = await postOpenAiCompat(model, messages, options, extras, controller.signal);
+    if (status === 400 && Object.keys(extras).length) {
+      ({ status, raw } = await postOpenAiCompat(model, messages, options, {}, controller.signal));
     }
-    let text = '';
+    if (status < 200 || status >= 300) throw openAiErrorMessage(status, raw);
+    let json: any = null;
     try {
-      text = contentFromOpenAi(JSON.parse(raw));
+      json = JSON.parse(raw);
     } catch {
-      text = raw;
+      throw new Error('The model returned a response that was not valid JSON.');
     }
+    if (isTruncatedFinishReason(json?.choices?.[0]?.finish_reason || json?.choices?.[0]?.finishReason)) {
+      throw new TruncatedGenerationError();
+    }
+    const text = contentFromOpenAi(json);
     if (!text.trim()) throw new Error('The model returned an empty answer.');
     return text.trim();
   } finally {
@@ -297,7 +338,15 @@ async function callGemini(model: CatalogModel, messages: CatalogMessage[], optio
       throw new Error(`The model returned HTTP ${res.status}: ${String(msg).slice(0, 180)}`);
     }
     const json = JSON.parse(raw);
-    const text = (json?.candidates?.[0]?.content?.parts || []).map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('').trim();
+    const candidate = json?.candidates?.[0];
+    if (isTruncatedFinishReason(candidate?.finishReason) || String(candidate?.finishReason || '').toUpperCase() === 'MAX_TOKENS') {
+      throw new TruncatedGenerationError();
+    }
+    const text = (candidate?.content?.parts || [])
+      .filter((p: any) => !p?.thought)
+      .map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+      .join('')
+      .trim();
     if (!text) throw new Error('The model returned an empty answer.');
     return text;
   } finally {
@@ -317,17 +366,22 @@ export async function callCatalogModel(
   const model = findModel(id);
   const startedAt = Date.now();
   let lastError: unknown;
+  let maxTokens = options.maxTokens;
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     try {
+      const callOptions = { ...options, maxTokens };
       const text = model.kind === 'gemini'
-        ? await callGemini(model, messages, options)
-        : await callOpenAiCompat(model, messages, options);
+        ? await callGemini(model, messages, callOptions)
+        : await callOpenAiCompat(model, messages, callOptions);
       options.onDelta?.(text);
       return { text, attempts: attempt, latencyMs: Date.now() - startedAt };
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError' && options.signal?.aborted) throw error;
       lastError = error;
+      if (error instanceof TruncatedGenerationError) {
+        maxTokens = Math.min(Math.max((maxTokens ?? 600) * 2, 1200), 16_000);
+      }
       if (attempt < 2) await sleep(1200, options.signal);
     }
   }

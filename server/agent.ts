@@ -72,6 +72,7 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
       const bodyText = ((await page.locator('body').innerText().catch(() => '')) || '').trim();
       if (!title) errors.push('The page has no title.');
       if (bodyText.length < 20) errors.push('The page rendered with almost no visible text.');
+      if (/\bNaN\b/.test(bodyText)) errors.push('The page shows NaN instead of a real value.');
       checks.push('Page loaded with visible content');
       const controls = await page.locator('button, input, textarea, select, a, canvas').count().catch(() => 0);
       if (controls > 0) {
@@ -237,6 +238,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       },
     });
     spec = planned.spec;
+    if (!planned.modelUsed) throw new SmithBuildError('Lurk could not plan this app.');
   } catch (error) {
     updateStep({ ...planStep, status: 'error', label: 'Could not plan the app', detail: errorText(error) });
     throw error;
@@ -260,6 +262,10 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     result = await generateProjectFilesWithSmith(spec, {
       ...callbacks,
       onFile: (path, content) => {
+        emit({
+          type: 'file',
+          file: { path, language: path.endsWith('.css') ? 'css' : path.endsWith('.js') ? 'javascript' : path.endsWith('.html') ? 'html' : 'plaintext', lines: content.split('\n').length, content },
+        });
         emit({ type: 'step', step: { ...buildStep, detail: `Wrote ${path} (${content.split('\n').length} lines)` } });
       },
     });
@@ -352,12 +358,12 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
 
   updateStep({
     ...testStep,
-    status: !test.ran || test.passed ? 'done' : 'error',
-    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test skipped',
+    status: test.ran && test.passed ? 'done' : 'error',
+    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test could not run',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
 
-  const ready = validation.ok && (!test.ran || test.passed);
+  const ready = validation.ok && test.ran && test.passed;
   const doneStep = makeStep('done', ready ? 'Project is ready' : 'Project saved with remaining issues', ready ? 'success' : 'error');
   pushStep({
     ...doneStep,
@@ -414,6 +420,10 @@ export async function runIterateAgent(options: {
         updateStep({ ...buildStep, detail: note });
       },
       onFile: (path, content) => {
+        emit({
+          type: 'file',
+          file: { path, language: path.endsWith('.css') ? 'css' : path.endsWith('.js') ? 'javascript' : path.endsWith('.html') ? 'html' : 'plaintext', lines: content.split('\n').length, content },
+        });
         emit({ type: 'step', step: { ...buildStep, detail: `Updated ${path} (${content.split('\n').length} lines)` } });
       },
     });
@@ -495,11 +505,11 @@ export async function runIterateAgent(options: {
   }
   updateStep({
     ...testStep,
-    status: !test.ran || test.passed ? 'done' : 'error',
-    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test skipped',
+    status: test.ran && test.passed ? 'done' : 'error',
+    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test could not run',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
-  const ready = validation.ok && (!test.ran || test.passed);
+  const ready = validation.ok && test.ran && test.passed;
   updateStep({
     ...makeStep('done', ready ? 'Update is ready' : 'Update saved with remaining issues', ready ? 'success' : 'error'),
     status: ready ? 'done' : 'error',
@@ -551,11 +561,11 @@ export async function runChatAgent(options: {
     const chain = routeModels('chat');
     let lastError: unknown;
     let answered = false;
-    for (const id of chain.slice(0, 4)) {
+    for (const id of chain) {
       try {
         const result = await callGnxSmith(chatMessages, {
           model: id,
-          maxTokens: 260,
+          maxTokens: 800,
           temperature: 0.35,
           timeoutMs: 45_000,
           attempts: 2,

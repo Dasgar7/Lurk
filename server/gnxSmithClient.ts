@@ -109,7 +109,7 @@ export async function callGnxSmith(
     });
     return result;
   }
-  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 2400));
+  const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 8000));
   const temperature = options.temperature ?? 0.2;
   const attempts = Math.max(1, Math.min(options.attempts ?? 5, 5));
   const timeoutMs = options.timeoutMs ?? 45_000;
@@ -166,6 +166,7 @@ export async function callGnxSmith(
         // Some llama.cpp builds stream even when stream=false is requested.
         if (/^data:\s*/m.test(raw) && raw.includes('data:')) {
           let parsedText = '';
+          let finishReason = '';
           for (const line of raw.split(/\r?\n/)) {
             if (!line.startsWith('data:')) continue;
             const data = line.slice(5).trim();
@@ -174,15 +175,24 @@ export async function callGnxSmith(
               const parsed = JSON.parse(data);
               const delta = parsed?.choices?.[0]?.delta?.content ?? parsed?.choices?.[0]?.message?.content ?? '';
               if (typeof delta === 'string') parsedText += delta;
+              finishReason = parsed?.choices?.[0]?.finish_reason || finishReason;
             } catch {
               // ignore
             }
           }
+          if (String(finishReason).toLowerCase() === 'length') {
+            throw new GnxSmithError('The builder stopped before finishing the answer.');
+          }
           text = parsedText || raw;
         } else {
           try {
-            text = extractContent(JSON.parse(raw));
-          } catch {
+            const parsed = JSON.parse(raw);
+            if (String(parsed?.choices?.[0]?.finish_reason || '').toLowerCase() === 'length') {
+              throw new GnxSmithError('The builder stopped before finishing the answer.');
+            }
+            text = extractContent(parsed);
+          } catch (error) {
+            if (error instanceof GnxSmithError) throw error;
             throw new GnxSmithError('The builder returned a response that was not valid JSON.');
           }
         }

@@ -1751,35 +1751,39 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   touch-action: pan-y;
 }
 .smith-story-card { display: flex; flex-direction: column; }
-.smith-story-card:not(.has-hero) { min-height: min(640px, calc(100dvh - 24px)); }
-.smith-story-top {
-  position: relative;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 12px 10px;
-  background: #101214;
+.smith-story-card:not(.has-hero) {
+  min-height: min(640px, calc(100dvh - 24px));
+  padding-top: 56px;
 }
 .smith-story-progress {
-  flex: 1 1 auto;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 8;
   display: flex;
-  gap: 5px;
-  min-width: 0;
+  gap: 4px;
+  pointer-events: none;
 }
 .smith-story-segment {
   flex: 1 1 0;
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.24);
   overflow: hidden;
 }
-.smith-story-segment.done,
-.smith-story-segment.current { background: #2fd178; }
+.smith-story-segment-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: #2fd178;
+}
 .smith-intro-close {
-  position: relative;
-  z-index: 5;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 22px;
+  right: 12px;
+  z-index: 9;
   width: 34px;
   height: 34px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1794,7 +1798,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 .smith-intro-close:hover { background: rgba(18, 22, 24, 0.88); }
 .smith-story-hit {
   position: absolute;
-  top: 56px;
+  top: 0;
   bottom: 0;
   z-index: 4;
   border: 0;
@@ -1804,12 +1808,24 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 }
 .smith-story-hit-prev { left: 0; width: 34%; }
 .smith-story-hit-next { right: 0; width: 66%; }
+.smith-story-card.is-video .smith-story-hit-prev { width: 22%; }
+.smith-story-card.is-video .smith-story-hit-next { width: 22%; }
+.smith-story-hit-pause {
+  left: 22%;
+  width: 56%;
+}
+.smith-story-hit:focus,
+.smith-story-hit:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .smith-intro-hero {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   background: #050805;
 }
+.smith-story-card.has-hero .smith-intro-hero { margin-top: 18px; }
 .smith-intro-video-wrap { overflow: hidden; }
 .smith-intro-video {
   display: block;
@@ -1821,11 +1837,18 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   border-radius: 12px;
   background: #050805;
 }
-.smith-intro-mute {
+.smith-intro-video-controls {
   position: absolute;
   right: 10px;
   bottom: 10px;
   z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.smith-intro-mute,
+.smith-intro-play {
+  position: relative;
   width: 34px;
   height: 34px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1838,7 +1861,26 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   cursor: pointer;
   pointer-events: auto;
 }
-.smith-intro-mute:hover { background: rgba(18, 22, 24, 0.88); }
+.smith-intro-mute:hover,
+.smith-intro-play:hover { background: rgba(18, 22, 24, 0.88); }
+.smith-intro-paused-badge {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #f4f7f5;
+}
+.smith-intro-paused-badge svg {
+  width: 46px;
+  height: 46px;
+  padding: 12px;
+  border-radius: 999px;
+  background: rgba(8, 10, 12, 0.58);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
 .smith-intro-hero-image {
   display: block;
   width: 100%;
@@ -1920,7 +1962,10 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
     max-height: calc(100dvh - 20px);
     border-radius: 20px;
   }
-  .smith-story-card:not(.has-hero) { min-height: calc(100dvh - 20px); }
+  .smith-story-card:not(.has-hero) {
+    min-height: calc(100dvh - 20px);
+    padding-top: 56px;
+  }
 }
 
 /* Full screen button sits on the browser preview itself */

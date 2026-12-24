@@ -241,7 +241,61 @@ export function safeReturnTo(value: unknown): string {
   return text.slice(0, 500);
 }
 
+export const GENEX_PUBLIC_APP_ORIGIN = 'https://lurk-vibe.vercel.app';
+export const GENEX_RENDER_BACKEND_ORIGIN = 'https://lurk-backend-od55.onrender.com';
+export const GOOGLE_OAUTH_CALLBACK_PATH = '/api/genex/auth/google/callback';
+const GENEX_PUBLIC_APP_HOST = 'lurk-vibe.vercel.app';
+const GENEX_RENDER_BACKEND_HOST = 'lurk-backend-od55.onrender.com';
+
+function firstHeader(value: unknown): string {
+  return String(value || '')
+    .split(',')[0]
+    .trim();
+}
+
+function hostnameOf(value: string): string {
+  const text = value.trim().toLowerCase();
+  if (!text) return '';
+  try {
+    if (/^https?:\/\//.test(text)) return new URL(text).hostname;
+  } catch {
+    return '';
+  }
+  return text.replace(/\/+$/, '').split('/')[0].split(':')[0];
+}
+
+function requestHost(req: Request): string {
+  return firstHeader(req.headers.host).toLowerCase();
+}
+
+function forwardedHost(req: Request): string {
+  return firstHeader(req.headers['x-forwarded-host']).toLowerCase();
+}
+
+function cameThroughPublicApp(req: Request): boolean {
+  const forwarded = hostnameOf(forwardedHost(req));
+  const host = hostnameOf(requestHost(req));
+  if (forwarded === GENEX_PUBLIC_APP_HOST || host === GENEX_PUBLIC_APP_HOST) return true;
+  if (firstHeader(req.headers['x-vercel-id']) || firstHeader(req.headers['x-vercel-forwarded-for'])) return true;
+  return false;
+}
+
+function hitDirectlyOnRender(req: Request): boolean {
+  const host = hostnameOf(requestHost(req));
+  const forwarded = hostnameOf(forwardedHost(req));
+  if (host !== GENEX_RENDER_BACKEND_HOST) return false;
+  if (cameThroughPublicApp(req)) return false;
+  return !forwarded || forwarded === GENEX_RENDER_BACKEND_HOST;
+}
+
+function configuredPublicOrigin(): string {
+  return (env('PUBLIC_APP_ORIGIN') || env('APP_URL') || config.appUrl || '').replace(/\/+$/, '');
+}
+
 function frontendBase(req: Request): string {
+  if (cameThroughPublicApp(req) || hostnameOf(configuredPublicOrigin()) === GENEX_PUBLIC_APP_HOST) {
+    return GENEX_PUBLIC_APP_ORIGIN;
+  }
   if (config.appUrl) return config.appUrl;
   const origin = req.headers.origin;
   if (typeof origin === 'string' && /^https?:\/\//.test(origin)) return origin.replace(/\/+$/, '');
@@ -256,10 +310,34 @@ function backendBase(req: Request): string {
   return `${proto}://${req.headers.host || 'localhost:3000'}`;
 }
 
+/** Google OAuth callback used both to start sign-in and to exchange the code. */
+export function googleOAuthRedirectUri(req: Request): string {
+  if (hitDirectlyOnRender(req)) {
+    return `${GENEX_RENDER_BACKEND_ORIGIN}${GOOGLE_OAUTH_CALLBACK_PATH}`;
+  }
+  const explicit = env('GENEX_OAUTH_CALLBACK_URL');
+  if (explicit) return explicit.replace(/\/+$/, '');
+  const publicOrigin = configuredPublicOrigin();
+  if (
+    cameThroughPublicApp(req) ||
+    hostnameOf(publicOrigin) === GENEX_PUBLIC_APP_HOST ||
+    hostnameOf(forwardedHost(req)) === GENEX_PUBLIC_APP_HOST
+  ) {
+    return `${GENEX_PUBLIC_APP_ORIGIN}${GOOGLE_OAUTH_CALLBACK_PATH}`;
+  }
+  const googleConfigured = env('GOOGLE_REDIRECT_URI');
+  if (googleConfigured) return googleConfigured;
+  const host = hostnameOf(requestHost(req) || forwardedHost(req));
+  if (!host || host === 'localhost' || host === '127.0.0.1') {
+    return `${backendBase(req)}${GOOGLE_OAUTH_CALLBACK_PATH}`;
+  }
+  return `${GENEX_PUBLIC_APP_ORIGIN}${GOOGLE_OAUTH_CALLBACK_PATH}`;
+}
+
 function redirectUri(req: Request, provider: GenexProviderId): string {
+  if (provider === 'google') return googleOAuthRedirectUri(req);
   if (provider === 'github' && env('GITHUB_REDIRECT_URI')) return env('GITHUB_REDIRECT_URI');
   const map: Record<string, string> = {
-    google: 'GOOGLE_REDIRECT_URI',
     facebook: 'FACEBOOK_REDIRECT_URI',
     worter: 'WORTER_REDIRECT_URI',
   };

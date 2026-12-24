@@ -42,6 +42,8 @@ Sign-in methods: Google, GitHub, Facebook, Telegram (`@ZenVerifyBot`), and a Wor
 
 The full-screen sign-in page lives at `/login` (also `/auth` and `/signin`). It shows the Genex logo, **Welcome to Genex**, and the five provider buttons. Unconfigured methods stay gated and do not start OAuth. Preview another app with `/login?app=Zen&logo=/zen-icon.svg`, or embed it with `/login?embed=1`. Open `/login?returnTo=/your/path` to return to a same-origin page after sign-in. The in-app modal still opens for gated actions such as starting a build.
 
+The public homepage at `/` stays available without signing in. Privacy Policy and Terms of Service are public at `/privacy` and `/terms`. Google Sign-In on the public site uses `https://lurk-vibe.vercel.app/api/genex/auth/google/callback`.
+
 ## Checks
 
 ```bash

@@ -6,6 +6,7 @@ import { AuthProviderButtons } from './AuthProviderButtons';
 import { LURK_AUTH_BRANDING, readAuthPreviewFromSearch, resolveAuthBranding } from './branding';
 import { leaveAuthPage, readReturnToFromSearch } from './routing';
 import type { AuthPageBranding } from './types';
+import { SiteFooter } from '../components/SiteFooter';
 
 interface AuthPageProps {
   branding?: Partial<AuthPageBranding>;
@@ -69,6 +70,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ branding }) => {
           <AuthProviderButtons telegramSlotId="genex-telegram-page-slot" compact />
         )}
       </main>
+      {!preview.embed && <SiteFooter className="auth-footer" />}
     </div>
   );
 };

@@ -4,6 +4,8 @@ import { AUTH_PROVIDER_CATALOG, AUTH_PROVIDER_ORDER, mergeAuthProviders } from '
 import {
   authPageHref,
   isAuthPath,
+  isLegalPath,
+  legalPageKind,
   safeClientReturnTo,
 } from '../src/auth/routing';
 
@@ -52,6 +54,18 @@ describe('Auth page routing', () => {
     expect(isAuthPath('/signin')).toBe(true);
     expect(isAuthPath('/')).toBe(false);
     expect(isAuthPath('/projects')).toBe(false);
+    expect(isAuthPath('/privacy')).toBe(false);
+    expect(isAuthPath('/terms')).toBe(false);
+  });
+
+  it('treats /privacy and /terms as public legal pages', () => {
+    expect(isLegalPath('/privacy')).toBe(true);
+    expect(isLegalPath('/terms/')).toBe(true);
+    expect(isLegalPath('/')).toBe(false);
+    expect(isLegalPath('/login')).toBe(false);
+    expect(legalPageKind('/privacy')).toBe('privacy');
+    expect(legalPageKind('/terms')).toBe('terms');
+    expect(legalPageKind('/')).toBeNull();
   });
 
   it('keeps return targets on this site and off the auth page', () => {

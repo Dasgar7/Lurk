@@ -23,12 +23,14 @@ Environment variables:
 | `LURK_DATA_DIR` | No | Store for projects and private browser profiles. Use a persistent disk in production so projects and sign-ins survive restarts. |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Optional system Chromium path. |
 | `GENEX_AUTH_SECRET` | Yes | Shared signing secret for Genex sessions. Falls back to `COOKIE_SECRET`. |
-| `GENEX_AUTH_BASE_URL` | No | Public backend URL used in OAuth callbacks. Default `https://lurk-backend-od55.onrender.com`. |
+| `GENEX_AUTH_BASE_URL` | No | Public backend URL used in GitHub/Facebook/Worter OAuth callbacks. Default `https://lurk-backend-od55.onrender.com`. |
+| `PUBLIC_APP_ORIGIN` | No | Public frontend origin. When this is `https://lurk-vibe.vercel.app`, Google Sign-In uses the Vercel callback. |
+| `GENEX_OAUTH_CALLBACK_URL` | No | Optional Google OAuth callback override. Default for the public app is `https://lurk-vibe.vercel.app/api/genex/auth/google/callback`. |
 | `GENEX_SUPABASE_URL` | No | Default `https://kzagfmyxdqadtbhqetvf.supabase.co`. |
 | `GENEX_SUPABASE_SERVICE_ROLE_KEY` | Yes for shared accounts | Server-only Supabase service role key. Users live in `auth.users`. |
 | `GENEX_ALLOW_LOCAL_USERS` | No | Development only. Keep `0` in production. |
 | `GENEX_GOOGLE_CLIENT_ID` | Google | Web client id for Google Identity Services. No secret needed in this mode. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google (redirect) | Alternative Google OAuth mode. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google (redirect) | Alternative Google OAuth mode. Google Sign-In on the public app uses `https://lurk-vibe.vercel.app/api/genex/auth/google/callback`. The Render callback stays available if it is opened directly. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_REDIRECT_URI` | GitHub | The existing Lurk OAuth app can use `/api/connectors/github/callback`. |
 | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` | Facebook | Facebook OAuth app on `dasgar.genex`. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_LOGIN_DOMAIN` | Telegram | Existing `ZenVerifyBot`. Add the Lurk domain in BotFather. |
@@ -44,7 +46,7 @@ If Render deploys from a Blueprint or service settings, use **Docker** and healt
 
 The frontend has no auth keys. All sign-in calls go to `/api/genex/auth/*` on the backend. OAuth apps must allow these callback URLs:
 
-- Google: `https://lurk-backend-od55.onrender.com/api/genex/auth/google/callback`
+- Google: `https://lurk-vibe.vercel.app/api/genex/auth/google/callback` (Vercel proxies this to Render). Direct fallback: `https://lurk-backend-od55.onrender.com/api/genex/auth/google/callback`
 - GitHub: `https://lurk-backend-od55.onrender.com/api/connectors/github/callback`
 - Facebook: `https://lurk-backend-od55.onrender.com/api/genex/auth/facebook/callback`
 - Google Identity Services: add `https://lurk-vibe.vercel.app` and the backend origin as authorized JavaScript origins.

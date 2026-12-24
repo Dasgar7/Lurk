@@ -10,6 +10,10 @@ import {
   type SmithFileCallbacks,
 } from './smithBuilder';
 import { callGnxSmith, removeLeadingRefusal } from './gnxSmithClient';
+import { markModelFailure, markModelSuccess, routeModels } from './modelRouter';
+import { sanitizePublicText } from './publicCopy';
+import { attachOgPng } from './brandAssets';
+import { ensureHtmlBrandTags } from '../src/utils/brandAssets';
 import {
   captureProjectVersion,
   ensurePreviewToken,
@@ -120,8 +124,8 @@ function buildSummary(spec: ProjectSpec, files: ProjectFile[], test: TestOutcome
       ? 'It passed the real-browser test on desktop and phone.'
       : `The browser check found: ${test.errors.join(' ')}`
     : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`;
-  const repair = repairCount > 0 ? ` GNX Smith repaired the project ${repairCount} time${repairCount === 1 ? '' : 's'} during the run.` : '';
-  return `Built **${spec.name}** with GNX Smith, which wrote ${fileList(files)}. ${checks}${repair}\n\nOpen the **Preview** tab to try it, and chat here to change anything.`;
+  const repair = repairCount > 0 ? ` Lurk repaired the project ${repairCount} time${repairCount === 1 ? '' : 's'} during the run.` : '';
+  return `Built **${spec.name}**, which wrote ${fileList(files)}. ${checks}${repair}\n\nOpen the **Preview** tab to try it, and chat here to change anything.`;
 }
 
 function emitFiles(emit: AgentEmit, files: ProjectFile[]): void {
@@ -166,8 +170,8 @@ function errorText(error: unknown): string {
   if (error instanceof DOMException && error.name === 'AbortError') return 'Stopped.';
   if (error instanceof SmithBuildError) return error.message;
   const message = error instanceof Error ? error.message : String(error);
-  if (/waking|502|503/i.test(message)) return 'GNX Smith is waking up right now. Your message is saved. Please send it again in a moment.';
-  return `GNX Smith could not finish: ${message}`;
+  if (/waking|502|503/i.test(message)) return 'Lurk is busy right now. Your message is saved. Please send it again in a moment.';
+  return sanitizePublicText(`Lurk could not finish: ${message}`);
 }
 
 export interface BuildOptions {
@@ -181,10 +185,37 @@ export interface BuildOptions {
 
 export async function runBuildAgent(options: BuildOptions): Promise<LurkProject> {
   const { uid, prompt, emit, signal } = options;
-  const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
+  const model = undefined;
   const projectId = options.projectId || `prj_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const existingBuild = loadProject(uid, projectId);
   if (existingBuild) captureProjectVersion(uid, existingBuild, 'Before AI build');
+  else {
+    const stubNow = Date.now();
+    saveProject(uid, {
+      id: projectId,
+      name: prompt.slice(0, 48) || 'New project',
+      prompt,
+      summary: '',
+      archetype: 'landing',
+      spec: {
+        archetype: 'landing',
+        name: prompt.slice(0, 48) || 'New project',
+        tagline: '',
+        prompt,
+        primary: '#7c3aed',
+        accent: '#ec4899',
+        storageKey: `lurk_${projectId}`,
+        features: [],
+        seed: [],
+        palette: 'violet',
+      },
+      files: [],
+      messages: [{ id: newId('msg'), role: 'user', content: prompt, timestamp: stubNow }],
+      createdAt: stubNow,
+      updatedAt: stubNow,
+      builtWith: 'Lurk',
+    });
+  }
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
     const idx = steps.findIndex((s) => s.id === step.id);
@@ -194,7 +225,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   };
   const updateStep = (step: AgentStep) => pushStep(step);
 
-  const planStep = makeStep('plan', 'Planning the app with GNX Smith', 'plan');
+  const planStep = makeStep('plan', 'Planning the app', 'plan');
   pushStep(planStep);
   let spec: ProjectSpec;
   try {
@@ -207,17 +238,17 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     });
     spec = planned.spec;
   } catch (error) {
-    updateStep({ ...planStep, status: 'error', label: 'GNX Smith could not plan the app', detail: errorText(error) });
+    updateStep({ ...planStep, status: 'error', label: 'Could not plan the app', detail: errorText(error) });
     throw error;
   }
   updateStep({
     ...planStep,
     status: 'done',
     label: `Planned ${spec.name}`,
-    detail: `GNX Smith chose: ${spec.features.slice(0, 3).join(', ')}`,
+    detail: spec.features.slice(0, 3).join(', '),
   });
 
-  const buildStep = makeStep('build', 'GNX Smith is writing the app files', 'file');
+  const buildStep = makeStep('build', 'Writing app files', 'file');
   pushStep(buildStep);
   const callbacks: SmithFileCallbacks = {
     model,
@@ -229,24 +260,29 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     result = await generateProjectFilesWithSmith(spec, {
       ...callbacks,
       onFile: (path, content) => {
-        emit({ type: 'step', step: { ...buildStep, detail: `GNX Smith wrote ${path} (${content.split('\n').length} lines)` } });
+        emit({ type: 'step', step: { ...buildStep, detail: `Wrote ${path} (${content.split('\n').length} lines)` } });
       },
     });
   } catch (error) {
-    updateStep({ ...buildStep, status: 'error', label: 'GNX Smith could not write the files', detail: errorText(error) });
+    updateStep({ ...buildStep, status: 'error', label: 'Could not write the files', detail: errorText(error) });
     throw error;
   }
-  let files = result.files;
+  let files = await attachOgPng(result.files);
+  if (files.some((file) => file.path === 'og-image.png')) {
+    files = files.map((file) => file.path === 'index.html'
+      ? { ...file, content: ensureHtmlBrandTags(file.content.replace(/og-image\.svg/g, 'og-image.png'), spec) }
+      : file);
+  }
   let validation = result.validation;
   emitFiles(emit, files);
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
-    label: validation.ok ? `GNX Smith wrote ${files.length} project files` : 'GNX Smith wrote files but checks found issues',
+    label: validation.ok ? `Wrote ${files.length} project files` : 'Wrote files but checks found issues',
     detail: validation.ok ? fileList(files) : validation.errors.join(' '),
   });
 
-  const checkStep = makeStep('check', 'Checking the code GNX Smith wrote', 'test');
+  const checkStep = makeStep('check', 'Checking code', 'test');
   pushStep(checkStep);
   updateStep({
     ...checkStep,
@@ -267,13 +303,13 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     messages: [{ id: newId('msg'), role: 'user', content: prompt, timestamp: now }],
     createdAt: now,
     updatedAt: now,
-    builtWith: 'GNX Smith',
+    builtWith: 'Lurk',
   };
   ensurePreviewToken(uid, project);
   saveProject(uid, project);
   emit({ type: 'preview', path: previewPath(project, uid) });
 
-  const testStep = makeStep('browser', 'Testing in the real browser', 'browser');
+  const testStep = makeStep('browser', 'Testing preview', 'browser');
   pushStep(testStep);
   updateStep({ ...testStep, detail: 'Opening desktop view and checking console…' });
 
@@ -282,7 +318,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   let repairCount = 0;
 
   if (test.ran && !test.passed) {
-    const fixStep = makeStep('fix', 'GNX Smith is fixing issues found by the preview', 'fix');
+    const fixStep = makeStep('fix', 'Fixing issues', 'fix');
     pushStep(fixStep);
     for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
       repairCount = attempt;
@@ -302,14 +338,14 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
           test = await runBrowserTest(uid, internalPreviewUrl(token), spec);
         }
       } catch (error) {
-        updateStep({ ...fixStep, status: 'error', label: 'GNX Smith could not repair the app', detail: errorText(error) });
+        updateStep({ ...fixStep, status: 'error', label: 'Could not repair the app', detail: errorText(error) });
         break;
       }
     }
     updateStep({
       ...fixStep,
       status: test.passed ? 'done' : 'error',
-      label: test.passed ? 'GNX Smith fixed it and re-tested' : 'Still needs attention',
+      label: test.passed ? 'Fixed issues and re-tested' : 'Still needs attention',
       detail: test.passed ? 'The preview errors were repaired and the next browser pass succeeded.' : test.errors.join(' '),
     });
   }
@@ -348,7 +384,7 @@ export async function runIterateAgent(options: {
   emit: AgentEmit;
 }): Promise<LurkProject> {
   const { uid, projectId, message, emit, signal } = options;
-  const model = options.model && options.model !== 'gnx-smith' ? options.model : undefined;
+  const model = undefined;
   const existing = loadProject(uid, projectId);
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -364,9 +400,10 @@ export async function runIterateAgent(options: {
 
   const planStep = makeStep('plan', 'Understanding your change', 'plan');
   pushStep(planStep);
-  updateStep({ ...planStep, detail: 'GNX Smith is reading the current files and your change request…' });
+  updateStep({ ...planStep, detail: `Read ${existing.files.length} files` });
+  emit({ type: 'files-read', files: existing.files.map((file) => file.path) });
 
-  const buildStep = makeStep('build', 'GNX Smith is updating the project files', 'file');
+  const buildStep = makeStep('build', 'Updating project files', 'file');
   pushStep(buildStep);
   let result: Awaited<ReturnType<typeof editProjectFilesWithSmith>>;
   try {
@@ -377,20 +414,25 @@ export async function runIterateAgent(options: {
         updateStep({ ...buildStep, detail: note });
       },
       onFile: (path, content) => {
-        emit({ type: 'step', step: { ...buildStep, detail: `GNX Smith updated ${path} (${content.split('\n').length} lines)` } });
+        emit({ type: 'step', step: { ...buildStep, detail: `Updated ${path} (${content.split('\n').length} lines)` } });
       },
     });
   } catch (error) {
-    updateStep({ ...buildStep, status: 'error', label: 'GNX Smith could not update the files', detail: errorText(error) });
+    updateStep({ ...buildStep, status: 'error', label: 'Could not update the files', detail: errorText(error) });
     throw error;
   }
-  let files = result.files;
+  let files = await attachOgPng(result.files);
+  if (files.some((file) => file.path === 'og-image.png')) {
+    files = files.map((file) => file.path === 'index.html'
+      ? { ...file, content: ensureHtmlBrandTags(file.content.replace(/og-image\.svg/g, 'og-image.png'), existing.spec) }
+      : file);
+  }
   let validation = result.validation;
   pushStep({
     ...planStep,
     status: 'done',
     label: 'Change planned',
-    detail: 'GNX Smith applied your change to the project files.',
+    detail: 'Applied your change to the project files.',
   });
   emitFiles(emit, files);
   updateStep({
@@ -400,7 +442,7 @@ export async function runIterateAgent(options: {
     detail: validation.ok ? files.map((f) => f.path).join(' · ') : validation.errors.join(' '),
   });
 
-  const testStep = makeStep('browser', 'Re-testing in the real browser', 'browser');
+  const testStep = makeStep('browser', 'Testing preview', 'browser');
   pushStep(testStep);
   const updated: LurkProject = {
     ...existing,
@@ -414,7 +456,7 @@ export async function runIterateAgent(options: {
   let test = await runBrowserTest(uid, previewUrl, existing.spec);
   let repairCount = 0;
   if (test.ran && !test.passed) {
-    const fixStep = makeStep('fix', 'GNX Smith is fixing issues found by the preview', 'fix');
+    const fixStep = makeStep('fix', 'Fixing issues', 'fix');
     pushStep(fixStep);
     for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
       repairCount = attempt;
@@ -440,14 +482,14 @@ export async function runIterateAgent(options: {
           test = await runBrowserTest(uid, internalPreviewUrl(ensurePreviewToken(uid, updated)), existing.spec);
         }
       } catch (error) {
-        updateStep({ ...fixStep, status: 'error', label: 'GNX Smith could not repair the app', detail: errorText(error) });
+        updateStep({ ...fixStep, status: 'error', label: 'Could not repair the app', detail: errorText(error) });
         break;
       }
     }
     updateStep({
       ...fixStep,
       status: test.passed ? 'done' : 'error',
-      label: test.passed ? 'GNX Smith fixed and re-tested' : 'Still needs attention',
+      label: test.passed ? 'Fixed issues and re-tested' : 'Still needs attention',
       detail: test.passed ? 'The preview errors were repaired and the next browser pass succeeded.' : test.errors.join(' '),
     });
   }
@@ -466,7 +508,7 @@ export async function runIterateAgent(options: {
 
   updated.files = files;
   updated.updatedAt = Date.now();
-  const reply = `GNX Smith updated **${existing.name}** for you. ${test.passed ? 'It passed the browser test again on desktop and phone.' : test.ran ? `The browser check found: ${test.errors.join(' ')}` : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`}${repairCount ? ` It repaired and re-tested ${repairCount} time${repairCount === 1 ? '' : 's'}.` : ''}\n\nOpen the **Preview** tab to see the change.`;
+  const reply = `Updated **${existing.name}**. ${test.passed ? 'It passed the browser test again on desktop and phone.' : test.ran ? `The browser check found: ${test.errors.join(' ')}` : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`}${repairCount ? ` It repaired and re-tested ${repairCount} time${repairCount === 1 ? '' : 's'}.` : ''}\n\nOpen the **Preview** tab to see the change.`;
   updated.messages.push(
     { id: newId('msg'), role: 'user', content: message, timestamp: Date.now() },
     assistantMessage(reply, steps, existing.spec, files)
@@ -497,39 +539,50 @@ export async function runChatAgent(options: {
   }));
   emit({ type: 'progress', phase: 'thinking' });
   let text = '';
+  const chatMessages = [
+    {
+      role: 'system' as const,
+      content: `You are Lurk, a friendly app builder. Be warm, clear, and brief. Give direct, practical answers. Never say you cannot help. Never mention model or provider names. If the user wants to build or change an app, tell them to describe the change and Lurk will edit the project and test it.${contextNote}`,
+    },
+    ...history,
+    { role: 'user' as const, content: message.slice(0, 1200) },
+  ];
   try {
-    const result = await callGnxSmith(
-      [
-        {
-          role: 'system',
-          content: `You are GNX Smith, the AI inside Lurk. Be warm, clear, and brief. Give direct, practical answers. Never say you cannot help. If the user wants to build or change an app, tell them to describe the change and Lurk will edit the project and test it.${contextNote}`,
-        },
-        ...history,
-        { role: 'user', content: message.slice(0, 1200) },
-      ],
-      {
-        model: options.model,
-        maxTokens: 260,
-        temperature: 0.35,
-        timeoutMs: 45_000,
-        attempts: 3,
-        stream: true,
-        signal,
-        onDelta: (delta) => {
-          text += delta;
-          emit({ type: 'delta', text: delta });
-        },
+    const chain = routeModels('chat');
+    let lastError: unknown;
+    let answered = false;
+    for (const id of chain.slice(0, 4)) {
+      try {
+        const result = await callGnxSmith(chatMessages, {
+          model: id,
+          maxTokens: 260,
+          temperature: 0.35,
+          timeoutMs: 45_000,
+          attempts: 2,
+          stream: true,
+          signal,
+          onDelta: (delta) => {
+            text += delta;
+            emit({ type: 'delta', text: delta });
+          },
+        });
+        text = removeLeadingRefusal(result.text || text);
+        markModelSuccess(id);
+        answered = true;
+        break;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') throw error;
+        lastError = error;
+        markModelFailure(id);
+        text = '';
       }
-    );
-    text = removeLeadingRefusal(result.text || text);
+    }
+    if (!answered) throw lastError instanceof Error ? lastError : new Error('Lurk could not answer right now.');
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    const isGnx = !options.model || options.model === 'gnx-smith';
-    const fallback = !isGnx
-      ? `This model could not answer right now: ${errorText(error)}`
-      : project
-        ? `GNX Smith is waking up right now. Your project **${project.name}** is saved and ready. Tell me what to change, or open the Browser tab while the model comes back.`
-        : 'GNX Smith is waking up right now. It usually takes a few seconds on the free server. Please send your message again in a moment.';
+    const fallback = project
+      ? `Lurk is busy right now. Your project **${project.name}** is saved and ready. Tell me what to change, or open the Browser tab while it comes back.`
+      : 'Lurk is busy right now. Please send your message again in a moment.';
     text = fallback;
     emit({ type: 'delta', text });
   }

@@ -1,9 +1,10 @@
 import React from 'react';
 import { Database, RefreshCw, Trash2 } from 'lucide-react';
-import type { ProjectBackendInspection } from '../types/lurk';
+import type { ProjectBackendInspection, ProjectSecretMeta } from '../types/lurk';
 
 interface DataInspectorProps {
   data: ProjectBackendInspection | null;
+  secrets?: ProjectSecretMeta[];
   loading: boolean;
   error: string | null;
   busy?: boolean;
@@ -11,6 +12,8 @@ interface DataInspectorProps {
   onDeleteRecord: (collection: string, recordId: string) => void;
   onDeleteKv: (key: string) => void;
   onReset: () => void;
+  onSaveSecret?: (name: string, value: string) => void | Promise<void>;
+  onDeleteSecret?: (name: string) => void | Promise<void>;
 }
 
 function cellValue(value: unknown): string {
@@ -33,6 +36,7 @@ function recordColumns(records: Array<Record<string, unknown>>): string[] {
 
 export const DataInspector: React.FC<DataInspectorProps> = ({
   data,
+  secrets = [],
   loading,
   error,
   busy,
@@ -40,6 +44,8 @@ export const DataInspector: React.FC<DataInspectorProps> = ({
   onDeleteRecord,
   onDeleteKv,
   onReset,
+  onSaveSecret,
+  onDeleteSecret,
 }) => {
   const collections = data?.collections || [];
   const kv = data?.kv || [];
@@ -53,17 +59,17 @@ export const DataInspector: React.FC<DataInspectorProps> = ({
           <div className="muted tiny">Collections, key-value entries, and registered app users for this project.</div>
         </div>
         <div className="row gap-2">
-          <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={loading || busy}>
-            <RefreshCw size={14} /> Refresh
+          <button type="button" className="icon-btn" onClick={onRefresh} disabled={loading || busy} aria-label="Refresh data" title="Refresh">
+            <RefreshCw size={16} />
           </button>
-          <button type="button" className="btn btn-sm btn-danger-outline" onClick={onReset} disabled={loading || busy}>
-            Reset data
+          <button type="button" className="icon-btn" onClick={onReset} disabled={loading || busy} aria-label="Reset data" title="Reset data">
+            <Trash2 size={16} />
           </button>
         </div>
       </div>
       {error && <div className="notice notice-error file-action-error" role="alert">{error}</div>}
       {loading && <p className="muted small data-status">Loading live data…</p>}
-      {!loading && !collections.length && !kv.length && !users.length && (
+      {!loading && !collections.length && !kv.length && !users.length && !secrets.length && (
         <div className="preview-empty">
           <Database size={26} />
           <h3>No live data yet</h3>
@@ -147,6 +153,62 @@ export const DataInspector: React.FC<DataInspectorProps> = ({
                       >
                         <Trash2 size={14} />
                       </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="data-section">
+        <div className="data-section-head">
+          <h3>Secrets</h3>
+          <span className="muted tiny">{secrets.length} secret{secrets.length === 1 ? '' : 's'}</span>
+        </div>
+        <p className="muted small">Values stay on the server. Generated apps can use a secret without seeing it.</p>
+        {onSaveSecret && (
+          <form
+            className="secret-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const name = String(new FormData(form).get('name') || '');
+              const value = String(new FormData(form).get('value') || '');
+              if (!name || !value) return;
+              void onSaveSecret(name, value);
+              form.reset();
+            }}
+          >
+            <input name="name" placeholder="API_KEY" aria-label="Secret name" />
+            <input name="value" type="password" placeholder="Secret value" aria-label="Secret value" />
+            <button type="submit" className="icon-btn" disabled={busy} aria-label="Save secret" title="Save secret">+</button>
+          </form>
+        )}
+        {secrets.length === 0 ? (
+          <p className="muted small">No secrets stored.</p>
+        ) : (
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Updated</th>
+                  <th> </th>
+                </tr>
+              </thead>
+              <tbody>
+                {secrets.map((secret) => (
+                  <tr key={secret.name}>
+                    <td>{secret.name}</td>
+                    <td>{new Date(secret.updatedAt).toLocaleString()}</td>
+                    <td>
+                      {onDeleteSecret && (
+                        <button type="button" className="icon-btn icon-btn-sm" aria-label={`Delete secret ${secret.name}`} disabled={busy} onClick={() => void onDeleteSecret(secret.name)}>
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

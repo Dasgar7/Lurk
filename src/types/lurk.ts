@@ -78,7 +78,7 @@ export interface Project {
   messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
-  builtWith: 'GNX Smith';
+  builtWith: string;
   previewToken?: string;
   previewPath?: string;
 }
@@ -107,6 +107,11 @@ export interface ProjectBackendInspection {
   collections: Array<{ name: string; count: number; records: BackendRecord[] }>;
   kv: Array<{ key: string; value: unknown }>;
   users: Array<{ id: string; email: string | null; username: string | null; createdAt: number }>;
+}
+
+export interface ProjectSecretMeta {
+  name: string;
+  updatedAt: number;
 }
 
 export interface MeResponse {

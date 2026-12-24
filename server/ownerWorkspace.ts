@@ -7,6 +7,7 @@ import {
   ProjectBackendError,
   resetProjectBackend,
 } from './projectBackend';
+import { deleteProjectSecret, listProjectSecrets, setProjectSecret } from './projectSecrets';
 import {
   ensurePreviewToken,
   listProjectVersions,
@@ -93,6 +94,35 @@ export function registerOwnerWorkspaceRoutes(app: Express): void {
     try {
       await deleteKv(owned.uid, owned.project.id, decodeURIComponent(String(req.params.key || '')));
       res.json({ ok: true, backend: inspectProjectBackend(owned.uid, owned.project.id) });
+    } catch (error) {
+      sendBackendError(res, error);
+    }
+  });
+
+  app.get('/api/projects/:id/secrets', (req: Request, res: Response) => {
+    const owned = requireOwnerProject(req, res);
+    if (!owned) return;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ secrets: listProjectSecrets(owned.uid, owned.project.id) });
+  });
+
+  app.put('/api/projects/:id/secrets/:name', (req: Request, res: Response) => {
+    const owned = requireOwnerProject(req, res);
+    if (!owned) return;
+    try {
+      const secret = setProjectSecret(owned.uid, owned.project.id, req.params.name, req.body?.value);
+      res.json({ secret, secrets: listProjectSecrets(owned.uid, owned.project.id) });
+    } catch (error) {
+      sendBackendError(res, error);
+    }
+  });
+
+  app.delete('/api/projects/:id/secrets/:name', (req: Request, res: Response) => {
+    const owned = requireOwnerProject(req, res);
+    if (!owned) return;
+    try {
+      deleteProjectSecret(owned.uid, owned.project.id, req.params.name);
+      res.json({ ok: true, secrets: listProjectSecrets(owned.uid, owned.project.id) });
     } catch (error) {
       sendBackendError(res, error);
     }

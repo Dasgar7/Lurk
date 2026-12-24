@@ -72,7 +72,7 @@ export function exportReadme(project: Pick<Project, 'name' | 'summary' | 'files'
   const fileList = project.files.map((file) => `- \`${file.path}\``).join('\n') || '- `index.html`';
   return `# ${project.name || 'Lurk project'}
 
-${project.summary || 'A complete static project built with Lurk and GNX Smith.'}
+${project.summary || 'A complete static project built with Lurk.'}
 
 This export is a static HTML/CSS/JS site. There is no build step.
 

@@ -78,7 +78,7 @@ export interface Project {
   messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
-  builtWith: 'GNX Smith';
+  builtWith: string;
   previewToken?: string;
   previewPath?: string;
 }

@@ -36,10 +36,10 @@ import { useDictation } from '../hooks/useDictation';
 import { isQuestionMessage } from '../utils/intent';
 import { downloadProjectZip } from '../utils/download';
 import { apiJson } from '../utils/sse';
-import { armAutoHealCycle, markAutoHealStarted } from '../utils/autoHeal';
+import { armAutoHealCycle, markAutoHealStarted, shouldArmAutoHeal } from '../utils/autoHeal';
 import { canDeleteProjectFile, createProjectFile, deleteProjectFile, languageForPath, renameProjectFile } from '../utils/projectFiles';
-import { ModelPicker } from './ModelPicker';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { BuildProgress } from './BuildProgress';
 import { CodeEditModal } from './CodeEditModal';
 import { BrowserPane } from './BrowserPane';
 import { PreviewPane, type PreviewIssue } from './PreviewPane';
@@ -53,13 +53,12 @@ type MobileTab = 'chat' | Exclude<WorkspaceTab, 'split'>;
 
 interface WorkspaceViewProps {
   project: Project;
-  model: string;
-  onModelChange: (id: string) => void;
   onBack: () => void;
   onIterate: (message: string) => void;
   onChat: (message: string) => void;
   onStop: () => void;
   isBusy: boolean;
+  lastAgentKind?: 'build' | 'iterate' | 'chat' | null;
   onSaveFiles: (files: ProjectFile[]) => void;
   onReplaceProject: (project: Project) => void;
   refreshSignal: number;
@@ -123,13 +122,12 @@ const MicrophoneButton: React.FC<{ prompt: string; setPrompt: (v: string) => voi
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
-  model,
-  onModelChange,
   onBack,
   onIterate,
   onChat,
   onStop,
   isBusy,
+  lastAgentKind = null,
   onSaveFiles,
   onReplaceProject,
   refreshSignal,
@@ -199,7 +197,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       if (healBusyRef.current) {
         healBusyRef.current = false;
         setAutoHealing(false);
-      } else {
+      } else if (shouldArmAutoHeal(lastAgentKind)) {
         const next = armAutoHealCycle();
         setAutoHealCycleArmed(next.cycleArmed);
         setAutoHealRepairs(next.repairsThisCycle);
@@ -207,7 +205,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       }
     }
     wasBusyRef.current = isBusy;
-  }, [isBusy, autoHealing]);
+  }, [isBusy, autoHealing, lastAgentKind]);
 
   // Load the selected file into the editor when files first arrive or change on disk,
   // unless the user is in the middle of typing in that file.
@@ -476,17 +474,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   return (
     <div className="workspace-view">
       <header className="ws-topbar">
-        <div className="row gap-2 min-w-0">
+        <div className="ws-topbar-side">
           <button type="button" className="icon-btn" onClick={onBack} aria-label="Home" title="Home">
             <Home size={19} />
           </button>
-          <img src="/lurk-icon.svg?v=4" alt="" width="28" height="28" className="brand-logo" />
-          <div className="min-w-0">
-            <h1 className="ws-title truncate">{project.name}</h1>
-            <div className="ws-subtitle"><span className="status-dot" /> GNX Smith · {project.files.length} files</div>
-          </div>
         </div>
-        <div className="row gap-1">
+        <div className="ws-topbar-title">
+          <h1 className="ws-title truncate">{project.name}</h1>
+        </div>
+        <div className="row gap-1 ws-topbar-side end">
           <button type="button" className="icon-btn" onClick={() => setHistoryOpen(true)} aria-label="Project history" title="History">
             <History size={18} />
           </button>
@@ -509,23 +505,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       </header>
 
       <div className="ws-layout">
-        <section className={`ws-chat-pane ${mobileTab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat with GNX Smith">
+        <section className={`ws-chat-pane ${mobileTab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat with Lurk">
           <div className="ws-chat-head">
             <div className="row gap-2">
               <span className="gnx-avatar"><Sparkles size={15} /></span>
               <div>
-                <div className="strong">GNX Smith</div>
+                <div className="strong">Lurk</div>
                 <div className="muted tiny">{streamingAny ? (isBusy ? 'Working…' : 'Responding…') : 'Ready to build and fix'}</div>
               </div>
             </div>
-            <span className="badge badge-soft">Free</span>
+            <span className="badge badge-soft">{project.files.length} files</span>
           </div>
 
           <div className="ws-messages" role="log" aria-live="polite">
             {project.messages.length === 0 && (
               <div className="ws-empty-chat">
                 <div className="gnx-avatar"><Sparkles size={17} /></div>
-                <p className="strong">Tell GNX Smith what to build or change.</p>
+                <p className="strong">Tell Lurk what to build or change.</p>
                 <p className="muted small">It plans, writes files, tests in the real browser, and fixes problems. You can also ask questions about your project.</p>
               </div>
             )}
@@ -533,7 +529,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <article key={message.id} className={`msg ${message.role}`}>
                 <div className={`msg-bubble ${message.role}`}>
                   {message.role === 'assistant' && message.steps && message.steps.length > 0 && (
-                    <StepsList steps={message.steps} />
+                    <BuildProgress
+                      steps={message.steps}
+                      files={project.files}
+                      startedAt={message.timestamp}
+                      busy={Boolean(message.streaming || (isBusy && message.id === lastAssistant?.id))}
+                      iterate={project.messages.filter((item) => item.role === 'user').length > 1}
+                    />
                   )}
                   {message.content ? (
                     <MarkdownRenderer
@@ -541,7 +543,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       onEditCode={message.role === 'assistant' ? (code, language) => { setEditSnippet({ code, language }); } : undefined}
                     />
                   ) : message.role === 'assistant' && message.streaming && (!message.steps || message.steps.length === 0) ? (
-                    <div className="thinking-line"><span className="pulse-dot" /> GNX Smith is thinking…</div>
+                    <div className="thinking-line"><span className="pulse-dot" /> Thinking...</div>
                   ) : null}
                   {message.preview && (
                     <button type="button" className="preview-result-btn" onClick={() => openTab('preview')}>
@@ -582,15 +584,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 }
               }}
               rows={1}
-              placeholder={isBusy ? 'GNX Smith is working…' : 'Describe a change, or ask a question…'}
-              aria-label="Message GNX Smith"
+              placeholder={isBusy ? 'Lurk is working…' : 'Describe a change, or ask a question…'}
+              aria-label="Message Lurk"
               className="composer-input"
               disabled={isBusy}
             />
             <div className="composer-row">
               <div className="ws-composer-left">
                 <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
-                <ModelPicker model={model} onChange={onModelChange} compact />
               </div>
               <div className="composer-actions">
                 {isBusy ? (
@@ -730,7 +731,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <div className="pane-toolbar">
                   <div>
                     <div className="strong">{project.files.length} project files</div>
-                    <div className="muted tiny">Built with GNX Smith · {project.summary}</div>
+                    <div className="muted tiny">{project.summary || `${project.files.length} files`}</div>
                   </div>
                   <div className="row gap-2">
                     <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>

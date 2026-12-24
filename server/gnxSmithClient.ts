@@ -115,7 +115,7 @@ export async function callGnxSmith(
   const timeoutMs = options.timeoutMs ?? 45_000;
   const useStream = options.stream === true || Boolean(options.onDelta);
   const startedAt = Date.now();
-  let lastError = 'GNX Smith did not answer.';
+  let lastError = 'The builder did not answer.';
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -141,7 +141,7 @@ export async function callGnxSmith(
       });
 
       if (response.status === 502 || response.status === 503) {
-        lastError = `GNX Smith is waking up (HTTP ${response.status}).`;
+        lastError = `The builder is waking up (HTTP ${response.status}).`;
         if (attempt < attempts) {
           await sleep(WAKE_DELAY_MS, options.signal);
           continue;
@@ -152,7 +152,7 @@ export async function callGnxSmith(
       if (!response.ok) {
         const body = await response.text().catch(() => '');
         throw new GnxSmithError(
-          `GNX Smith returned HTTP ${response.status}${body ? `: ${body.slice(0, 160)}` : ''}`,
+          `The builder returned HTTP ${response.status}${body ? `: ${body.slice(0, 160)}` : ''}`,
           response.status
         );
       }
@@ -183,14 +183,14 @@ export async function callGnxSmith(
           try {
             text = extractContent(JSON.parse(raw));
           } catch {
-            throw new GnxSmithError('GNX Smith returned a response that was not valid JSON.');
+            throw new GnxSmithError('The builder returned a response that was not valid JSON.');
           }
         }
       }
 
       const clean = (text || '').trim();
       if (!clean) {
-        lastError = 'GNX Smith returned an empty response.';
+        lastError = 'The builder returned an empty response.';
         if (attempt < attempts) {
           await sleep(1200, options.signal);
           continue;
@@ -203,7 +203,7 @@ export async function callGnxSmith(
         throw error;
       }
       const message = error instanceof Error ? error.message : String(error);
-      lastError = message.includes('aborted') ? 'GNX Smith timed out.' : message;
+      lastError = message.includes('aborted') ? 'The builder timed out.' : message;
       if (error instanceof GnxSmithError && error.status && error.status !== 502 && error.status !== 503) {
         throw error;
       }

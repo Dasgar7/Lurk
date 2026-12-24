@@ -23,10 +23,13 @@ import {
   type LurkProject,
 } from './server/projects';
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
-import { publicCatalog, findModel } from './server/models';
+import { publicCatalog } from './server/models';
 import { injectPreviewRuntime } from './server/previewRuntime';
 import { deleteProjectBackend, registerProjectBackendRoutes } from './server/projectBackend';
 import { registerOwnerWorkspaceRoutes } from './server/ownerWorkspace';
+import { attachJobStream, cancelAgentJob, findActiveJobForProject, getJob, listActiveJobs, startAgentJob } from './server/jobs';
+import { startModelDiscovery } from './server/modelDiscovery';
+import { refreshGnxHealth } from './server/modelRouter';
 
 dotenv.config();
 
@@ -148,7 +151,7 @@ function normalizeProjectInput(body: any, uid: string, id: string, existing: Lur
     messages: [],
     createdAt: now,
     updatedAt: now,
-    builtWith: 'GNX Smith',
+    builtWith: 'Lurk',
   };
   return {
     ...base,
@@ -159,7 +162,7 @@ function normalizeProjectInput(body: any, uid: string, id: string, existing: Lur
     id,
     files: cleanFiles,
     updatedAt: now,
-    builtWith: 'GNX Smith',
+    builtWith: 'Lurk',
     previewToken: existing?.previewToken || signPreviewToken(uid, id),
   };
 }
@@ -236,6 +239,21 @@ async function startServer() {
     }
     return callback(null, { origin: false });
   };
+  // Sandboxed previews run as an opaque origin (`null`) and still need LurkApp APIs.
+  app.use('/api/app', (req, res, next) => {
+    if (req.headers.origin === 'null') {
+      res.setHeader('Access-Control-Allow-Origin', 'null');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+      res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
+
   app.use('/api', cors(corsDelegate));
 
   const generalLimiter = rateLimit({
@@ -286,6 +304,10 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    if (ext === 'html' || ext === 'htm') {
+      // Isolate generated preview documents from Lurk's origin, including top-level opens.
+      res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-modals allow-popups');
+    }
     res.send(ext === 'html' || ext === 'htm' ? injectPreviewRuntime(file.content) : file.content);
   };
   app.get('/api/preview/:token', servePreview);
@@ -310,7 +332,7 @@ async function startServer() {
     res.json({
       ok: true,
       service: 'Lurk',
-      brain: 'GNX Smith',
+      brain: 'Lurk',
       smithUrl: config.gnxSmithUrl,
       smithReachable: smith.ok,
       smithStatus: smith.status ?? null,
@@ -319,7 +341,7 @@ async function startServer() {
       genexAuthConnected: getGenexAuthStatus().connected,
       genexProviders: getGenexAuthStatus().providers.map((provider) => ({ id: provider.id, enabled: provider.enabled })),
       free: true,
-      features: ['GNX Smith', 'Agent Builder', 'Real Browser', 'Per-user Browser Sessions'],
+      features: ['Agent Builder', 'Real Browser', 'Per-user Browser Sessions'],
     });
   });
 
@@ -332,14 +354,14 @@ async function startServer() {
     try {
       const result = await callGnxSmith(
         [
-          { role: 'system', content: 'You are GNX Smith. Reply with one short word.' },
+          { role: 'system', content: 'You are Lurk. Reply with one short word.' },
           { role: 'user', content: 'Say ready.' },
         ],
         { maxTokens: 12, temperature: 0, timeoutMs: 35_000, attempts: 3 }
       );
-      res.json({ ok: true, message: `GNX Smith is ready: "${result.text.slice(0, 40)}"`, latencyMs: Date.now() - started, attempts: result.attempts });
+      res.json({ ok: true, message: `Lurk is ready: "${result.text.slice(0, 40)}"`, latencyMs: Date.now() - started, attempts: result.attempts });
     } catch (error) {
-      res.status(503).json({ ok: false, message: error instanceof Error ? error.message : 'GNX Smith did not answer.', latencyMs: Date.now() - started });
+      res.status(503).json({ ok: false, message: error instanceof Error ? error.message : 'Lurk did not answer.', latencyMs: Date.now() - started });
     }
   });
 
@@ -439,8 +461,8 @@ async function startServer() {
     res.json({ previewPath: withPath.previewPath });
   });
 
-  // ---- Agent: build / iterate / chat (Server-Sent Events) ----
-  app.post('/api/agent/build', agentLimiter, async (req: Request, res: Response) => {
+  // ---- Agent jobs: execution is independent of the HTTP/SSE connection ----
+  app.post('/api/agent/build', agentLimiter, (req: Request, res: Response) => {
     const user = getUser(req, res);
     if (user.kind !== 'user') {
       res.status(401).json({ error: 'Sign in to build and save projects.' });
@@ -452,20 +474,16 @@ async function startServer() {
       return;
     }
     const projectId = typeof req.body?.projectId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(req.body.projectId) ? req.body.projectId : undefined;
-    const sse = openSse(req, res);
-    try {
-      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined;
-      await runBuildAgent({ uid: user.id, prompt, projectId, model, signal: sse.signal, emit: sse.emit });
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        sse.emit({ type: 'error', message: error instanceof Error ? error.message : 'The build could not finish.' });
-      }
-    } finally {
-      sse.close();
-    }
+    const job = startAgentJob({
+      uid: user.id,
+      kind: 'build',
+      projectId,
+      run: (emit, signal) => runBuildAgent({ uid: user.id, prompt, projectId, signal, emit }).then(() => undefined),
+    });
+    attachJobStream(req, res, user.id, job.id, -1);
   });
 
-  app.post('/api/agent/iterate', agentLimiter, async (req: Request, res: Response) => {
+  app.post('/api/agent/iterate', agentLimiter, (req: Request, res: Response) => {
     const user = getUser(req, res);
     if (user.kind !== 'user') {
       res.status(401).json({ error: 'Sign in to change saved projects.' });
@@ -481,20 +499,16 @@ async function startServer() {
       res.status(404).json({ error: 'Project not found.' });
       return;
     }
-    const sse = openSse(req, res);
-    try {
-      const model = typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined;
-      await runIterateAgent({ uid: user.id, projectId, message, model, signal: sse.signal, emit: sse.emit });
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        sse.emit({ type: 'error', message: error instanceof Error ? error.message : 'The update could not finish.' });
-      }
-    } finally {
-      sse.close();
-    }
+    const job = startAgentJob({
+      uid: user.id,
+      kind: 'iterate',
+      projectId,
+      run: (emit, signal) => runIterateAgent({ uid: user.id, projectId, message, signal, emit }).then(() => undefined),
+    });
+    attachJobStream(req, res, user.id, job.id, -1);
   });
 
-  app.post('/api/agent/chat', agentLimiter, async (req: Request, res: Response) => {
+  app.post('/api/agent/chat', agentLimiter, (req: Request, res: Response) => {
     const user = getUser(req, res);
     if (user.kind !== 'user') {
       res.status(401).json({ error: 'Sign in to chat in projects.' });
@@ -505,24 +519,73 @@ async function startServer() {
       res.status(400).json({ error: 'Write a message first.' });
       return;
     }
-    const sse = openSse(req, res);
-    try {
-      await runChatAgent({
-        uid: user.id,
-        message,
-        history: Array.isArray(req.body?.history) ? req.body.history : [],
-        projectId: typeof req.body?.projectId === 'string' ? req.body.projectId : undefined,
-        model: typeof req.body?.model === 'string' ? findModel(req.body.model).id : undefined,
-        signal: sse.signal,
-        emit: sse.emit,
-      });
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        sse.emit({ type: 'error', message: error instanceof Error ? error.message : 'GNX Smith could not answer right now.' });
-      }
-    } finally {
-      sse.close();
+    const projectId = typeof req.body?.projectId === 'string' ? req.body.projectId : undefined;
+    const job = startAgentJob({
+      uid: user.id,
+      kind: 'chat',
+      projectId,
+      run: (emit, signal) =>
+        runChatAgent({
+          uid: user.id,
+          message,
+          history: Array.isArray(req.body?.history) ? req.body.history : [],
+          projectId,
+          signal,
+          emit,
+        }),
+    });
+    attachJobStream(req, res, user.id, job.id, -1);
+  });
+
+  app.get('/api/agent/jobs/active', (req: Request, res: Response) => {
+    const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to view builds.' });
+      return;
     }
+    const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
+    const jobs = projectId ? [findActiveJobForProject(user.id, projectId)].filter(Boolean) : listActiveJobs(user.id);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ jobs });
+  });
+
+  app.get('/api/agent/jobs/:id', (req: Request, res: Response) => {
+    const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to view builds.' });
+      return;
+    }
+    const job = getJob(user.id, String(req.params.id));
+    if (!job) {
+      res.status(404).json({ error: 'Job not found.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ job });
+  });
+
+  app.get('/api/agent/jobs/:id/stream', (req: Request, res: Response) => {
+    const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to view builds.' });
+      return;
+    }
+    const after = Number(req.query.after);
+    attachJobStream(req, res, user.id, String(req.params.id), Number.isFinite(after) ? after : -1);
+  });
+
+  app.post('/api/agent/jobs/:id/cancel', (req: Request, res: Response) => {
+    const user = getUser(req, res);
+    if (user.kind !== 'user') {
+      res.status(401).json({ error: 'Sign in to stop a build.' });
+      return;
+    }
+    const job = cancelAgentJob(user.id, String(req.params.id));
+    if (!job) {
+      res.status(404).json({ error: 'Job not found.' });
+      return;
+    }
+    res.json({ job });
   });
 
   // ---- Real browser workspace (per-user, persistent, private) ----
@@ -627,7 +690,8 @@ async function startServer() {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Lurk server running on http://0.0.0.0:${PORT}`);
-    console.log(`[GNX Smith] ${config.gnxSmithUrl} · free, no API key`);
+    startModelDiscovery();
+    void refreshGnxHealth();
     browserService.launch().catch(() => {});
   });
 

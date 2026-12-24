@@ -77,7 +77,7 @@ export interface LurkProject {
   messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
-  builtWith: 'GNX Smith';
+  builtWith: string;
   previewToken?: string;
 }
 

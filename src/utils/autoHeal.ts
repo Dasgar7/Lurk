@@ -27,3 +27,8 @@ export function armAutoHealCycle(): { cycleArmed: boolean; repairsThisCycle: num
 export function markAutoHealStarted(repairsThisCycle: number): number {
   return Math.max(repairsThisCycle, 0) + 1;
 }
+
+/** Auto-heal is only armed after a build or a code-changing iteration. */
+export function shouldArmAutoHeal(kind: 'build' | 'iterate' | 'chat' | null | undefined): boolean {
+  return kind === 'build' || kind === 'iterate';
+}

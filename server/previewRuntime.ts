@@ -32,6 +32,7 @@ const LURK_APP_RUNTIME = `(function(){
     return fetch('/api/app/' + encodeURIComponent(token) + path, {
       method: method,
       headers: headers,
+      credentials: 'omit',
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function(res){
       return res.json().catch(function(){ return {}; }).then(function(data){

@@ -32,6 +32,7 @@ const LURK_APP_RUNTIME = `(function(){
     return fetch('/api/app/' + encodeURIComponent(token) + path, {
       method: method,
       headers: headers,
+      credentials: 'omit',
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function(res){
       return res.json().catch(function(){ return {}; }).then(function(data){
@@ -179,6 +180,16 @@ const LURK_APP_RUNTIME = `(function(){
         try { localStorage.removeItem(ns + ':user'); } catch (e) {}
         setSessionToken('');
         return Promise.resolve(true);
+      }
+    },
+    secrets: {
+      list: function(){
+        if (!hosted) return Promise.resolve([]);
+        return api('GET', '/secrets').then(function(data){ return data.secrets || []; });
+      },
+      fetch: function(secretName, url, header){
+        if (!hosted) return Promise.reject(new Error('Secrets are only available in the hosted preview.'));
+        return api('POST', '/secrets/fetch', { secretName: secretName, url: url, header: header || 'Authorization' });
       }
     }
   };

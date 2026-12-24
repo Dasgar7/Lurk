@@ -25,6 +25,16 @@ export interface CatalogModel {
 
 const ENV = (name: string): string => (process.env[name] || '').trim();
 
+let liveCatalog: CatalogModel[] | null = null;
+
+export function setLiveCatalog(models: CatalogModel[]): void {
+  liveCatalog = models.length ? models : null;
+}
+
+export function getCatalog(): CatalogModel[] {
+  return liveCatalog && liveCatalog.length ? liveCatalog : MODEL_CATALOG;
+}
+
 export const MODEL_CATALOG: CatalogModel[] = [
   {
     id: 'gnx-smith',
@@ -121,32 +131,31 @@ export function modelAvailable(m: CatalogModel): boolean {
 }
 
 export function publicCatalog(): Array<{ id: string; label: string; provider: string; tag: string }> {
-  return MODEL_CATALOG.map((m) => ({
+  return getCatalog().filter(modelAvailable).map((m) => ({
     id: m.id,
-    label: m.label,
-    provider: m.provider,
-    tag: modelAvailable(m) ? m.tag : `${m.tag} (key missing)`,
+    label: 'Free model',
+    provider: 'Lurk',
+    tag: 'Free',
   }));
 }
 
 export function findModel(id: string | undefined): CatalogModel {
-  const found = MODEL_CATALOG.find((m) => m.id === id);
-  return found || MODEL_CATALOG[0];
+  const catalog = getCatalog();
+  const found = catalog.find((m) => m.id === id) || MODEL_CATALOG.find((m) => m.id === id);
+  return found || catalog[0] || MODEL_CATALOG[0];
 }
 
 /**
- * Model order for a builder call: the chosen model first, then GNX Smith, then
- * every other available free model. If one is rate-limited or down the builder
- * moves on instead of failing the whole build.
+ * Automatic free-model order. Manual model selection is ignored; the router
+ * picks the best available free model for the task.
  */
-export function fallbackChain(preferred?: string): string[] {
+export function fallbackChain(_preferred?: string): string[] {
   const ids: string[] = [];
   const add = (id: string | undefined) => {
     if (!id || ids.includes(id)) return;
-    const m = MODEL_CATALOG.find((x) => x.id === id);
+    const m = getCatalog().find((x) => x.id === id) || MODEL_CATALOG.find((x) => x.id === id);
     if (m && modelAvailable(m)) ids.push(id);
   };
-  add(preferred && preferred !== 'gnx-smith' ? preferred : 'gnx-smith');
   add('gemini-4-hydrogen');
   add('gnx-smith');
   add('nvidia-qwen4-35b');
@@ -156,6 +165,7 @@ export function fallbackChain(preferred?: string): string[] {
   add('openrouter-glm-5.3');
   add('gemini-helium');
   add('groq-qwen3.8-27b');
+  for (const model of getCatalog()) add(model.id);
   return ids;
 }
 
@@ -230,7 +240,7 @@ async function callOpenAiCompat(model: CatalogModel, messages: CatalogMessage[],
       } catch {
         // keep raw
       }
-      throw new Error(`${model.label} (${model.provider}) returned HTTP ${res.status}: ${String(msg).slice(0, 180)}`);
+      throw new Error(`The model returned HTTP ${res.status}: ${String(msg).slice(0, 180)}`);
     }
     let text = '';
     try {
@@ -238,7 +248,7 @@ async function callOpenAiCompat(model: CatalogModel, messages: CatalogMessage[],
     } catch {
       text = raw;
     }
-    if (!text.trim()) throw new Error(`${model.label} returned an empty answer.`);
+    if (!text.trim()) throw new Error('The model returned an empty answer.');
     return text.trim();
   } finally {
     clearTimeout(timer);
@@ -284,11 +294,11 @@ async function callGemini(model: CatalogModel, messages: CatalogMessage[], optio
       } catch {
         // keep raw
       }
-      throw new Error(`Gemini returned HTTP ${res.status}: ${String(msg).slice(0, 180)}`);
+      throw new Error(`The model returned HTTP ${res.status}: ${String(msg).slice(0, 180)}`);
     }
     const json = JSON.parse(raw);
     const text = (json?.candidates?.[0]?.content?.parts || []).map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('').trim();
-    if (!text) throw new Error('Gemini returned an empty answer.');
+    if (!text) throw new Error('The model returned an empty answer.');
     return text;
   } finally {
     clearTimeout(timer);

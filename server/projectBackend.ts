@@ -86,8 +86,27 @@ export function backendFilePath(uid: string, projectId: string): string {
   return path.join(userBackendsDir(uid), `${safeProjectId(projectId)}.json`);
 }
 
+function nullMap<T>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>;
+}
+
+function ownValue<T>(map: Record<string, T> | undefined, key: string): T | undefined {
+  if (!map || !Object.prototype.hasOwnProperty.call(map, key)) return undefined;
+  return map[key];
+}
+
+function copyNullMap<T>(source: Record<string, T> | undefined): Record<string, T> {
+  const next = nullMap<T>();
+  if (!source || typeof source !== 'object') return next;
+  for (const key of Object.keys(source)) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    next[key] = source[key];
+  }
+  return next;
+}
+
 function emptyStore(): ProjectBackendStore {
-  return { collections: {}, kv: {}, users: [], sessions: [] };
+  return { collections: nullMap<AppRecord[]>(), kv: nullMap<unknown>(), users: [], sessions: [] };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -134,8 +153,8 @@ export function loadBackendStore(uid: string, projectId: string): ProjectBackend
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<ProjectBackendStore>;
     return {
-      collections: isPlainObject(parsed.collections) ? (parsed.collections as Record<string, AppRecord[]>) : {},
-      kv: isPlainObject(parsed.kv) ? (parsed.kv as Record<string, unknown>) : {},
+      collections: isPlainObject(parsed.collections) ? copyNullMap(parsed.collections as Record<string, AppRecord[]>) : nullMap<AppRecord[]>(),
+      kv: isPlainObject(parsed.kv) ? copyNullMap(parsed.kv as Record<string, unknown>) : nullMap<unknown>(),
       users: Array.isArray(parsed.users) ? parsed.users : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
     };
@@ -174,6 +193,44 @@ export function deleteProjectBackend(uid: string, projectId: string): boolean {
   if (!fs.existsSync(file)) return false;
   fs.unlinkSync(file);
   return true;
+}
+
+export interface InspectedCollection {
+  name: string;
+  count: number;
+  records: AppRecord[];
+}
+
+export interface InspectedKvEntry {
+  key: string;
+  value: unknown;
+}
+
+export interface ProjectBackendInspection {
+  collections: InspectedCollection[];
+  kv: InspectedKvEntry[];
+  users: AppUserPublic[];
+}
+
+export function inspectProjectBackend(uid: string, projectId: string): ProjectBackendInspection {
+  const store = loadBackendStore(uid, projectId);
+  const collections = Object.keys(store.collections)
+    .sort()
+    .map((name) => {
+      const records = Array.isArray(ownValue(store.collections, name)) ? ownValue(store.collections, name)!.map(cloneRecord) : [];
+      return { name, count: records.length, records };
+    });
+  const kv = Object.keys(store.kv)
+    .sort()
+    .map((key) => ({ key, value: ownValue(store.kv, key) }));
+  const users = store.users.map(publicUser);
+  return { collections, kv, users };
+}
+
+export async function resetProjectBackend(uid: string, projectId: string): Promise<void> {
+  await withStoreLock(uid, projectId, () => {
+    saveBackendStore(uid, projectId, emptyStore());
+  });
 }
 
 export interface ResolvedPreviewProject {
@@ -287,7 +344,7 @@ export function listRecords(
 ): { collection: string; records: AppRecord[] } {
   const name = sanitizeCollection(collection);
   const store = loadBackendStore(uid, projectId);
-  const records = Array.isArray(store.collections[name]) ? store.collections[name] : [];
+  const records = Array.isArray(ownValue(store.collections, name)) ? ownValue(store.collections, name)! : [];
   const filters: Record<string, string> = {};
   for (const [key, value] of Object.entries(query)) {
     if (key === 'limit') continue;
@@ -309,10 +366,11 @@ export async function createRecord(uid: string, projectId: string, collection: s
   return withStoreLock(uid, projectId, () => {
     const store = loadBackendStore(uid, projectId);
     const names = Object.keys(store.collections);
-    if (!store.collections[name] && names.length >= MAX_COLLECTIONS) {
+    if (!ownValue(store.collections, name) && names.length >= MAX_COLLECTIONS) {
       throw new ProjectBackendError(400, 'This project has too many collections.');
     }
-    const list = store.collections[name] ? [...store.collections[name]] : [];
+    const existing = ownValue(store.collections, name);
+    const list = existing ? [...existing] : [];
     if (list.length >= MAX_RECORDS_PER_COLLECTION) throw new ProjectBackendError(400, 'This collection is full.');
     const now = Date.now();
     const record: AppRecord = { ...fields, id: crypto.randomBytes(8).toString('hex'), createdAt: now, updatedAt: now };
@@ -328,7 +386,7 @@ export function getRecord(uid: string, projectId: string, collection: string, id
   const name = sanitizeCollection(collection);
   const recordId = sanitizeRecordId(id);
   const store = loadBackendStore(uid, projectId);
-  const found = (store.collections[name] || []).find((record) => record.id === recordId);
+  const found = (ownValue(store.collections, name) || []).find((record) => record.id === recordId);
   if (!found) throw new ProjectBackendError(404, 'Record not found.');
   return cloneRecord(found);
 }
@@ -339,7 +397,8 @@ export async function updateRecord(uid: string, projectId: string, collection: s
   const patch = cleanRecordInput(body ?? {}, { partial: true });
   return withStoreLock(uid, projectId, () => {
     const store = loadBackendStore(uid, projectId);
-    const list = store.collections[name] ? [...store.collections[name]] : [];
+    const existing = ownValue(store.collections, name);
+    const list = existing ? [...existing] : [];
     const index = list.findIndex((record) => record.id === recordId);
     if (index < 0) throw new ProjectBackendError(404, 'Record not found.');
     const next: AppRecord = { ...list[index], ...patch, id: recordId, createdAt: list[index].createdAt, updatedAt: Date.now() };
@@ -356,7 +415,7 @@ export async function deleteRecord(uid: string, projectId: string, collection: s
   const recordId = sanitizeRecordId(id);
   await withStoreLock(uid, projectId, () => {
     const store = loadBackendStore(uid, projectId);
-    const list = store.collections[name] || [];
+    const list = ownValue(store.collections, name) || [];
     const next = list.filter((record) => record.id !== recordId);
     if (next.length === list.length) throw new ProjectBackendError(404, 'Record not found.');
     store.collections[name] = next;
@@ -368,7 +427,7 @@ export function getKv(uid: string, projectId: string, key: string): { key: strin
   const clean = sanitizeKey(key);
   const store = loadBackendStore(uid, projectId);
   if (!Object.prototype.hasOwnProperty.call(store.kv, clean)) throw new ProjectBackendError(404, 'Key not found.');
-  return { key: clean, value: store.kv[clean] };
+  return { key: clean, value: ownValue(store.kv, clean) };
 }
 
 export async function setKv(uid: string, projectId: string, key: string, body: unknown): Promise<{ key: string; value: unknown }> {
@@ -617,6 +676,20 @@ export function registerProjectBackendRoutes(app: Express): void {
     withProject(req, res, async (project) => {
       await logoutAppUser(project.uid, project.projectId, readBearer(req));
       res.json({ ok: true });
+    });
+  });
+
+  app.get('/api/app/:token/secrets', (req, res) => {
+    withProject(req, res, async (project) => {
+      const { listProjectSecrets } = await import('./projectSecrets');
+      res.json({ secrets: listProjectSecrets(project.uid, project.projectId) });
+    });
+  });
+
+  app.post('/api/app/:token/secrets/fetch', (req, res) => {
+    withProject(req, res, async (project) => {
+      const { fetchWithProjectSecret } = await import('./projectSecrets');
+      res.json(await fetchWithProjectSecret(project.uid, project.projectId, req.body));
     });
   });
 }

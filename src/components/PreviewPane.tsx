@@ -3,8 +3,6 @@ import {
   AlertCircle,
   Bug,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   ExternalLink,
   Monitor,
@@ -16,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Project } from '../types/lurk';
 import { canStartAutoHeal } from '../utils/autoHeal';
+import { PREVIEW_IFRAME_SANDBOX } from '../utils/previewSandbox';
 
 type Device = 'desktop' | 'tablet' | 'mobile';
 
@@ -161,7 +160,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
         <div className="preview-empty">
           <RefreshCw size={26} />
           <h3>Preview is not ready yet</h3>
-          <p>GNX Smith is still writing the first files. The live preview will appear here as soon as the project is saved.</p>
+          <p>Lurk is still writing the first files. The live preview will appear here as soon as the project is saved.</p>
         </div>
       </div>
     );
@@ -194,18 +193,14 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
             />
             <span>Auto-heal</span>
           </label>
-          <button type="button" className={`btn btn-sm ${issues.length ? 'btn-warn-soft' : ''}`} onClick={() => setConsoleOpen((v) => !v)} aria-expanded={consoleOpen}>
-            <Bug size={14} />
-            <span>Console{issues.length ? ` (${issues.length})` : ''}</span>
-            {consoleOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          <button type="button" className={`icon-btn ${issues.length ? 'btn-warn-soft' : ''}`} onClick={() => setConsoleOpen((v) => !v)} aria-expanded={consoleOpen} aria-label="Console" title="Console">
+            <Bug size={16} />
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title="Copy preview link">
-            {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-            <span className="hide-xs">{copiedLink ? 'Copied' : 'Copy link'}</span>
+          <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title="Copy preview link">
+            {copiedLink ? <Check size={16} /> : <Copy size={16} />}
           </button>
-          <button type="button" className="btn btn-sm" onClick={reload} aria-label="Refresh preview" title="Refresh preview">
-            <RefreshCw size={14} />
-            <span className="hide-xs">Refresh</span>
+          <button type="button" className="icon-btn" onClick={reload} aria-label="Refresh preview" title="Refresh preview">
+            <RefreshCw size={16} />
           </button>
           <button
             type="button"
@@ -267,7 +262,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
           className="preview-frame"
           title={`${project.name} live preview`}
           src={previewSrc}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+          sandbox={PREVIEW_IFRAME_SANDBOX}
           onLoad={() => setLoaded(true)}
         />
         {(agentBusy || !loaded) && (

@@ -7,7 +7,8 @@ import { AccountMenu } from './components/AccountMenu';
 import { AuthModal } from './components/AuthModal';
 import { AuthPage } from './auth/AuthPage';
 import { AUTH_NAVIGATE_EVENT, isAuthPath } from './auth/routing';
-import { apiJson, streamSse } from './utils/sse';
+import { apiJson } from './utils/sse';
+import { cancelJob, clearRememberedJob, findActiveJob, followAgentJob, readRememberedJob } from './utils/jobs';
 import { titleFromPrompt } from './utils/intent';
 import {
   applyTheme,
@@ -16,7 +17,6 @@ import {
   type EffectiveTheme,
   type ThemePreference,
 } from './utils/theme';
-import { readStoredModel, storeModel } from './components/ModelPicker';
 import type { AgentStep, ChatMessage, Project, ProjectFile } from './types/lurk';
 
 type View = 'home' | 'workspace' | 'projects';
@@ -125,7 +125,7 @@ function createPlaceholderProject(id: string, prompt: string): Project {
     ],
     createdAt: now,
     updatedAt: now,
-    builtWith: 'GNX Smith',
+    builtWith: 'Lurk',
   };
 }
 
@@ -137,8 +137,8 @@ const LurkApp: React.FC = () => {
   const [currentProject, setCurrentProjectState] = useState<Project | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
-  const [selectedModel, setSelectedModel] = useState<string>(() => readStoredModel());
   const [accountOpen, setAccountOpen] = useState(false);
+  const [lastAgentKind, setLastAgentKind] = useState<'build' | 'iterate' | 'chat' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference());
   const [effectiveTheme, setEffectiveTheme] = useState<EffectiveTheme>(() => applyTheme(readThemePreference()));
@@ -148,6 +148,8 @@ const LurkApp: React.FC = () => {
   const prevCacheKeyRef = useRef<string | null>(null);
   const initialLoadedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const jobIdRef = useRef<string | null>(null);
+  const userCancelRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const viewRef = useRef<View>(view);
   viewRef.current = view;
@@ -371,6 +373,7 @@ const LurkApp: React.FC = () => {
 
   const startStream = useCallback(() => {
     abortRef.current?.abort();
+    userCancelRef.current = false;
     const controller = new AbortController();
     abortRef.current = controller;
     return controller;
@@ -392,6 +395,9 @@ const LurkApp: React.FC = () => {
   }, [mutateProject]);
 
   const handleStop = useCallback(() => {
+    userCancelRef.current = true;
+    const jobId = jobIdRef.current;
+    if (jobId) void cancelJob(jobId).catch(() => {});
     const controller = abortRef.current;
     if (controller) {
       controller.abort();
@@ -407,7 +413,71 @@ const LurkApp: React.FC = () => {
     }
   }, []);
 
-  const startBuild = useCallback((prompt: string, model: string) => {
+  useEffect(() => {
+    if (!user || !currentProject) return;
+    let cancelled = false;
+    const reattach = async () => {
+      if (abortRef.current) return;
+      const active = (await findActiveJob(currentProject.id)) || null;
+      const remembered = readRememberedJob();
+      const jobId = active?.id || (remembered?.projectId === currentProject.id ? remembered.jobId : '');
+      if (!jobId || cancelled) return;
+      const snapshot = active || null;
+      if (snapshot && snapshot.status !== 'running') return;
+      setIsBusy(true);
+      setLastAgentKind(active?.kind || 'build');
+      const controller = startStream();
+      const assistant = [...(currentProjectRef.current?.messages || [])].reverse().find((message) => message.role === 'assistant');
+      const assistantId = assistant?.id;
+      try {
+        await followAgentJob({
+          jobId,
+          projectId: currentProject.id,
+          signal: controller.signal,
+          onEvent: (event) => {
+            if (event.type === 'job' && typeof event.jobId === 'string') jobIdRef.current = event.jobId;
+            if (event.type === 'step' && event.step && assistantId) {
+              const step = event.step as AgentStep;
+              mutateProject(currentProject.id, (p) => ({
+                ...p,
+                messages: p.messages.map((m) => (m.id === assistantId ? { ...m, steps: upsertStep(m.steps, step), streaming: true } : m)),
+              }));
+            } else if (event.type === 'file' && event.file) {
+              mutateProject(currentProject.id, (p) => ({ ...p, files: mergeFileEvent(p.files, event.file) }));
+            } else if (event.type === 'preview' && typeof event.path === 'string') {
+              mutateProject(currentProject.id, (p) => ({ ...p, previewPath: event.path, previewToken: tokenFromPreviewPath(event.path) || p.previewToken }));
+              setRefreshSignal((n) => n + 1);
+            } else if (event.type === 'result' && event.project) {
+              replaceCurrentAndStore(event.project as Project);
+              setRefreshSignal((n) => n + 1);
+            } else if (event.type === 'delta' && typeof event.text === 'string' && assistantId) {
+              mutateProject(currentProject.id, (p) => ({
+                ...p,
+                messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text } : m)),
+              }));
+            }
+          },
+        });
+      } catch {
+        // Reconnect loop already retries disconnects. A hard failure ends the busy state.
+      } finally {
+        finishStream(controller);
+      }
+    };
+    void reattach();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reattach();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+    };
+  }, [user, currentProject?.id, finishStream, mutateProject, replaceCurrentAndStore, startStream]);
+
+  const startBuild = useCallback((prompt: string) => {
     if (!user) {
       openAuthModal();
       return;
@@ -418,14 +488,18 @@ const LurkApp: React.FC = () => {
     setCurrentOnly(placeholder);
     setView('workspace');
     setIsBusy(true);
+    setLastAgentKind('build');
     const controller = startStream();
     let previewPath: string | undefined;
 
-    void streamSse(
-      '/api/agent/build',
-      { prompt, projectId: id, model },
-      (event) => {
-        if (event.type === 'step' && event.step) {
+    void followAgentJob({
+      startUrl: '/api/agent/build',
+      body: { prompt, projectId: id },
+      projectId: id,
+      onEvent: (event) => {
+        if (event.type === 'job' && typeof event.jobId === 'string') {
+          jobIdRef.current = event.jobId;
+        } else if (event.type === 'step' && event.step) {
           const step = event.step as AgentStep;
           mutateProject(id, (p) => ({
             ...p,
@@ -444,29 +518,33 @@ const LurkApp: React.FC = () => {
           const finalPath = (cur && cur.id === id ? cur.previewPath : undefined) || previewPath || result.previewPath;
           replaceCurrentAndStore({ ...result, previewPath: finalPath, previewToken: tokenFromPreviewPath(finalPath) || result.previewToken || cur?.previewToken });
           finishStream(controller);
+          clearRememberedJob(jobIdRef.current || undefined);
+          jobIdRef.current = null;
           setRefreshSignal((n) => n + 1);
         } else if (event.type === 'error') {
           streamErrorMessage(id, assistantId, String(event.message || 'The build could not finish.'), 'Build issue');
           finishStream(controller);
         }
       },
-      controller.signal
-    ).then(() => {
+      signal: controller.signal,
+    }).then(() => {
       finishStream(controller);
     }).catch((error) => {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        mutateProject(id, (p) => ({
-          ...p,
-          messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => {
-            if (m.id !== assistantId) return m;
-            return {
-              ...m,
-              stopped: true,
-              content: m.content ? `${m.content}\n\nStopped by you.` : 'Stopped by you. If files were already written, they stay in this project. Send it again when you are ready.',
-              steps: (m.steps || []).map((s) => (s.status === 'running' ? { ...s, status: 'error', detail: 'Stopped by you.' } : s)),
-            };
-          }),
-        }));
+        if (userCancelRef.current) {
+          mutateProject(id, (p) => ({
+            ...p,
+            messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => {
+              if (m.id !== assistantId) return m;
+              return {
+                ...m,
+                stopped: true,
+                content: m.content ? `${m.content}\n\nStopped by you.` : 'Stopped by you. If files were already written, they stay in this project. Send it again when you are ready.',
+                steps: (m.steps || []).map((s) => (s.status === 'running' ? { ...s, status: 'error', detail: 'Stopped by you.' } : s)),
+              };
+            }),
+          }));
+        }
         finishStream(controller);
       } else {
         streamErrorMessage(id, assistantId, error instanceof Error ? error.message : 'The build could not finish.', 'Build issue');
@@ -484,14 +562,18 @@ const LurkApp: React.FC = () => {
     const assistantMessage: ChatMessage = { id: assistantId, role: 'assistant', content: '', timestamp: Date.now(), streaming: true, steps: [] };
     mutateProject(projectId, (p) => ({ ...p, messages: [...p.messages, userMessage, assistantMessage] }));
     setIsBusy(true);
+    setLastAgentKind('iterate');
     const controller = startStream();
     let previewPath: string | undefined;
 
-    void streamSse(
-      '/api/agent/iterate',
-      { projectId, message, model: selectedModel },
-      (event) => {
-        if (event.type === 'step' && event.step) {
+    void followAgentJob({
+      startUrl: '/api/agent/iterate',
+      body: { projectId, message },
+      projectId,
+      onEvent: (event) => {
+        if (event.type === 'job' && typeof event.jobId === 'string') {
+          jobIdRef.current = event.jobId;
+        } else if (event.type === 'step' && event.step) {
           const step = event.step as AgentStep;
           mutateProject(projectId, (p) => ({
             ...p,
@@ -516,30 +598,32 @@ const LurkApp: React.FC = () => {
           finishStream(controller);
         }
       },
-      controller.signal
-    ).then(() => {
+      signal: controller.signal,
+    }).then(() => {
       finishStream(controller);
     }).catch((error) => {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        mutateProject(projectId, (p) => ({
-          ...p,
-          messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => {
-            if (m.id !== assistantId) return m;
-            return {
-              ...m,
-              stopped: true,
-              content: m.content ? `${m.content}\n\nStopped by you.` : 'Stopped by you. The project is still at its last saved version.',
-              steps: (m.steps || []).map((s) => (s.status === 'running' ? { ...s, status: 'error', detail: 'Stopped by you.' } : s)),
-            };
-          }),
-        }));
+        if (userCancelRef.current) {
+          mutateProject(projectId, (p) => ({
+            ...p,
+            messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => {
+              if (m.id !== assistantId) return m;
+              return {
+                ...m,
+                stopped: true,
+                content: m.content ? `${m.content}\n\nStopped by you.` : 'Stopped by you. The project is still at its last saved version.',
+                steps: (m.steps || []).map((s) => (s.status === 'running' ? { ...s, status: 'error', detail: 'Stopped by you.' } : s)),
+              };
+            }),
+          }));
+        }
         finishStream(controller);
       } else {
         streamErrorMessage(projectId, assistantId, error instanceof Error ? error.message : 'The update could not finish.', 'Update issue');
         finishStream(controller);
       }
     });
-  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, selectedModel]);
+  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage]);
 
   const chatInProject = useCallback((message: string) => {
     const cur = currentProjectRef.current;
@@ -551,13 +635,17 @@ const LurkApp: React.FC = () => {
     const assistantMessage: ChatMessage = { id: assistantId, role: 'assistant', content: '', timestamp: Date.now(), streaming: true };
     mutateProject(projectId, (p) => ({ ...p, messages: [...p.messages, userMessage, assistantMessage] }));
     setIsBusy(true);
+    setLastAgentKind('chat');
     const controller = startStream();
 
-    void streamSse(
-      '/api/agent/chat',
-      { message, history, projectId, model: selectedModel },
-      (event) => {
-        if (event.type === 'delta' && typeof event.text === 'string') {
+    void followAgentJob({
+      startUrl: '/api/agent/chat',
+      body: { message, history, projectId },
+      projectId,
+      onEvent: (event) => {
+        if (event.type === 'job' && typeof event.jobId === 'string') {
+          jobIdRef.current = event.jobId;
+        } else if (event.type === 'delta' && typeof event.text === 'string') {
           mutateProject(projectId, (p) => ({
             ...p,
             messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text } : m)),
@@ -575,12 +663,12 @@ const LurkApp: React.FC = () => {
         } else if (event.type === 'error') {
           mutateProject(projectId, (p) => ({
             ...p,
-            messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content || `GNX Smith could not answer right now: ${String(event.message || '')}`, streaming: false } : m)),
+            messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content || `Lurk could not answer right now: ${String(event.message || '')}`, streaming: false } : m)),
           }));
         }
       },
-      controller.signal
-    ).then(() => {
+      signal: controller.signal,
+    }).then(() => {
       const latest = currentProjectRef.current;
       if (latest && latest.id === projectId) {
         mutateProject(projectId, (p) => ({
@@ -600,12 +688,12 @@ const LurkApp: React.FC = () => {
       } else {
         mutateProject(projectId, (p) => ({
           ...p,
-          messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => (m.id === assistantId ? { ...m, content: m.content || `Could not reach GNX Smith: ${error instanceof Error ? error.message : 'network error'}` } : m)),
+          messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => (m.id === assistantId ? { ...m, content: m.content || `Could not reach Lurk: ${error instanceof Error ? error.message : 'network error'}` } : m)),
         }));
       }
       finishStream(controller);
     });
-  }, [finishStream, mutateProject, persistProject, startStream, selectedModel]);
+  }, [finishStream, mutateProject, persistProject, startStream]);
 
   const openProject = useCallback((project: Project) => {
     abortRef.current?.abort();
@@ -675,8 +763,6 @@ const LurkApp: React.FC = () => {
       {view === 'home' && (
         <HomeView
           onBuild={startBuild}
-          model={selectedModel}
-          onModelChange={setSelectedModel}
           onOpenProject={openProject}
           onOpenProjects={() => setView('projects')}
           recentProjects={projects}
@@ -704,11 +790,14 @@ const LurkApp: React.FC = () => {
           onBack={goHome}
           onIterate={iterateProject}
           onChat={chatInProject}
-          model={selectedModel}
-          onModelChange={setSelectedModel}
           onStop={handleStop}
           isBusy={isBusy}
+          lastAgentKind={lastAgentKind}
           onSaveFiles={saveFiles}
+          onReplaceProject={(next) => {
+            replaceCurrentAndStore(next);
+            setRefreshSignal((n) => n + 1);
+          }}
           refreshSignal={refreshSignal}
           effectiveTheme={effectiveTheme}
           onToggleTheme={toggleTheme}

@@ -12,6 +12,8 @@ import {
   FilePlus2,
   Files,
   Globe,
+  History,
+  LayoutPanelLeft,
   Link2,
   Loader2,
   MessageSquare,
@@ -20,39 +22,45 @@ import {
   MonitorPlay,
   Moon,
   Pencil,
+  Share2,
   Sparkles,
   Square,
   Sun,
+  Database,
   Trash2,
   UserRound,
   XCircle,
 } from 'lucide-react';
-import type { AgentStep, Project, ProjectFile } from '../types/lurk';
+import type { AgentStep, Project, ProjectBackendInspection, ProjectFile, ProjectSecretMeta, ProjectVersionMeta } from '../types/lurk';
 import { useDictation } from '../hooks/useDictation';
 import { isQuestionMessage } from '../utils/intent';
 import { downloadProjectZip } from '../utils/download';
-import { armAutoHealCycle, markAutoHealStarted } from '../utils/autoHeal';
+import { apiJson } from '../utils/sse';
+import { armAutoHealCycle, markAutoHealStarted, shouldArmAutoHeal } from '../utils/autoHeal';
 import { canDeleteProjectFile, createProjectFile, deleteProjectFile, languageForPath, renameProjectFile } from '../utils/projectFiles';
-import { ModelPicker } from './ModelPicker';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { BuildProgress } from './BuildProgress';
 import { CodeEditModal } from './CodeEditModal';
 import { BrowserPane } from './BrowserPane';
 import { PreviewPane, type PreviewIssue } from './PreviewPane';
+import { HistoryPanel } from './HistoryPanel';
+import { DataInspector } from './DataInspector';
+import { ShareDeployModal } from './ShareDeployModal';
 import type { EffectiveTheme } from '../utils/theme';
 
-type WorkspaceTab = 'preview' | 'browser' | 'code' | 'files';
-type MobileTab = 'chat' | WorkspaceTab;
+type WorkspaceTab = 'preview' | 'browser' | 'code' | 'files' | 'data' | 'split';
+type MobileTab = 'chat' | Exclude<WorkspaceTab, 'split'>;
 
 interface WorkspaceViewProps {
   project: Project;
-  model: string;
-  onModelChange: (id: string) => void;
   onBack: () => void;
   onIterate: (message: string) => void;
   onChat: (message: string) => void;
   onStop: () => void;
   isBusy: boolean;
+  lastAgentKind?: 'build' | 'iterate' | 'chat' | null;
   onSaveFiles: (files: ProjectFile[]) => void;
+  onReplaceProject: (project: Project) => void;
   refreshSignal: number;
   effectiveTheme: EffectiveTheme;
   onToggleTheme: () => void;
@@ -114,14 +122,14 @@ const MicrophoneButton: React.FC<{ prompt: string; setPrompt: (v: string) => voi
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   project,
-  model,
-  onModelChange,
   onBack,
   onIterate,
   onChat,
   onStop,
   isBusy,
+  lastAgentKind = null,
   onSaveFiles,
+  onReplaceProject,
   refreshSignal,
   effectiveTheme,
   onToggleTheme,
@@ -141,6 +149,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [autoHealRepairs, setAutoHealRepairs] = useState(0);
   const [autoHealCancelled, setAutoHealCancelled] = useState(false);
   const [fileActionError, setFileActionError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [versions, setVersions] = useState<ProjectVersionMeta[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [backendData, setBackendData] = useState<ProjectBackendInspection | null>(null);
+  const [secrets, setSecrets] = useState<ProjectSecretMeta[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [dataBusy, setDataBusy] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastUpdatedRef = useRef(project.updatedAt);
@@ -174,12 +193,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // When an agent build finishes, open the live preview on the result and arm one auto-heal pass.
   useEffect(() => {
     if (wasBusyRef.current && !isBusy) {
-      setTab('preview');
-      setMobileTab('preview');
+      if (shouldArmAutoHeal(lastAgentKind) || lastAgentKind === 'build' || lastAgentKind === 'iterate') {
+        setTab('preview');
+        setMobileTab('preview');
+      }
       if (healBusyRef.current) {
         healBusyRef.current = false;
         setAutoHealing(false);
-      } else {
+      } else if (shouldArmAutoHeal(lastAgentKind)) {
         const next = armAutoHealCycle();
         setAutoHealCycleArmed(next.cycleArmed);
         setAutoHealRepairs(next.repairsThisCycle);
@@ -187,7 +208,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       }
     }
     wasBusyRef.current = isBusy;
-  }, [isBusy, autoHealing]);
+  }, [isBusy, autoHealing, lastAgentKind]);
 
   // Load the selected file into the editor when files first arrive or change on disk,
   // unless the user is in the middle of typing in that file.
@@ -212,7 +233,113 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const openTab = (next: WorkspaceTab) => {
     setTab(next);
-    setMobileTab(next);
+    setMobileTab(next === 'split' ? 'code' : next);
+  };
+
+  const loadVersions = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const result = await apiJson<{ versions: ProjectVersionMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/versions`);
+      setVersions(Array.isArray(result.versions) ? result.versions : []);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : 'Could not load checkpoints.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [project.id]);
+
+  const loadBackend = useCallback(async () => {
+    setDataLoading(true);
+    setDataError(null);
+    try {
+      const result = await apiJson<ProjectBackendInspection>(`/api/projects/${encodeURIComponent(project.id)}/backend`);
+      setBackendData(result);
+      const secretResult = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets`);
+      setSecrets(Array.isArray(secretResult.secrets) ? secretResult.secrets : []);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Could not load live data.');
+    } finally {
+      setDataLoading(false);
+    }
+  }, [project.id]);
+
+  useEffect(() => {
+    if (historyOpen) void loadVersions();
+  }, [historyOpen, loadVersions, project.updatedAt]);
+
+  useEffect(() => {
+    if (tab === 'data') void loadBackend();
+  }, [tab, loadBackend, project.updatedAt]);
+
+  const restoreVersion = async (versionId: string) => {
+    if (isBusy) return;
+    setRestoringId(versionId);
+    setHistoryError(null);
+    try {
+      const result = await apiJson<{ project: Project; versions: ProjectVersionMeta[] }>(
+        `/api/projects/${encodeURIComponent(project.id)}/versions/${encodeURIComponent(versionId)}/restore`,
+        { method: 'POST' }
+      );
+      onReplaceProject(result.project);
+      setVersions(Array.isArray(result.versions) ? result.versions : []);
+      draftTouchedRef.current = false;
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : 'Could not restore that checkpoint.');
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const deleteBackendRecord = async (collection: string, recordId: string) => {
+    if (!window.confirm(`Delete this ${collection} record?`)) return;
+    setDataBusy(true);
+    setDataError(null);
+    try {
+      const result = await apiJson<{ backend: ProjectBackendInspection }>(
+        `/api/projects/${encodeURIComponent(project.id)}/backend/collections/${encodeURIComponent(collection)}/${encodeURIComponent(recordId)}`,
+        { method: 'DELETE' }
+      );
+      setBackendData(result.backend);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Could not delete that record.');
+    } finally {
+      setDataBusy(false);
+    }
+  };
+
+  const deleteBackendKv = async (key: string) => {
+    if (!window.confirm(`Delete key "${key}"?`)) return;
+    setDataBusy(true);
+    setDataError(null);
+    try {
+      const result = await apiJson<{ backend: ProjectBackendInspection }>(
+        `/api/projects/${encodeURIComponent(project.id)}/backend/kv/${encodeURIComponent(key)}`,
+        { method: 'DELETE' }
+      );
+      setBackendData(result.backend);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Could not delete that key.');
+    } finally {
+      setDataBusy(false);
+    }
+  };
+
+  const resetBackend = async () => {
+    if (!window.confirm('Reset all live data for this project? This cannot be undone.')) return;
+    setDataBusy(true);
+    setDataError(null);
+    try {
+      const result = await apiJson<{ backend: ProjectBackendInspection }>(
+        `/api/projects/${encodeURIComponent(project.id)}/backend/reset`,
+        { method: 'POST' }
+      );
+      setBackendData(result.backend);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Could not reset live data.');
+    } finally {
+      setDataBusy(false);
+    }
   };
 
   const submitMessage = () => {
@@ -352,17 +479,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   return (
     <div className="workspace-view">
       <header className="ws-topbar">
-        <div className="row gap-2 min-w-0">
+        <div className="ws-topbar-side">
           <button type="button" className="icon-btn" onClick={onBack} aria-label="Home" title="Home">
             <Home size={19} />
           </button>
-          <img src="/lurk-icon.svg?v=4" alt="" width="28" height="28" className="brand-logo" />
-          <div className="min-w-0">
-            <h1 className="ws-title truncate">{project.name}</h1>
-            <div className="ws-subtitle"><span className="status-dot" /> GNX Smith · {project.files.length} files</div>
-          </div>
         </div>
-        <div className="row gap-1">
+        <div className="ws-topbar-title">
+          <h1 className="ws-title truncate">{project.name}</h1>
+        </div>
+        <div className="row gap-1 ws-topbar-side end">
+          <button type="button" className="icon-btn" onClick={() => setHistoryOpen(true)} aria-label="Project history" title="History">
+            <History size={18} />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => setShareOpen(true)} aria-label="Share or deploy" title="Share / Deploy">
+            <Share2 size={18} />
+          </button>
           <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title={copiedLink ? 'Preview link copied' : 'Copy preview link'} disabled={!project.previewPath}>
             {copiedLink ? <Check size={18} /> : <Link2 size={18} />}
           </button>
@@ -379,23 +510,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       </header>
 
       <div className="ws-layout">
-        <section className={`ws-chat-pane ${mobileTab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat with GNX Smith">
+        <section className={`ws-chat-pane ${mobileTab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat with Lurk">
           <div className="ws-chat-head">
             <div className="row gap-2">
               <span className="gnx-avatar"><Sparkles size={15} /></span>
               <div>
-                <div className="strong">GNX Smith</div>
+                <div className="strong">Lurk</div>
                 <div className="muted tiny">{streamingAny ? (isBusy ? 'Working…' : 'Responding…') : 'Ready to build and fix'}</div>
               </div>
             </div>
-            <span className="badge badge-soft">Free</span>
+            <span className="badge badge-soft">{project.files.length} files</span>
           </div>
 
           <div className="ws-messages" role="log" aria-live="polite">
             {project.messages.length === 0 && (
               <div className="ws-empty-chat">
                 <div className="gnx-avatar"><Sparkles size={17} /></div>
-                <p className="strong">Tell GNX Smith what to build or change.</p>
+                <p className="strong">Tell Lurk what to build or change.</p>
                 <p className="muted small">It plans, writes files, tests in the real browser, and fixes problems. You can also ask questions about your project.</p>
               </div>
             )}
@@ -403,7 +534,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <article key={message.id} className={`msg ${message.role}`}>
                 <div className={`msg-bubble ${message.role}`}>
                   {message.role === 'assistant' && message.steps && message.steps.length > 0 && (
-                    <StepsList steps={message.steps} />
+                    <BuildProgress
+                      steps={message.steps}
+                      files={project.files}
+                      startedAt={message.timestamp}
+                      busy={Boolean(message.streaming || (isBusy && message.id === lastAssistant?.id))}
+                      iterate={project.messages.filter((item) => item.role === 'user').length > 1}
+                    />
                   )}
                   {message.content ? (
                     <MarkdownRenderer
@@ -411,7 +548,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       onEditCode={message.role === 'assistant' ? (code, language) => { setEditSnippet({ code, language }); } : undefined}
                     />
                   ) : message.role === 'assistant' && message.streaming && (!message.steps || message.steps.length === 0) ? (
-                    <div className="thinking-line"><span className="pulse-dot" /> GNX Smith is thinking…</div>
+                    <div className="thinking-line"><span className="pulse-dot" /> Thinking...</div>
                   ) : null}
                   {message.preview && (
                     <button type="button" className="preview-result-btn" onClick={() => openTab('preview')}>
@@ -452,15 +589,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 }
               }}
               rows={1}
-              placeholder={isBusy ? 'GNX Smith is working…' : 'Describe a change, or ask a question…'}
-              aria-label="Message GNX Smith"
+              placeholder={isBusy ? 'Lurk is working…' : 'Describe a change, or ask a question…'}
+              aria-label="Message Lurk"
               className="composer-input"
               disabled={isBusy}
             />
             <div className="composer-row">
               <div className="ws-composer-left">
                 <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
-                <ModelPicker model={model} onChange={onModelChange} compact />
               </div>
               <div className="composer-actions">
                 {isBusy ? (
@@ -481,16 +617,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           <div className="ws-tabs" role="tablist" aria-label="Workspace views">
             {([
               { id: 'preview', label: 'Preview', icon: <MonitorPlay size={16} /> },
+              { id: 'split', label: 'Split', icon: <LayoutPanelLeft size={16} /> },
               { id: 'browser', label: 'Browser', icon: <Globe size={16} /> },
               { id: 'code', label: 'Code', icon: <Code2 size={16} /> },
               { id: 'files', label: 'Files', icon: <Files size={16} /> },
+              { id: 'data', label: 'Data', icon: <Database size={16} /> },
             ] as Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }>).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
                 aria-selected={tab === item.id}
-                className={`ws-tab ${tab === item.id ? 'active' : ''}`}
+                className={`ws-tab ${tab === item.id ? 'active' : ''} ${item.id === 'split' ? 'ws-tab-split' : ''}`}
                 onClick={() => openTab(item.id)}
               >
                 {item.icon}
@@ -501,7 +639,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </div>
 
           <div className="ws-panel">
-            <div className={`preview-tab-pane ${tab === 'preview' ? '' : 'pane-hidden'}`}>
+            <div className={`workspace-stage ${tab === 'split' ? 'split-active' : ''} ${tab === 'files' || tab === 'data' ? 'pane-hidden' : ''}`}>
+            <div className={`preview-tab-pane ${tab === 'preview' || tab === 'split' ? '' : 'pane-hidden'}`}>
               <PreviewPane
                 project={project}
                 refreshSignal={refreshSignal}
@@ -521,7 +660,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />
             </div>
 
-            {tab === 'code' && (
+            {(tab === 'code' || tab === 'split') && (
               <div className="code-pane">
                 <div className="pane-toolbar">
                   <div className="file-tree" role="tablist" aria-label="Project files">
@@ -539,31 +678,29 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     ))}
                   </div>
                   <div className="row gap-2">
-                    <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>
-                      <FilePlus2 size={14} />
-                      <span className="hide-xs">New file</span>
+                    <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
+                      <FilePlus2 size={16} />
                     </button>
                     {selectedFile && selectedFile.path !== 'index.html' && (
-                      <button type="button" className="btn btn-sm" onClick={() => renameFile(selectedFile.path)} disabled={isBusy}>
-                        Rename
+                      <button type="button" className="icon-btn" onClick={() => renameFile(selectedFile.path)} disabled={isBusy} aria-label="Rename file" title="Rename">
+                        <Pencil size={16} />
                       </button>
                     )}
                     {selectedFile && canDeleteProjectFile(selectedFile.path) && (
-                      <button type="button" className="btn btn-sm btn-danger-outline" onClick={() => removeFile(selectedFile.path)} disabled={isBusy}>
-                        <Trash2 size={14} />
+                      <button type="button" className="icon-btn" onClick={() => removeFile(selectedFile.path)} disabled={isBusy} aria-label="Delete file" title="Delete">
+                        <Trash2 size={16} />
                       </button>
                     )}
                     {selectedFile && (
-                      <button type="button" className="btn btn-sm" onClick={() => void copyFile({ ...selectedFile, content: draft })}>
-                        {copiedPath === selectedFile.path ? <Check size={14} /> : <Copy size={14} />}
-                        <span className="hide-xs">{copiedPath === selectedFile.path ? 'Copied' : 'Copy all'}</span>
+                      <button type="button" className="icon-btn" onClick={() => void copyFile({ ...selectedFile, content: draft })} aria-label="Copy file" title="Copy">
+                        {copiedPath === selectedFile.path ? <Check size={16} /> : <Copy size={16} />}
                       </button>
                     )}
-                    <button type="button" className="btn btn-sm" onClick={() => openTab('preview')}>
-                      Preview
+                    <button type="button" className="icon-btn" onClick={() => openTab('preview')} aria-label="Open preview" title="Preview">
+                      <MonitorPlay size={16} />
                     </button>
-                    <button type="button" className="btn btn-primary btn-sm" disabled={!dirty || isBusy} onClick={saveDraft}>
-                      Save
+                    <button type="button" className="icon-btn" disabled={!dirty || isBusy} onClick={saveDraft} aria-label="Save file" title="Save">
+                      <Check size={16} />
                     </button>
                   </div>
                 </div>
@@ -590,20 +727,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 </div>
               </div>
             )}
+            </div>
 
             {tab === 'files' && (
               <div className="files-pane">
                 <div className="pane-toolbar">
                   <div>
                     <div className="strong">{project.files.length} project files</div>
-                    <div className="muted tiny">Built with GNX Smith · {project.summary}</div>
+                    <div className="muted tiny">{project.summary || `${project.files.length} files`}</div>
                   </div>
                   <div className="row gap-2">
-                    <button type="button" className="btn btn-sm" onClick={createFile} disabled={isBusy}>
-                      <FilePlus2 size={14} /> New file
+                    <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
+                      <FilePlus2 size={16} />
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={() => downloadProjectZip(project)}>
-                      <Download size={14} /> ZIP
+                    <button type="button" className="icon-btn" onClick={() => downloadProjectZip(project)} aria-label="Download ZIP" title="Download ZIP">
+                      <Download size={16} />
                     </button>
                   </div>
                 </div>
@@ -620,18 +758,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copyFile(file)} aria-label={`Copy ${file.path}`} title="Copy whole file">
                           {copiedPath === file.path ? <Check size={15} /> : <Copy size={15} />}
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={() => renameFile(file.path)} disabled={isBusy || file.path === 'index.html'}>
-                          Rename
+                        <button type="button" className="icon-btn icon-btn-sm" onClick={() => renameFile(file.path)} disabled={isBusy || file.path === 'index.html'} aria-label={`Rename ${file.path}`} title="Rename">
+                          <Pencil size={15} />
                         </button>
                         <button
                           type="button"
-                          className="btn btn-sm"
+                          className="icon-btn icon-btn-sm"
                           onClick={() => {
                             pickFile(file.path);
                             openTab('code');
                           }}
+                          aria-label={`Edit ${file.path}`}
+                          title="Edit"
                         >
-                          <Pencil size={13} /> Edit
+                          <Code2 size={15} />
                         </button>
                         <button
                           type="button"
@@ -649,6 +789,47 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 </div>
               </div>
             )}
+
+            {tab === 'data' && (
+              <DataInspector
+                data={backendData}
+                secrets={secrets}
+                loading={dataLoading}
+                error={dataError}
+                busy={dataBusy}
+                onRefresh={() => void loadBackend()}
+                onDeleteRecord={(collection, recordId) => void deleteBackendRecord(collection, recordId)}
+                onDeleteKv={(key) => void deleteBackendKv(key)}
+                onReset={() => void resetBackend()}
+                onSaveSecret={async (name, value) => {
+                  setDataBusy(true);
+                  try {
+                    const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
+                      method: 'PUT',
+                      body: JSON.stringify({ value }),
+                    });
+                    setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
+                  } catch (error) {
+                    setDataError(error instanceof Error ? error.message : 'Could not save that secret.');
+                  } finally {
+                    setDataBusy(false);
+                  }
+                }}
+                onDeleteSecret={async (name) => {
+                  setDataBusy(true);
+                  try {
+                    const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
+                      method: 'DELETE',
+                    });
+                    setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
+                  } catch (error) {
+                    setDataError(error instanceof Error ? error.message : 'Could not delete that secret.');
+                  } finally {
+                    setDataBusy(false);
+                  }
+                }}
+              />
+            )}
           </div>
         </section>
       </div>
@@ -664,13 +845,27 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           { id: 'browser', label: 'Browser', icon: <Globe size={19} /> },
           { id: 'code', label: 'Code', icon: <Code2 size={19} /> },
           { id: 'files', label: 'Files', icon: <Files size={19} /> },
-        ] as Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }>).map((item) => (
+          { id: 'data', label: 'Data', icon: <Database size={19} /> },
+        ] as Array<{ id: Exclude<WorkspaceTab, 'split'>; label: string; icon: React.ReactNode }>).map((item) => (
           <button key={item.id} type="button" className={`mobile-nav-btn ${mobileTab === item.id ? 'active' : ''}`} onClick={() => openTab(item.id)}>
             {item.icon}
             <span>{item.label}</span>
           </button>
         ))}
       </nav>
+
+      <HistoryPanel
+        open={historyOpen}
+        versions={versions}
+        loading={historyLoading}
+        error={historyError}
+        restoringId={restoringId}
+        disabled={isBusy}
+        onClose={() => setHistoryOpen(false)}
+        onRefresh={() => void loadVersions()}
+        onRestore={(versionId) => void restoreVersion(versionId)}
+      />
+      <ShareDeployModal open={shareOpen} project={project} onClose={() => setShareOpen(false)} />
 
       {editSnippet && (
         <CodeEditModal

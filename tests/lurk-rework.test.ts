@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   validateProjectFiles,
   stripCodeFence,
+  kindFromPrompt,
+  filesForSpec,
+  extractCss,
+  extractJsonObject,
 } from '../server/smithBuilder';
+import { injectPreviewRuntime } from '../server/previewRuntime';
 import { callGnxSmith, removeLeadingRefusal } from '../server/gnxSmithClient';
 import { config } from '../server/config';
 import {
@@ -95,6 +100,49 @@ describe('project file validation', () => {
 
   it('strips model markdown fences from file output', () => {
     expect(stripCodeFence('```html\n<h1>Hi</h1>\n```')).toBe('<h1>Hi</h1>');
+  });
+
+  it('requires styles.css and catches querySelector ids missing from the HTML', () => {
+    const missingCss = sampleFiles().filter((file) => file.path !== 'styles.css');
+    expect(validateProjectFiles(missingCss).ok).toBe(false);
+    const files = sampleFiles().map((file) =>
+      file.path === 'app.js' ? { ...file, content: "document.querySelector('#ghostBtn');" } : file
+    );
+    const result = validateProjectFiles(files);
+    expect(result.ok).toBe(false);
+    expect(result.errors.join(' ')).toMatch(/ghostBtn/);
+  });
+
+  it('routes prompts to the right project kind and file set', () => {
+    expect(kindFromPrompt('Build a todo app with priorities')).toBe('todo');
+    expect(kindFromPrompt('snake game with touch controls')).toBe('snake');
+    expect(kindFromPrompt('Make a polished bakery website')).toBe('website');
+    expect(kindFromPrompt('Build a canvas arcade game')).toBe('game');
+    const gameFiles = filesForSpec({ ...SAMPLE_SPEC, archetype: 'snake' });
+    expect(gameFiles).toContain('game.js');
+    const appFiles = filesForSpec({ ...SAMPLE_SPEC, archetype: 'todo' });
+    expect(appFiles).toEqual(expect.arrayContaining(['store.js', 'api.js', 'app.js']));
+  });
+
+  it('keeps CSS comments that appear before the first rule', () => {
+    expect(extractCss('/* theme */\nbody { margin: 0; }')).toContain('body { margin: 0; }');
+  });
+
+  it('parses the first balanced JSON object from a noisy plan', () => {
+    expect(extractJsonObject('Sure.\n{"name":"Orbit","tagline":"Tasks","features":["Add"],"palette":"blue"}\nThanks')).toMatchObject({
+      name: 'Orbit',
+      palette: 'blue',
+    });
+  });
+});
+
+describe('preview runtime', () => {
+  it('injects the error reporter once into preview HTML', () => {
+    const html = '<!DOCTYPE html><html><body><h1>Hi</h1></body></html>';
+    const once = injectPreviewRuntime(html);
+    expect(once).toContain('data-lurk-preview-runtime');
+    expect(once).toContain('window.LurkApp');
+    expect(injectPreviewRuntime(once)).toBe(once);
   });
 });
 
@@ -230,6 +278,24 @@ describe('frontend helpers', () => {
       { type: 'delta', text: 'Hi' },
       { type: 'done' },
     ]);
+    vi.unstubAllGlobals();
+  });
+
+  it('parses a trailing SSE frame that never received a blank line', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"done","text":"Ready"}'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
+    );
+    const events: Array<Record<string, unknown>> = [];
+    await streamSse('/api/test', { hello: 'world' }, (event) => events.push(event));
+    expect(events).toEqual([{ type: 'done', text: 'Ready' }]);
     vi.unstubAllGlobals();
   });
 

@@ -40,16 +40,22 @@ export async function streamSse(
     while ((boundary = buffer.indexOf('\n\n')) !== -1) {
       const packet = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
-      for (const line of packet.split('\n')) {
-        if (!line.startsWith('data:')) continue;
-        const raw = line.slice(5).trim();
-        if (!raw) continue;
-        try {
-          onEvent(JSON.parse(raw));
-        } catch {
-          // Ignore malformed keepalive or partial data.
-        }
-      }
+      emitSsePacket(packet, onEvent);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) emitSsePacket(buffer, onEvent);
+}
+
+function emitSsePacket(packet: string, onEvent: (event: SseEvent) => void): void {
+  for (const line of packet.split('\n')) {
+    if (!line.startsWith('data:')) continue;
+    const raw = line.slice(5).trim();
+    if (!raw) continue;
+    try {
+      onEvent(JSON.parse(raw));
+    } catch {
+      // Ignore malformed keepalive or partial data.
     }
   }
 }

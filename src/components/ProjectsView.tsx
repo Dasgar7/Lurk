@@ -58,7 +58,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({ projects, onOpen, on
           <div className="empty-state card">
             <div className="empty-icon"><FolderOpen size={26} /></div>
             <h2>{projects.length === 0 ? 'No projects yet' : 'No matching projects'}</h2>
-            <p className="muted">{projects.length === 0 ? 'Describe an app, website, tool, or game and Lurk will build it with GNX Smith.' : 'Try a different search word.'}</p>
+            <p className="muted">{projects.length === 0 ? 'Describe an app, website, tool, or game and Lurk will build it.' : 'Try a different search word.'}</p>
             {projects.length === 0 && (
               <button type="button" className="btn btn-primary" onClick={onNew}>
                 <Plus size={16} /> Build your first project
@@ -78,7 +78,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({ projects, onOpen, on
                     <span>·</span>
                     <span>{new Date(project.updatedAt).toLocaleDateString()}</span>
                     <span>·</span>
-                    <span>GNX Smith</span>
+                    <span>Lurk</span>
                   </div>
                 </button>
                 <div className="project-actions">

@@ -22,12 +22,8 @@ import { streamSse } from '../utils/sse';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import type { EffectiveTheme } from '../utils/theme';
-import { ModelPicker } from './ModelPicker';
-
 interface HomeViewProps {
-  onBuild: (prompt: string, model: string) => void;
-  model: string;
-  onModelChange: (id: string) => void;
+  onBuild: (prompt: string) => void;
   onOpenProject: (project: Project) => void;
   onOpenProjects: () => void;
   recentProjects: Project[];
@@ -39,8 +35,6 @@ interface HomeViewProps {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onBuild,
-  model,
-  onModelChange,
   onOpenProject,
   onOpenProjects,
   recentProjects,
@@ -147,14 +141,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           } else if (event.type === 'done') {
             setAnswer((prev) => (prev ? { ...prev, text: typeof event.text === 'string' && event.text ? event.text : prev.text, streaming: false } : prev));
           } else if (event.type === 'error') {
-            setAnswer((prev) => (prev ? { ...prev, streaming: false, error: String(event.message || 'GNX Smith could not answer.') } : prev));
+            setAnswer((prev) => (prev ? { ...prev, streaming: false, error: String(event.message || 'Lurk could not answer.') } : prev));
           }
         },
         controller.signal
       );
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        setAnswer((prev) => (prev ? { ...prev, streaming: false, error: error instanceof Error ? error.message : 'Could not reach GNX Smith.' } : prev));
+        setAnswer((prev) => (prev ? { ...prev, streaming: false, error: error instanceof Error ? error.message : 'Could not reach Lurk.' } : prev));
       }
     }
   };
@@ -199,7 +193,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setPrompt('');
     setAttachments([]);
     setAttachNote('');
-    onBuild(text.slice(0, 16000), model);
+    if (attachments.length === 0 && isQuestionMessage(text)) {
+      if (!user) {
+        onSignIn();
+        return;
+      }
+      void askQuestion(text);
+      return;
+    }
+    onBuild(text.slice(0, 16000));
   };
 
   const stopAnswer = () => {
@@ -252,7 +254,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </div>
         <div className="drawer-foot">
-          <button type="button" className="drawer-link" onClick={() => (user ? onOpenAccount() : onSignIn())}>
+          <button type="button" className="drawer-link" onClick={() => { setDrawerOpen(false); user ? onOpenAccount() : onSignIn(); }}>
             <span className="avatar avatar-sm">{user?.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={15} />}</span>
             <span className="truncate">{user ? (user.displayName || 'Account') : 'Sign in'}</span>
           </button>
@@ -297,7 +299,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             }}
           >
             <img src="/genex-swirl.png" alt="" width={20} height={20} className="pill-logo" />
-            <span>GNX Smith is here</span>
+            <span>Lurk is ready</span>
             <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
           </button>
           <h1 className={ready ? 'fade-title' : ''}>The best AI for your work</h1>
@@ -318,7 +320,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 submit();
               }
@@ -368,7 +370,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }}
             />
             <div className="composer-actions">
-              <ModelPicker model={model} onChange={onModelChange} compact />
               <button
                 type="button"
                 className={`mic-btn ${dictation.listening ? 'listening' : ''}`}
@@ -401,7 +402,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {answer && (
           <section className="home-answer card">
             <div className="home-answer-head">
-              <span className="badge">GNX Smith</span>
+              <span className="badge">Lurk</span>
               <span className="muted small truncate">{answer.question}</span>
             </div>
             {answer.text ? (
@@ -411,7 +412,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               />
             ) : (
               <div className="thinking-line">
-                <span className="pulse-dot" /> GNX Smith is thinking…
+                <span className="pulse-dot" /> Thinking...
               </div>
             )}
             {answer.error && <div className="notice notice-error">{answer.error}</div>}

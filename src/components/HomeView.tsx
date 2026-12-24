@@ -23,6 +23,8 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import { UserAvatar } from './UserAvatar';
 import { SmithIntroModal } from './SmithIntroModal';
+import { SiteFooter } from './SiteFooter';
+import { HOME_PUBLIC_DESCRIPTION } from '../legal/copy';
 import type { EffectiveTheme } from '../utils/theme';
 interface HomeViewProps {
   onBuild: (prompt: string) => void;
@@ -253,6 +255,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
           </button>
           <h1>The best AI for your work</h1>
+          <p className="hero-sub">{HOME_PUBLIC_DESCRIPTION}</p>
         </div>
 
         <form
@@ -384,6 +387,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         )}
       </main>
+
+      <SiteFooter className="home-footer" />
 
       {smithIntroOpen && (
         <SmithIntroModal

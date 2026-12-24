@@ -6,7 +6,8 @@ import { WorkspaceView } from './components/WorkspaceView';
 import { AccountMenu } from './components/AccountMenu';
 import { AuthModal } from './components/AuthModal';
 import { AuthPage } from './auth/AuthPage';
-import { AUTH_NAVIGATE_EVENT, isAuthPath } from './auth/routing';
+import { AUTH_NAVIGATE_EVENT, isAuthPath, legalPageKind } from './auth/routing';
+import { LegalPage } from './legal/LegalPage';
 import { apiJson } from './utils/sse';
 import { cancelJob, clearRememberedJob, findActiveJob, followAgentJob, readRememberedJob } from './utils/jobs';
 import { titleFromPrompt } from './utils/intent';
@@ -753,6 +754,16 @@ const LurkApp: React.FC = () => {
     return (
       <div className="app-shell auth-shell">
         <AuthPage effectiveTheme={effectiveTheme} onToggleTheme={toggleTheme} />
+        {toast && <div className="toast" role="status">{toast}</div>}
+      </div>
+    );
+  }
+
+  const legalKind = legalPageKind(path);
+  if (legalKind) {
+    return (
+      <div className="app-shell legal-shell">
+        <LegalPage kind={legalKind} />
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
     );

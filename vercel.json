@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/genex/auth/google/callback",
+      "destination": "https://lurk-backend-od55.onrender.com/api/genex/auth/google/callback"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://lurk-backend-od55.onrender.com/api/:path*"
     },

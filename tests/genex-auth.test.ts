@@ -27,6 +27,12 @@ const ENV_KEYS = [
   'WORTER_TOKEN_URL',
   'WORTER_USERINFO_URL',
   'LURK_DATA_DIR',
+  'GENEX_OAUTH_CALLBACK_URL',
+  'PUBLIC_APP_ORIGIN',
+  'APP_URL',
+  'GOOGLE_REDIRECT_URI',
+  'GENEX_AUTH_BASE_URL',
+  'RENDER_EXTERNAL_URL',
 ];
 
 let tempDir = '';
@@ -125,6 +131,73 @@ describe('Genex providers', () => {
     expect(providers.find((provider) => provider.id === 'facebook')?.enabled).toBe(true);
     expect(providers.find((provider) => provider.id === 'telegram')?.enabled).toBe(true);
     expect(providers.find((provider) => provider.id === 'worter')?.enabled).toBe(false);
+  });
+});
+
+function fakeReq(headers: Record<string, string>): { headers: Record<string, string>; protocol: string; secure: boolean } {
+  return { headers, protocol: 'https', secure: true };
+}
+
+describe('Google OAuth callback URL', () => {
+  it('uses the Vercel callback when the request comes through lurk-vibe.vercel.app', async () => {
+    const { googleOAuthRedirectUri } = await import('../server/genexAuth');
+    expect(
+      googleOAuthRedirectUri(
+        fakeReq({
+          host: 'lurk-backend-od55.onrender.com',
+          'x-forwarded-host': 'lurk-vibe.vercel.app',
+        }) as any
+      )
+    ).toBe('https://lurk-vibe.vercel.app/api/genex/auth/google/callback');
+  });
+
+  it('uses PUBLIC_APP_ORIGIN, APP_URL, or GENEX_OAUTH_CALLBACK_URL for the Vercel callback', async () => {
+    process.env.PUBLIC_APP_ORIGIN = 'https://lurk-vibe.vercel.app';
+    let auth = await import('../server/genexAuth');
+    expect(
+      auth.googleOAuthRedirectUri(
+        fakeReq({
+          host: 'lurk-backend-od55.onrender.com',
+          'x-forwarded-host': 'lurk-vibe.vercel.app',
+        }) as any
+      )
+    ).toBe('https://lurk-vibe.vercel.app/api/genex/auth/google/callback');
+
+    vi.resetModules();
+    delete process.env.PUBLIC_APP_ORIGIN;
+    process.env.APP_URL = 'https://lurk-vibe.vercel.app';
+    auth = await import('../server/genexAuth');
+    expect(auth.googleOAuthRedirectUri(fakeReq({ host: 'example.internal' }) as any)).toBe(
+      'https://lurk-vibe.vercel.app/api/genex/auth/google/callback'
+    );
+
+    vi.resetModules();
+    process.env.GENEX_OAUTH_CALLBACK_URL = 'https://lurk-vibe.vercel.app/api/genex/auth/google/callback';
+    auth = await import('../server/genexAuth');
+    expect(
+      auth.googleOAuthRedirectUri(
+        fakeReq({
+          host: 'lurk-backend-od55.onrender.com',
+          'x-forwarded-host': 'lurk-vibe.vercel.app',
+        }) as any
+      )
+    ).toBe('https://lurk-vibe.vercel.app/api/genex/auth/google/callback');
+  });
+
+  it('keeps the Render callback when the backend is hit directly', async () => {
+    process.env.GENEX_AUTH_BASE_URL = 'https://lurk-backend-od55.onrender.com';
+    process.env.APP_URL = 'https://lurk-vibe.vercel.app';
+    const { googleOAuthRedirectUri } = await import('../server/genexAuth');
+    expect(googleOAuthRedirectUri(fakeReq({ host: 'lurk-backend-od55.onrender.com' }) as any)).toBe(
+      'https://lurk-backend-od55.onrender.com/api/genex/auth/google/callback'
+    );
+  });
+
+  it('keeps a local callback on localhost', async () => {
+    const { googleOAuthRedirectUri } = await import('../server/genexAuth');
+    expect(googleOAuthRedirectUri(fakeReq({ host: 'localhost:3000' }) as any)).toBe(
+      'https://localhost:3000/api/genex/auth/google/callback'
+    );
   });
 });
 

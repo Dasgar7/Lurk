@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
-import { Check, LogOut, Monitor, Moon, ShieldCheck, Sun, UserRound, X } from 'lucide-react';
+import { Check, LogOut, Monitor, Moon, ShieldCheck, Sun, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { ThemePreference } from '../utils/theme';
+import { UserAvatar } from './UserAvatar';
 
 interface AccountMenuProps {
   onClose: () => void;
@@ -38,7 +39,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ onClose, themePreferen
 
         <div className="account-profile">
           <div className="avatar avatar-lg">
-            {user?.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={22} />}
+            <UserAvatar src={user?.photoURL} fallbackSize={22} />
           </div>
           <div className="grow">
             <div className="strong">{user?.displayName || 'Lurk builder'}</div>

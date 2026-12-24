@@ -21,6 +21,8 @@ import { isQuestionMessage } from '../utils/intent';
 import { streamSse } from '../utils/sse';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
+import { UserAvatar } from './UserAvatar';
+import { SmithIntroModal } from './SmithIntroModal';
 import type { EffectiveTheme } from '../utils/theme';
 interface HomeViewProps {
   onBuild: (prompt: string) => void;
@@ -48,60 +50,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [answer, setAnswer] = useState<{ question: string; text: string; streaming: boolean; error?: string } | null>(null);
   const [editSnippet, setEditSnippet] = useState<{ code: string; language: string } | null>(null);
-  const [ready, setReady] = useState(false);
+  const [smithIntroOpen, setSmithIntroOpen] = useState(false);
   const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
   const [attachNote, setAttachNote] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const readyRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    if (!ready) return;
-    const el = readyRef.current;
-    if (!el) return;
-    const text = 'You are all set. Now describe your project.';
-    el.textContent = '';
-    let i = 0;
-    text.split(' ').forEach((word) => {
-      const w = document.createElement('span');
-      w.className = 'w';
-      [...word].forEach((ch) => {
-        const c = document.createElement('span');
-        c.className = 'c';
-        c.textContent = ch;
-        const R = (n: number) => (Math.random() * 2 - 1) * n;
-        c.style.cssText = `--x:${R(300)}px;--y:${R(500)}px;--r:${R(540)}deg;--d:${i * 0.035}s;--i:${i++}`;
-        w.appendChild(c);
-      });
-      el.appendChild(w);
-      el.appendChild(document.createTextNode(' '));
-    });
-    const burst = () => {
-      for (let k = 0; k < 28; k++) {
-        const sp = document.createElement('i');
-        sp.className = 'spark';
-        el.appendChild(sp);
-        const a = Math.random() * Math.PI * 2;
-        const d = 80 + Math.random() * 180;
-        sp.animate(
-          [
-            { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
-            { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(0)`, opacity: 0 },
-          ],
-          { duration: 900 + Math.random() * 600, easing: 'cubic-bezier(.1,.8,.3,1)' },
-        ).onfinish = () => sp.remove();
-      }
-    };
-    const glitch = () => {
-      el.classList.add('glitch');
-      burst();
-      window.setTimeout(() => el.classList.remove('glitch'), 700);
-    };
-    const firstTimer = window.setTimeout(glitch, i * 35 + 900);
-    return () => {
-      window.clearTimeout(firstTimer);
-    };
-  }, [ready]);
   const answerAbortRef = useRef<AbortController | null>(null);
   const dictation = useDictation(prompt, setPrompt);
 
@@ -255,7 +208,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
         <div className="drawer-foot">
           <button type="button" className="drawer-link" onClick={() => { setDrawerOpen(false); user ? onOpenAccount() : onSignIn(); }}>
-            <span className="avatar avatar-sm">{user?.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={15} />}</span>
+            <span className="avatar avatar-sm"><UserAvatar src={user?.photoURL} fallbackSize={15} /></span>
             <span className="truncate">{user ? (user.displayName || 'Account') : 'Sign in'}</span>
           </button>
           <button type="button" className="icon-btn" onClick={onToggleTheme} aria-label={effectiveTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title="Switch theme">
@@ -275,7 +228,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button type="button" className={`account-pill ${user ? 'signed-in' : ''}`} onClick={() => (user ? onOpenAccount() : onSignIn())}>
             {user ? (
               <>
-                <span className="avatar avatar-sm">{user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={14} />}</span>
+                <span className="avatar avatar-sm"><UserAvatar src={user.photoURL} fallbackSize={14} /></span>
                 <span className="account-pill-name">{user.displayName || 'Account'}</span>
               </>
             ) : (
@@ -292,20 +245,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="home-hero studio-hero">
           <button
             type="button"
-            className={`smith-pill ${ready ? 'celebrate' : ''}`}
-            onClick={() => {
-              setReady(true);
-              window.setTimeout(() => textareaRef.current?.focus(), 900);
-            }}
+            className="smith-pill"
+            onClick={() => setSmithIntroOpen(true)}
           >
             <img src="/genex-swirl.png" alt="" width={20} height={20} className="pill-logo" />
-            <span>Lurk is ready</span>
+            <span>GNX Smith is here</span>
             <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
           </button>
-          <h1 className={ready ? 'fade-title' : ''}>The best AI for your work</h1>
-          {ready && (
-            <h2 className="ready-note crazy" role="status" ref={readyRef}>You are all set. Now describe your project.</h2>
-          )}
+          <h1>The best AI for your work</h1>
         </div>
 
         <form
@@ -437,6 +384,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         )}
       </main>
+
+      {smithIntroOpen && (
+        <SmithIntroModal
+          onClose={() => setSmithIntroOpen(false)}
+          onStartBuilding={() => {
+            setSmithIntroOpen(false);
+            window.requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+        />
+      )}
 
       {editSnippet && (
         <CodeEditModal

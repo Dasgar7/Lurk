@@ -275,8 +275,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }
             }}
             rows={2}
-            placeholder="Describe your app idea"
-            aria-label="Describe your app idea"
+            placeholder="Describe your app..."
+            aria-label="Describe your app..."
             className="composer-input"
           />
           {attachments.length > 0 && (

@@ -19,6 +19,8 @@ describe('Public legal pages', () => {
     expect(page).toContain('Privacy Policy');
     expect(page).toContain('Genex');
     expect(page).toContain('Lurk');
+    expect(page).toContain('Zen');
+    expect(page).toContain('Worter');
     expect(page).toContain('https://lurk-vibe.vercel.app');
     expect(page).toContain('Your name');
     expect(page).toContain('Your email address');
@@ -26,17 +28,36 @@ describe('Public legal pages', () => {
     expect(page).toContain('Create your Genex account');
     expect(page).toContain('Authenticate you');
     expect(page).toContain('Display your profile across Genex apps');
-    expect(page).toContain('do not sell Google user data');
+    expect(page).toContain('does not sell Google user data');
     expect(page).toContain('account deletion');
+    expect(page).toContain('shared Genex account');
     expect(page).toContain('GENEX_CONTACT_EMAIL');
+    expect(page).not.toMatch(/Gen X/);
     expect(read('src/legal/copy.ts')).toContain('dasgari769@gmail.com');
   });
 
-  it('names Genex and Lurk on the terms page', () => {
+  it('names Genex, Lurk, Zen, and Worter on the terms page', () => {
     const page = read('src/legal/LegalPage.tsx');
     expect(page).toContain('Terms of Service');
-    expect(page).toContain('These Terms of Service govern your use of <strong>Lurk</strong>');
+    expect(page).toContain('These Terms of Service govern your use of <strong>Genex</strong>');
     expect(page).toContain('Genex');
+    expect(page).toContain('Lurk');
+    expect(page).toContain('Zen');
+    expect(page).toContain('Worter');
+    expect(page).toContain('https://lurk-vibe.vercel.app');
+    expect(page).toContain('shared Genex account');
+    expect(page).not.toMatch(/Gen X/);
+  });
+
+  it('styles privacy and terms with the Genex green theme', () => {
+    const css = read('src/index.css');
+    const page = read('src/legal/LegalPage.tsx');
+    expect(page).toContain('/genex-swirl.png');
+    expect(page).toContain('legal-apps');
+    expect(css).toContain('--legal-green: #0db14b');
+    expect(css).toContain('--legal-green-bright: #2fd178');
+    expect(css).toContain('.legal-apps span');
+    expect(css).toContain('.legal-copy a { color: var(--legal-green-bright); }');
   });
 
   it('links privacy and terms from the public homepage and login page', () => {
@@ -62,6 +83,8 @@ describe('Public legal pages', () => {
     expect(home).not.toContain('The best AI for your work');
     expect(home).not.toContain('HOME_PUBLIC_DESCRIPTION');
     expect(home).not.toContain('Lurk is a Genex app published at');
+    expect(home).toContain('placeholder="Describe your app..."');
+    expect(home).not.toContain('Describe your app idea');
   });
 });
 

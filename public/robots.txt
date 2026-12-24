@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://lurk-vibe.vercel.app/sitemap.xml

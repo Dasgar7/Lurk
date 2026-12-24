@@ -1,6 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  SMITH_STORY_HOLD_MS,
+  SMITH_STORY_SLIDE_MS,
+  SMITH_STORY_VIDEO_FALLBACK_MS,
+  smithStoryCanSyncVideo,
+  smithStorySegmentFill,
+  smithStoryShouldAutoAdvance,
+  smithStoryTimerProgress,
+  smithStoryVideoProgress,
+} from '../src/utils/smithStoryProgress';
 
 const INTRO_COPY =
   'We are introducing GNX Smith, our first, fastest and cheapest model. Good for everyday tasks and questions.';
@@ -51,5 +61,90 @@ describe('GNX Smith intro modal', () => {
     expect(modal).toContain('ArrowLeft');
     expect(modal).toContain('Previous slide');
     expect(modal).toContain('Next slide');
+  });
+
+  it('uses Instagram Stories progress, auto-advance, and tap-to-pause wiring', () => {
+    const modal = fs.readFileSync(path.join(process.cwd(), 'src/components/SmithIntroModal.tsx'), 'utf8');
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/index.css'), 'utf8');
+    expect(modal).not.toMatch(/<video[\s\S]*?\sloop[\s>]/);
+    expect(modal).toContain('video.loop = false');
+    expect(modal).toContain('requestAnimationFrame');
+    expect(modal).toContain('timeupdate');
+    expect(modal).toContain('SMITH_STORY_SLIDE_MS');
+    expect(modal).toContain('SMITH_STORY_VIDEO_FALLBACK_MS');
+    expect(modal).toContain('smithStoryShouldAutoAdvance');
+    expect(modal).toContain('setHoldPaused(true)');
+    expect(modal).toContain('toggleUserPaused');
+    expect(modal).toContain('smith-story-hit-pause');
+    expect(modal).toContain('Pause launch video');
+    expect(modal).toContain('Play launch video');
+    expect(modal).toContain('Pause or resume launch video');
+    expect(modal).toContain('smith-intro-play');
+    expect(modal).toContain('video.currentTime = 0');
+    expect(css).toMatch(/\.smith-story-progress\s*\{[^}]*left:\s*10px/);
+    expect(css).toMatch(/\.smith-story-progress\s*\{[^}]*right:\s*10px/);
+    expect(css).toMatch(/\.smith-intro-close\s*\{[^}]*top:\s*22px/);
+    expect(css).toMatch(/\.smith-story-segment-fill\s*\{[^}]*background:\s*#2fd178/);
+    expect(css).toMatch(/\.smith-story-card\.is-video \.smith-story-hit-prev\s*\{[^}]*width:\s*22%/);
+    expect(css).toMatch(/\.smith-story-hit-pause\s*\{[^}]*width:\s*56%/);
+  });
+});
+
+describe('GNX Smith story progress', () => {
+  it('fills past slides, empties future slides, and tracks the active fill', () => {
+    expect(smithStorySegmentFill(0, 1, 0.4)).toBe(1);
+    expect(smithStorySegmentFill(1, 1, 0.4)).toBe(0.4);
+    expect(smithStorySegmentFill(2, 1, 0.4)).toBe(0);
+    expect(smithStorySegmentFill(1, 1, 1.8)).toBe(1);
+  });
+
+  it('syncs launch-video fill to playback and falls back when duration is missing', () => {
+    expect(smithStoryVideoProgress(2.5, 10)).toBe(0.25);
+    expect(smithStoryVideoProgress(10, 10)).toBe(1);
+    expect(smithStoryVideoProgress(1, Number.NaN)).toBeNull();
+    expect(smithStoryVideoProgress(1, 0)).toBeNull();
+    expect(SMITH_STORY_VIDEO_FALLBACK_MS).toBe(10_000);
+    expect(smithStoryTimerProgress(5_000, SMITH_STORY_VIDEO_FALLBACK_MS)).toBe(0.5);
+    expect(
+      smithStoryCanSyncVideo({
+        duration: 10,
+        currentTime: 1.2,
+        started: true,
+        ended: false,
+        paused: false,
+        playbackBlocked: false,
+      })
+    ).toBe(true);
+    expect(
+      smithStoryCanSyncVideo({
+        duration: Number.NaN,
+        currentTime: 0,
+        started: false,
+        ended: false,
+        paused: false,
+        playbackBlocked: false,
+      })
+    ).toBe(false);
+    expect(
+      smithStoryCanSyncVideo({
+        duration: 10,
+        currentTime: 0,
+        started: false,
+        ended: false,
+        paused: false,
+        playbackBlocked: true,
+      })
+    ).toBe(false);
+  });
+
+  it('auto-advances timed slides after 5.5s and holds the last slide at 100%', () => {
+    expect(SMITH_STORY_SLIDE_MS).toBe(5_500);
+    expect(SMITH_STORY_HOLD_MS).toBeGreaterThan(100);
+    expect(smithStoryTimerProgress(2_750, SMITH_STORY_SLIDE_MS)).toBe(0.5);
+    expect(smithStoryTimerProgress(5_500, SMITH_STORY_SLIDE_MS)).toBe(1);
+    expect(smithStoryShouldAutoAdvance(1, 0, 2)).toBe(true);
+    expect(smithStoryShouldAutoAdvance(1, 1, 2)).toBe(true);
+    expect(smithStoryShouldAutoAdvance(1, 2, 2)).toBe(false);
+    expect(smithStoryShouldAutoAdvance(0.99, 1, 2)).toBe(false);
   });
 });

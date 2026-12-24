@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HOME_PUBLIC_DESCRIPTION } from '../src/legal/copy';
 
 function read(rel: string): string {
   return fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
@@ -45,13 +44,10 @@ describe('Public legal pages', () => {
     const login = read('src/auth/AuthPage.tsx');
     const footer = read('src/components/SiteFooter.tsx');
     expect(home).toContain('<SiteFooter className="home-footer" />');
-    expect(home).toContain('HOME_PUBLIC_DESCRIPTION');
     expect(home).toContain('GNX Smith is here');
     expect(login).toContain('<SiteFooter className="auth-footer" />');
     expect(footer).toContain('href="/privacy"');
     expect(footer).toContain('href="/terms"');
-    expect(HOME_PUBLIC_DESCRIPTION).toMatch(/Lurk is a Genex app/);
-    expect(HOME_PUBLIC_DESCRIPTION).toContain('https://lurk-vibe.vercel.app');
   });
 
   it('keeps the homepage public and does not send signed-out visitors to login', () => {
@@ -60,7 +56,12 @@ describe('Public legal pages', () => {
     expect(app).not.toMatch(/if \(!user\)[^{]*openAuthPage/);
     expect(app).not.toContain("navigateTo('/login')");
     const home = read('src/components/HomeView.tsx');
-    expect(home).toContain('The best AI for your work');
+    expect(home).toContain('What are we building today?');
+    expect(home).toContain('What are we building today, ${username}?');
+    expect(home).toContain('user?.displayName?.trim()');
+    expect(home).not.toContain('The best AI for your work');
+    expect(home).not.toContain('HOME_PUBLIC_DESCRIPTION');
+    expect(home).not.toContain('Lurk is a Genex app published at');
   });
 });
 

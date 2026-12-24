@@ -1,7 +1,8 @@
 import vm from 'node:vm';
 import { callGnxSmith, removeLeadingRefusal, type SmithMessage } from './gnxSmithClient';
-import { fallbackChain, findModel } from './models';
+import { fallbackChain, routeModels, markModelFailure, markModelSuccess, type ModelTask } from './modelRouter';
 import type { Archetype, FileLanguage, ProjectFile, ProjectSpec } from './projects';
+import { brandFilesForSpec, ensureHtmlBrandTags } from '../src/utils/brandAssets';
 
 export type Palette = ProjectSpec['palette'];
 export type ProjectKind = 'game' | 'website' | 'app';
@@ -42,9 +43,10 @@ export function projectKind(archetype: Archetype): ProjectKind {
 
 export function filesForSpec(spec: ProjectSpec): string[] {
   const kind = projectKind(spec.archetype);
-  if (kind === 'game') return ['index.html', 'styles.css', 'game.js', 'app.js', 'README.md'];
-  if (kind === 'website') return ['index.html', 'styles.css', 'app.js', 'README.md'];
-  return ['index.html', 'styles.css', 'store.js', 'api.js', 'app.js', 'README.md'];
+  const brand = ['favicon.svg', 'icon.svg', 'og-image.svg'];
+  if (kind === 'game') return ['index.html', 'styles.css', 'game.js', 'app.js', ...brand, 'README.md'];
+  if (kind === 'website') return ['index.html', 'styles.css', 'app.js', ...brand, 'README.md'];
+  return ['index.html', 'styles.css', 'store.js', 'api.js', 'app.js', ...brand, 'README.md'];
 }
 
 function languageForPath(filePath: string): FileLanguage {
@@ -69,12 +71,13 @@ function scriptTagsFor(paths: string[]): string {
     .join('\n');
 }
 
-export function ensureHtmlAssets(html: string, files: string[]): string {
+export function ensureHtmlAssets(html: string, files: string[], spec?: Pick<ProjectSpec, 'name' | 'tagline' | 'prompt'>): string {
   let text = html;
   if (/<html[\s>]/i.test(text) && !/href=["']styles\.css["']/i.test(text)) {
     if (/<\/head\s*>/i.test(text)) text = text.replace(/<\/head\s*>/i, '  <link rel="stylesheet" href="styles.css">\n</head>');
     else text = text.replace(/<html([^>]*)>/i, '<html$1>\n<head>\n  <link rel="stylesheet" href="styles.css">\n</head>');
   }
+  text = ensureHtmlBrandTags(text, spec || { name: 'App', tagline: '', prompt: '' });
   const jsFiles = files.filter((filePath) => filePath.endsWith('.js'));
   for (const filePath of jsFiles) {
     const pattern = new RegExp(`src=["']${filePath.replace('.', '\\.')}["']`, 'i');
@@ -224,34 +227,35 @@ function fallbackName(prompt: string): string {
 
 export interface SmithFileCallbacks {
   model?: string;
+  task?: ModelTask;
   signal?: AbortSignal;
   onNote?: (note: string) => void;
   onDelta?: (delta: string) => void;
 }
 
 const BASE_RULES = [
-  'You are GNX Smith, the coding model inside Lurk.',
-  'You write complete, production-quality, self-contained web code: plain HTML, CSS and JavaScript only.',
-  'No frameworks, no libraries, no CDN links, no build step, no external images or fonts.',
+  'You are the coding engine inside Lurk.',
+  'You write complete, production-quality multi-file web projects.',
+  'Choose the design system, palette, typography, layout, motion, and aesthetic specifically for what the user asked for. Do not reuse a generic violet theme.',
+  'Prefer plain HTML, CSS, and JavaScript. Three.js from a CDN is allowed when the user asks for 3D or WebGL.',
+  'Use window.LurkApp for db, kv, and auth. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs.',
   'Reply with ONLY the file content. No explanation. No markdown code fences.',
 ].join(' ');
 
 async function askSmith(
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
 ): Promise<string> {
-  const chain = fallbackChain(options.model);
+  const chain = routeModels(options.task || 'code');
+  const fallback = chain.length ? chain : fallbackChain();
   let lastError: unknown;
   const skipped = new Set<string>();
-  for (let i = 0; i < chain.length; i++) {
-    const id = chain[i];
+  for (let i = 0; i < fallback.length; i++) {
+    const id = fallback[i];
     if (skipped.has(id)) continue;
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (i > 0) {
-      const label = findModel(id).label;
-      options.onNote?.(`${i === 1 && options.model && options.model !== 'gnx-smith' ? 'That model did not answer. ' : ''}Trying ${label} now…`);
-    }
+    if (i > 0) options.onNote?.('Trying another free model…');
     try {
       const result = await callGnxSmith(messages, {
         model: id,
@@ -264,24 +268,27 @@ async function askSmith(
         signal: options.signal,
       });
       const text = removeLeadingRefusal(result.text || '').trim();
-      if (!text) throw new Error(`${findModel(id).label} returned an empty answer.`);
+      if (!text) throw new Error('The model returned an empty answer.');
+      markModelSuccess(id);
       return text;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
-      if (/\b429\b/.test(message) && id.startsWith('ovh-')) {
-        for (const other of chain) {
+      const status = /\b429\b/.test(message) ? 429 : /\b5\d\d\b/.test(message) ? 503 : undefined;
+      markModelFailure(id, status);
+      if (status === 429 && id.startsWith('ovh-')) {
+        for (const other of fallback) {
           if (other.startsWith('ovh-')) skipped.add(other);
         }
-        options.onNote?.('The free fallback models are rate-limited. Trying the next available model…');
+        options.onNote?.('A free model is busy. Trying the next available model…');
       }
     }
   }
-  const primary = chain[0];
+  const primary = fallback[0];
   if (primary) {
     try {
-      options.onNote?.(`Trying ${findModel(primary).label} once more…`);
+      options.onNote?.('Trying again…');
       const result = await callGnxSmith(messages, {
         model: primary,
         maxTokens: options.maxTokens,
@@ -293,13 +300,17 @@ async function askSmith(
         signal: options.signal,
       });
       const text = removeLeadingRefusal(result.text || '').trim();
-      if (text) return text;
+      if (text) {
+        markModelSuccess(primary);
+        return text;
+      }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       lastError = error;
+      markModelFailure(primary);
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('No model answered. Try again in a moment.');
+  throw lastError instanceof Error ? lastError : new Error('Lurk could not finish this step. Try again in a moment.');
 }
 
 function specFromParsed(prompt: string, parsed: any): ProjectSpec {
@@ -313,7 +324,7 @@ function specFromParsed(prompt: string, parsed: any): ProjectSpec {
   return {
     archetype,
     name,
-    tagline: tagline || `${name}, built with GNX Smith.`,
+    tagline: tagline || `${name}, built with Lurk.`,
     prompt,
     palette,
     primary: pal.primary,
@@ -335,12 +346,12 @@ export async function planWithSmith(
   prompt: string,
   options: { model?: string; signal?: AbortSignal; onNote?: (note: string) => void } = {}
 ): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
-  options.onNote?.('GNX Smith is reading your idea and planning the project…');
+  options.onNote?.('Thinking...');
   const request: SmithMessage[] = [
     {
       role: 'system',
       content:
-        'You are GNX Smith, the planning brain of Lurk. Read the user idea and plan a complete app, game, or website. Reply with ONE JSON object only, no markdown: {"name":"Short App Name","tagline":"One clear sentence about the project.","features":["feature one","feature two","feature three","feature four"],"palette":"violet"}',
+        'You are the planning engine of Lurk. Read the user idea and plan a complete app, game, or website. Choose a design direction that fits the request. Reply with ONE JSON object only, no markdown: {"name":"Short App Name","tagline":"One clear sentence about the project.","features":["feature one","feature two","feature three","feature four"],"palette":"custom"}',
     },
     { role: 'user', content: prompt.slice(0, 1600) },
   ];
@@ -348,17 +359,17 @@ export async function planWithSmith(
   let modelUsed = true;
   try {
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-      const raw = await askSmith(request, { model: options.model, maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
+      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
       parsed = extractJsonObject(raw);
       if (!parsed && attempt === 1) {
-        options.onNote?.('GNX Smith is rewriting its plan…');
+        options.onNote?.('Rewriting the plan…');
         request.push({ role: 'assistant', content: raw.slice(0, 300) });
         request.push({ role: 'user', content: 'That was not valid JSON. Reply with ONLY one JSON object: {"name":"...","tagline":"...","features":["..."],"palette":"violet"}.' });
       }
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    options.onNote?.('GNX Smith could not finish planning, so Lurk is using a local plan.');
+    options.onNote?.('Planning fell back to a local plan so the build can continue.');
     modelUsed = false;
   }
   if (!parsed || typeof parsed !== 'object') {
@@ -377,7 +388,7 @@ export interface FileGenResult {
 function htmlAssetRules(spec: ProjectSpec): string {
   const files = filesForSpec(spec).filter((filePath) => filePath.endsWith('.js'));
   return [
-    '- In <head>: <meta charset="UTF-8">, <meta name="viewport" content="width=device-width, initial-scale=1.0">, a real <title>, and <link rel="stylesheet" href="styles.css">.',
+    '- In <head>: <meta charset="UTF-8">, <meta name="viewport" content="width=device-width, initial-scale=1.0">, a real <title>, <link rel="stylesheet" href="styles.css">, <link rel="icon" href="favicon.svg" type="image/svg+xml">, <link rel="apple-touch-icon" href="icon.svg">, and Open Graph tags for og:title, og:description, og:image=og-image.svg, twitter:card=summary_large_image, and twitter:image=og-image.svg.',
     `- Just before </body>, load these scripts in this order:\n${scriptTagsFor(files)}`,
     '- Do not write CSS or JavaScript inside index.html except those links.',
   ].join('\n');
@@ -401,7 +412,7 @@ function kindHtmlRules(spec: ProjectSpec): string {
   }
   return [
     '- Build a complete product UI: header, main workspace, forms, lists, empty states, and status messages.',
-    '- Include auth-ready structure: a signed-out panel and a signed-in workspace, even if auth is local demo state.',
+    '- Include auth-ready structure: a signed-out panel and a signed-in workspace. Use window.LurkApp.auth for register, login, me, and logout.',
     '- Every button, input, list, and panel that JavaScript needs must have a simple id.',
   ].join('\n');
 }
@@ -433,10 +444,10 @@ function cssPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
   const kind = projectKind(plan.archetype);
   const extra =
     kind === 'game'
-      ? '- Make the canvas and HUD look like a polished arcade game. Keep the playfield sharp on phones.'
+      ? '- Design the canvas, HUD, lighting, and motion to match the game the user asked for. Keep the playfield sharp on phones. Support smooth animation and, when requested, a 3D WebGL scene.'
       : kind === 'website'
-        ? '- Use distinctive typography with system font stacks, generous spacing, a strong hero, and subtle CSS animations or transitions.'
-        : '- Use a clean product layout, clear hierarchy, comfortable tap targets, and visible focus states.';
+        ? '- Invent a distinctive visual system for this site: typography, spacing, hero, and motion that fit the subject. Do not fall back to a generic template look.'
+        : '- Design a product UI that fits this app. Choose hierarchy, tap targets, and focus states that match the requested aesthetic.';
   return [
     { role: 'system', content: BASE_RULES },
     {
@@ -445,13 +456,14 @@ function cssPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
 
 Project name: ${plan.name}
 Kind: ${kind}
-Colors: primary ${plan.primary}, accent ${plan.accent}
+What the user asked for: ${plan.prompt.slice(0, 900)}
 The HTML of the project is:
 ${html.slice(0, 7000)}
 
 Rules for styles.css:
-- Plain CSS only. No @import, no external URLs, no preprocessor syntax.
-- Use the colors above, strong contrast, and a finished visual design. No unstyled browser defaults.
+- Plain CSS only. No preprocessor syntax.
+- Choose colors, type, spacing, and motion that fit this specific project. Do not apply a default violet theme.
+- Use strong contrast and a finished visual design. No unstyled browser defaults.
 - It must look excellent on desktop, tablet, and phone. No horizontal scrolling.
 - Style every class and id that appears in the HTML.
 ${extra}
@@ -477,8 +489,9 @@ ${html.slice(0, 3500)}
 
 Rules:
 - Plain browser JavaScript. No imports.
-- Define window.LurkStore with load(), save(data), and clear().
-- Persist JSON in localStorage under "${plan.storageKey}" inside try/catch.
+- If window.LurkApp is missing, define a localStorage fallback on window.LurkApp with db.list/get/create/update/remove, kv.get/set/del, and auth.register/login/me/logout. All of those methods must return Promises.
+- Define window.LurkStore with load(), save(data), and clear() that can still cache a snapshot under "${plan.storageKey}".
+- Prefer window.LurkApp for persistent multi-user data. Use localStorage only as the offline fallback.
 - If storage is empty, return a sensible default object for this app.
 - Reply with ONLY the complete store.js file.`,
       },
@@ -497,10 +510,10 @@ HTML:
 ${html.slice(0, 3500)}
 
 Rules:
-- Plain browser JavaScript. No imports. Use window.LurkStore if it exists.
-- Define window.LurkAPI with list(), get(id), create(item), update(id, patch), remove(id), and session helpers signIn(profile), signOut(), currentUser().
-- Keep all data in the store. Return copies, not live references.
-- Include auth-ready session state saved with the rest of the data.
+- Plain browser JavaScript. No imports. Use window.LurkApp when it exists, otherwise window.LurkStore.
+- Define window.LurkAPI with async list(), get(id), create(item), update(id, patch), remove(id), and session helpers signIn(profile), signOut(), currentUser(), register(profile).
+- Persist records with window.LurkApp.db against collection "items". Use window.LurkApp.auth for real register/login/me/logout.
+- Return copies, not live references. Every LurkAPI method must return a Promise.
 - Reply with ONLY the complete api.js file.`,
       },
     ];
@@ -520,8 +533,10 @@ Rules:
 - Plain browser JavaScript. No imports.
 - Define window.LurkGame with start(), pause(), restart(), and a 60 FPS requestAnimationFrame loop.
 - Read input from keyboard (arrows/WASD/space) and the on-screen touch controls in the HTML.
-- Draw on canvas#game. Keep score, high score, win/lose, and restart working.
-- Add simple Web Audio sound effects with OscillatorNode. Do not load audio files.
+- Draw on canvas#game or a WebGL canvas. Keep score, high score, win/lose, and restart working.
+- Use a real animation loop with delta time, smooth motion, and collision or physics when the game needs it.
+- Add Web Audio sound effects. Procedural audio is preferred.
+- If the user asked for 3D, build a Three.js scene with lighting, camera, and simple procedural models.
 - Only use element ids that exist in the HTML.
 - Reply with ONLY the complete game.js file.`,
     },
@@ -537,9 +552,9 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
       : kind === 'website'
         ? `- Add smooth section scrolling, a mobile nav toggle, and any interactive widgets the page needs.
 - Do not invent a fake backend. Keep the site fast and complete.`
-        : `- Use window.LurkAPI and window.LurkStore for all data. Render lists on load.
-- Support create, edit, delete, search or filter, empty states, and the local sign-in/sign-out flow.
-- Save with the storage key ${plan.storageKey}.`;
+        : `- Use window.LurkAPI, window.LurkStore, and window.LurkApp for all data. Render lists on load.
+- Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
+- Await every LurkAPI and LurkApp call. Save with the storage key ${plan.storageKey} only as an offline cache.`;
   return [
     { role: 'system', content: BASE_RULES },
     {
@@ -555,8 +570,8 @@ The HTML of the project is:
 ${html.slice(0, 7000)}
 
 Rules for app.js:
-- Plain browser JavaScript only. No imports, no require, no modules, no external libraries.
-- Use document.getElementById or querySelector, addEventListener, and localStorage through the store/API files when they exist.
+- Plain browser JavaScript. ES modules are allowed. Three.js is allowed for 3D scenes.
+- Use document.getElementById or querySelector, addEventListener, and window.LurkApp (with localStorage fallback) through the store/API files when they exist.
 - Every element id you use MUST exist in the HTML above.
 - The project must work straight away when the page loads.
 ${extraRules}
@@ -569,6 +584,49 @@ function collectIds(html: string): Set<string> {
   const ids = new Set<string>();
   for (const match of html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)) ids.add(match[1]);
   return ids;
+}
+
+export function normalizeProjectPath(filePath: string): string {
+  return String(filePath || '')
+    .replace(/\\/g, '/')
+    .replace(/^\.?\//, '')
+    .replace(/^\/+/, '');
+}
+
+export function isIgnoredHtmlRef(raw: string): boolean {
+  const value = String(raw || '').trim();
+  if (!value) return true;
+  if (/^https?:\/\//i.test(value)) return true;
+  if (value.startsWith('//')) return true;
+  if (/^data:/i.test(value)) return true;
+  if (value.startsWith('#')) return true;
+  if (value.startsWith('/api/')) return true;
+  return false;
+}
+
+export function localHtmlRefPath(raw: string): string | null {
+  const value = String(raw || '').trim();
+  if (isIgnoredHtmlRef(value)) return null;
+  const withoutHash = value.split('#')[0];
+  const withoutQuery = withoutHash.split('?')[0];
+  const cleaned = normalizeProjectPath(withoutQuery);
+  if (!cleaned || cleaned === '.' || cleaned.startsWith('..')) return cleaned || null;
+  return cleaned;
+}
+
+export function collectLocalHtmlRefs(html: string): string[] {
+  const refs: string[] = [];
+  const patterns = [
+    /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi,
+    /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi,
+  ];
+  for (const pattern of patterns) {
+    for (const match of html.matchAll(pattern)) {
+      const local = localHtmlRefPath(match[1]);
+      if (local && !refs.includes(local)) refs.push(local);
+    }
+  }
+  return refs;
 }
 
 function missingIds(js: string, ids: Set<string>): string[] {
@@ -618,6 +676,10 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       const pattern = new RegExp(`src=["']${file.path.replace('.', '\\.')}["']`);
       if (!pattern.test(content)) add('index.html', `index.html does not load ${file.path}.`);
     }
+    const knownPaths = new Set(files.map((file) => normalizeProjectPath(file.path)));
+    for (const ref of collectLocalHtmlRefs(content)) {
+      if (!knownPaths.has(ref)) add('index.html', `index.html references missing local file "${ref}".`);
+    }
     const withoutScripts = content.replace(/<script[\s\S]*?<\/script>/gi, '');
     const openDivs = (withoutScripts.match(/<div\b/g) || []).length;
     const closeDivs = (withoutScripts.match(/<\/div>/g) || []).length;
@@ -661,17 +723,21 @@ function readmeFor(spec: ProjectSpec, files: string[]): string {
   const descriptions: Record<string, string> = {
     'index.html': 'structure and accessible markup',
     'styles.css': 'responsive visual design',
-    'store.js': 'local persistence',
-    'api.js': 'in-app API and auth-ready session helpers',
+    'store.js': 'LurkApp persistence with a localStorage fallback',
+    'api.js': 'in-app API and LurkApp auth helpers',
     'game.js': 'game loop, input, drawing, and sound',
     'app.js': 'interface logic',
+    'favicon.svg': 'custom app icon',
+    'icon.svg': 'apple touch icon',
+    'og-image.svg': 'social preview image',
+    'og-image.png': 'social preview image',
     'README.md': 'project notes',
   };
   return `# ${spec.name}
 
 ${spec.tagline}
 
-Built with **Lurk** by **GNX Smith**. This is a complete ${kind} project. Every file was written by GNX Smith, checked, tested in a real browser, and repaired when a problem was found.
+Built with **Lurk**. This is a complete ${kind} project. Every file was written, checked, tested in a real browser, and repaired when a problem was found.
 
 ## Files
 
@@ -683,7 +749,11 @@ ${spec.features.map((feature) => `- ${feature}`).join('\n')}
 
 ## Run
 
-Open \`index.html\` in a browser, or use the Lurk preview. Data for apps is stored in the browser. There is no build step.
+Open \`index.html\` in a browser, or use the Lurk preview. In Lurk preview, apps can use the hosted \`/api/app\` backend. Exported copies fall back to localStorage. There is no build step.
+
+## Deploy
+
+This is a static site. Drag the folder onto Netlify Drop, or import it in Vercel as a static project with no build command and output directory \`.\`.
 `;
 }
 
@@ -703,7 +773,7 @@ function toProjectFiles(map: Map<string, string>, order: string[]): ProjectFile[
 
 function orderFromContents(contents: Map<string, string>, spec: ProjectSpec, keepExistingShape: boolean): string[] {
   if (!keepExistingShape) return filesForSpec(spec);
-  const preferred = ['index.html', 'styles.css', 'store.js', 'api.js', 'game.js', 'app.js', 'README.md'];
+  const preferred = ['index.html', 'styles.css', 'store.js', 'api.js', 'game.js', 'app.js', 'favicon.svg', 'icon.svg', 'og-image.svg', 'og-image.png', 'README.md'];
   const paths = preferred.filter((filePath) => contents.has(filePath) || filePath === 'README.md' || filePath === 'index.html' || filePath === 'styles.css' || filePath === 'app.js');
   for (const filePath of contents.keys()) {
     if (!paths.includes(filePath)) paths.push(filePath);
@@ -727,7 +797,62 @@ a{color:var(--accent)}ul{padding-left:18px}
 }
 
 function fallbackStore(plan: ProjectSpec): string {
-  return `window.LurkStore = {
+  return `(function () {
+  if (!window.LurkApp) {
+    var ns = ${JSON.stringify(plan.storageKey)};
+    function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; } catch (e) { return fallback; } }
+    function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+    window.LurkApp = {
+      db: {
+        list: function (collection, query) {
+          var rows = read(ns + ':db:' + collection, []);
+          if (query) rows = rows.filter(function (row) { return Object.keys(query).every(function (key) { return key === 'limit' || String(row[key]) === String(query[key]); }); });
+          return Promise.resolve(rows);
+        },
+        get: function (collection, id) { return Promise.resolve(read(ns + ':db:' + collection, []).filter(function (row) { return String(row.id) === String(id); })[0] || null); },
+        create: function (collection, item) {
+          var rows = read(ns + ':db:' + collection, []); var now = Date.now();
+          var record = Object.assign({}, item || {}, { id: uid(), createdAt: now, updatedAt: now });
+          rows.push(record); write(ns + ':db:' + collection, rows); return Promise.resolve(record);
+        },
+        update: function (collection, id, patch) {
+          var next = null; var rows = read(ns + ':db:' + collection, []).map(function (row) {
+            if (String(row.id) !== String(id)) return row;
+            next = Object.assign({}, row, patch || {}, { id: row.id, createdAt: row.createdAt, updatedAt: Date.now() }); return next;
+          });
+          write(ns + ':db:' + collection, rows); return Promise.resolve(next);
+        },
+        remove: function (collection, id) {
+          write(ns + ':db:' + collection, read(ns + ':db:' + collection, []).filter(function (row) { return String(row.id) !== String(id); }));
+          return Promise.resolve(true);
+        }
+      },
+      kv: {
+        get: function (key) { var store = read(ns + ':kv', {}); return Promise.resolve(Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null); },
+        set: function (key, value) { var store = read(ns + ':kv', {}); store[key] = value; write(ns + ':kv', store); return Promise.resolve(value); },
+        del: function (key) { var store = read(ns + ':kv', {}); delete store[key]; write(ns + ':kv', store); return Promise.resolve(true); }
+      },
+      auth: {
+        register: function (profile) {
+          profile = profile || {};
+          var users = read(ns + ':users', []);
+          var user = { id: uid(), email: profile.email || null, username: profile.username || null, createdAt: Date.now() };
+          users.push(user); write(ns + ':users', users); write(ns + ':user', user); return Promise.resolve(user);
+        },
+        login: function (profile) {
+          var users = read(ns + ':users', []);
+          var login = String((profile && (profile.login || profile.email || profile.username)) || '');
+          var user = users.filter(function (entry) { return entry.email === login || entry.username === login; })[0] || { id: uid(), email: login, username: login, createdAt: Date.now() };
+          write(ns + ':user', user); return Promise.resolve(user);
+        },
+        me: function () { return Promise.resolve(read(ns + ':user', null)); },
+        logout: function () { try { localStorage.removeItem(ns + ':user'); } catch (e) {} return Promise.resolve(true); }
+      }
+    };
+  }
+})();
+window.LurkStore = {
   key: ${JSON.stringify(plan.storageKey)},
   load: function () {
     try { return JSON.parse(localStorage.getItem(this.key) || 'null') || { items: [], user: null }; }
@@ -746,23 +871,42 @@ function fallbackApi(): string {
   return `window.LurkAPI = {
   data: function () { return window.LurkStore ? window.LurkStore.load() : { items: [], user: null }; },
   persist: function (data) { if (window.LurkStore) window.LurkStore.save(data); return data; },
-  list: function () { return (this.data().items || []).slice(); },
-  get: function (id) { return this.list().find(function (item) { return String(item.id) === String(id); }) || null; },
+  list: function () {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.list('items');
+    return Promise.resolve((this.data().items || []).slice());
+  },
+  get: function (id) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.get('items', id);
+    return this.list().then(function (items) { return items.find(function (item) { return String(item.id) === String(id); }) || null; });
+  },
   create: function (item) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.create('items', item || {});
     var data = this.data(); data.items = data.items || [];
-    var next = Object.assign({ id: String(Date.now()) }, item); data.items.push(next); this.persist(data); return next;
+    var next = Object.assign({ id: String(Date.now()) }, item); data.items.push(next); this.persist(data); return Promise.resolve(next);
   },
   update: function (id, patch) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.update('items', id, patch || {});
     var data = this.data(); data.items = (data.items || []).map(function (item) { return String(item.id) === String(id) ? Object.assign({}, item, patch) : item; });
     this.persist(data); return this.get(id);
   },
   remove: function (id) {
+    if (window.LurkApp && window.LurkApp.db) return window.LurkApp.db.remove('items', id);
     var data = this.data(); data.items = (data.items || []).filter(function (item) { return String(item.id) !== String(id); });
-    this.persist(data);
+    this.persist(data); return Promise.resolve(true);
   },
-  signIn: function (profile) { var data = this.data(); data.user = profile || { name: 'Guest' }; this.persist(data); return data.user; },
-  signOut: function () { var data = this.data(); data.user = null; this.persist(data); },
-  currentUser: function () { return this.data().user || null; }
+  register: function (profile) { return window.LurkApp && window.LurkApp.auth ? window.LurkApp.auth.register(profile || {}) : Promise.resolve(profile || { name: 'Guest' }); },
+  signIn: function (profile) {
+    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.login(profile || {});
+    var data = this.data(); data.user = profile || { name: 'Guest' }; this.persist(data); return Promise.resolve(data.user);
+  },
+  signOut: function () {
+    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.logout();
+    var data = this.data(); data.user = null; this.persist(data); return Promise.resolve(true);
+  },
+  currentUser: function () {
+    if (window.LurkApp && window.LurkApp.auth) return window.LurkApp.auth.me();
+    return Promise.resolve(this.data().user || null);
+  }
 };
 `;
 }
@@ -798,17 +942,18 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
   var form = document.querySelector('form');
   function render() {
     if (!list || !api) return;
-    var items = api.list();
-    list.innerHTML = '';
-    items.forEach(function (item) {
-      var li = document.createElement('li');
-      li.textContent = item.title || item.text || item.name || 'Untitled';
-      var del = document.createElement('button');
-      del.type = 'button';
-      del.textContent = 'Delete';
-      del.addEventListener('click', function () { api.remove(item.id); render(); });
-      li.appendChild(del);
-      list.appendChild(li);
+    Promise.resolve(api.list()).then(function (items) {
+      list.innerHTML = '';
+      (items || []).forEach(function (item) {
+        var li = document.createElement('li');
+        li.textContent = item.title || item.text || item.name || 'Untitled';
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = 'Delete';
+        del.addEventListener('click', function () { Promise.resolve(api.remove(item.id)).then(render); });
+        li.appendChild(del);
+        list.appendChild(li);
+      });
     });
   }
   function addItem(event) {
@@ -816,9 +961,10 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
     if (!api || !input) return;
     var value = String(input.value || '').trim();
     if (!value) return;
-    api.create({ title: value });
-    input.value = '';
-    render();
+    Promise.resolve(api.create({ title: value })).then(function () {
+      input.value = '';
+      render();
+    });
   }
   if (form) form.addEventListener('submit', addItem);
   var addBtn = document.getElementById('addBtn');
@@ -850,7 +996,7 @@ async function writeGeneratedFile(
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     if (!fallback) throw error;
-    options.onNote?.(`GNX Smith could not finish ${path}, so Lurk kept a working fallback and will repair it if needed.`);
+    options.onNote?.(`Could not finish ${path}, so Lurk kept a working fallback and will repair it if needed.`);
     return fallback;
   }
 }
@@ -860,7 +1006,7 @@ function tokenLimit(path: string): number {
   if (path === 'styles.css') return 1600;
   if (path === 'game.js') return 2400;
   if (path === 'app.js') return 1600;
-  if (path === 'api.js' || path === 'store.js') return 1400;
+  if (path === 'api.js' || path === 'store.js') return 1800;
   return 1600;
 }
 
@@ -872,7 +1018,7 @@ async function repairFile(
   html: string,
   options: SmithFileCallbacks
 ): Promise<string> {
-  options.onNote?.(`GNX Smith is fixing ${path}…`);
+  options.onNote?.(`Fixing ${path}…`);
   const raw = await askSmith(
     [
       { role: 'system', content: BASE_RULES },
@@ -896,7 +1042,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
   );
   return parseFile(path, raw);
 }
@@ -907,9 +1053,13 @@ async function repairUntilValid(
   options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void },
   keepExistingShape = false
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
-  const order = orderFromContents(contents, spec, keepExistingShape);
+  for (const file of brandFilesForSpec(spec)) {
+    if (!contents.get(file.path)?.trim()) contents.set(file.path, file.content);
+  }
+  let order = orderFromContents(contents, spec, keepExistingShape);
   const htmlFiles = order.filter((filePath) => filePath !== 'README.md');
-  contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles));
+  contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles, spec));
+  contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
   contents.set('README.md', readmeFor(spec, order));
   let validation = validateProjectFiles(toProjectFiles(contents, order), spec);
   for (let round = 1; round <= 3 && !validation.ok; round++) {
@@ -924,10 +1074,15 @@ async function repairUntilValid(
         }
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') throw error;
-        options.onNote?.(`GNX Smith could not repair ${path} on this pass.`);
+        options.onNote?.(`Could not repair ${path} on this pass.`);
       }
     }
-    contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles));
+    for (const file of brandFilesForSpec(spec)) {
+      if (!contents.get(file.path)?.trim()) contents.set(file.path, file.content);
+    }
+    order = orderFromContents(contents, spec, keepExistingShape);
+    contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', order.filter((filePath) => filePath !== 'README.md'), spec));
+    contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
     contents.set('README.md', readmeFor(spec, order));
     validation = validateProjectFiles(toProjectFiles(contents, order), spec);
   }
@@ -945,19 +1100,19 @@ export async function generateProjectFilesWithSmith(
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const contents = new Map<string, string>();
   const order = filesForSpec(plan);
-  options.onNote?.('GNX Smith is writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
+  options.onNote?.('Writing index.html…');
+  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
   contents.set('index.html', parseFile('index.html', htmlRaw));
   options.onFile?.('index.html', contents.get('index.html')!);
 
   const html = contents.get('index.html')!;
   for (const path of order) {
     if (!['store.js', 'api.js', 'game.js'].includes(path)) continue;
-    options.onNote?.(`GNX Smith is writing ${path}…`);
+    options.onNote?.(`Writing ${path}…`);
     const fallback = path === 'store.js' ? fallbackStore(plan) : path === 'api.js' ? fallbackApi() : fallbackGame();
     const content = await writeGeneratedFile(
       path,
-      () => askSmith(supportPrompt(path, plan, html), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+      () => askSmith(supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
       fallback,
       options
     );
@@ -965,21 +1120,21 @@ export async function generateProjectFilesWithSmith(
     options.onFile?.(path, content);
   }
 
-  options.onNote?.('GNX Smith is writing styles.css…');
+  options.onNote?.('Writing styles.css…');
   const css = await writeGeneratedFile(
     'styles.css',
-    () => askSmith(cssPrompt(plan, html), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+    () => askSmith(cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
     fallbackCss(plan),
     options
   );
   contents.set('styles.css', css);
   options.onFile?.('styles.css', css);
 
-  options.onNote?.('GNX Smith is writing app.js…');
+  options.onNote?.('Writing app.js…');
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    () => askSmith(jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+    () => askSmith(jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
     fallbackApp(plan, contents.get('index.html') || ''),
     options
   );
@@ -995,6 +1150,17 @@ function editablePaths(existing: ProjectFile[], plan: ProjectSpec): string[] {
   return filesForSpec(plan).filter((filePath) => filePath !== 'README.md');
 }
 
+export function selectFilesForChange(message: string, files: ProjectFile[]): string[] {
+  const text = message.toLowerCase();
+  const paths = files.map((file) => file.path);
+  const mentioned = paths.filter((filePath) => text.includes(filePath.toLowerCase()));
+  if (mentioned.length) return mentioned;
+  const styleOnly = /\b(background|color|colour|font|padding|margin|dark mode|black|white|theme|css|style)\b/.test(text)
+    && !/\b(button|click|score|login|save|add|delete|gameplay|physics|route|api)\b/.test(text);
+  if (styleOnly && paths.includes('styles.css')) return ['styles.css'];
+  return paths.filter((filePath) => /\.(html|css|js)$/i.test(filePath));
+}
+
 /**
  * Applies a change request to existing files using GNX Smith. Each file is
  * rewritten by the model with the user's change in mind, then checked and repaired.
@@ -1007,10 +1173,11 @@ export async function editProjectFilesWithSmith(
 ): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const contents = new Map<string, string>();
   for (const file of existing) contents.set(file.path, file.content);
-  const targets = editablePaths(existing, plan);
+  const targets = selectFilesForChange(message, existing);
+  options.onNote?.(`Read ${existing.length} files`);
   for (const path of targets) {
     const current = contents.get(path) || '';
-    options.onNote?.(`GNX Smith is updating ${path}…`);
+    options.onNote?.(`Updating ${path}…`);
     const html = contents.get('index.html') || '';
     const raw = await askSmith(
       [
@@ -1026,13 +1193,14 @@ ${current.slice(0, 7000)}
 
 Rules:
 - Apply the user change request and keep everything else working.
+- Change only what this request needs. Do not rebuild unrelated parts of the file.
 - Keep the file complete. No placeholders.
-- For JavaScript: only use ids that exist in index.html. No import/export.
+- For JavaScript: only use ids that exist in index.html.
 - For index.html: keep the doctype, stylesheet, and script tags.
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
         },
       ],
-      { model: options.model, onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+      { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
     );
     const next = parseFile(path, raw);
     if (next.trim()) {

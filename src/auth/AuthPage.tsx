@@ -22,7 +22,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ branding }) => {
   useEffect(() => {
     document.title = copy.title;
     return () => {
-      document.title = 'Lurk - Build apps, sites, tools and games with GNX Smith';
+      document.title = 'Lurk - Build apps, sites, tools and games';
     };
   }, [copy.title]);
 

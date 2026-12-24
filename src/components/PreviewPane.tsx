@@ -2,16 +2,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Bug,
-  ChevronDown,
-  ChevronUp,
+  Check,
+  Copy,
   ExternalLink,
   Monitor,
   RefreshCw,
   Smartphone,
+  Square,
   Tablet,
   Wand2,
 } from 'lucide-react';
 import type { Project } from '../types/lurk';
+import { canStartAutoHeal } from '../utils/autoHeal';
+import { PREVIEW_IFRAME_SANDBOX } from '../utils/previewSandbox';
 
 type Device = 'desktop' | 'tablet' | 'mobile';
 
@@ -27,7 +30,15 @@ interface PreviewPaneProps {
   project: Project;
   refreshSignal: number;
   agentBusy?: boolean;
+  autoHealEnabled?: boolean;
+  autoHealing?: boolean;
+  autoHealCycleArmed?: boolean;
+  autoHealRepairs?: number;
+  autoHealCancelled?: boolean;
   onFixErrors?: (issues: PreviewIssue[]) => void;
+  onAutoHeal?: (issues: PreviewIssue[]) => void;
+  onCancelAutoHeal?: () => void;
+  onToggleAutoHeal?: (enabled: boolean) => void;
 }
 
 const DEVICE_LABEL: Record<Device, string> = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Phone' };
@@ -37,13 +48,28 @@ function issueText(issue: PreviewIssue): string {
   return `${issue.message}${location}${issue.stack ? `\n${issue.stack}` : ''}`;
 }
 
-export const PreviewPane: React.FC<PreviewPaneProps> = ({ project, refreshSignal, agentBusy = false, onFixErrors }) => {
+export const PreviewPane: React.FC<PreviewPaneProps> = ({
+  project,
+  refreshSignal,
+  agentBusy = false,
+  autoHealEnabled = true,
+  autoHealing = false,
+  autoHealCycleArmed = false,
+  autoHealRepairs = 0,
+  autoHealCancelled = false,
+  onFixErrors,
+  onAutoHeal,
+  onCancelAutoHeal,
+  onToggleAutoHeal,
+}) => {
   const [device, setDevice] = useState<Device>('desktop');
   const [frameKey, setFrameKey] = useState(0);
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const healTimerRef = useRef<number | null>(null);
   const previewSrc = useMemo(() => {
     if (!project.previewPath) return '';
     const join = project.previewPath.includes('?') ? '&' : '?';
@@ -92,13 +118,49 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({ project, refreshSignal
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  useEffect(() => {
+    if (healTimerRef.current) window.clearTimeout(healTimerRef.current);
+    if (
+      !onAutoHeal ||
+      !canStartAutoHeal({
+        enabled: autoHealEnabled,
+        agentBusy,
+        healing: autoHealing,
+        cancelled: autoHealCancelled,
+        cycleArmed: autoHealCycleArmed,
+        repairsThisCycle: autoHealRepairs,
+        issueCount: issues.length,
+      })
+    ) {
+      return;
+    }
+    healTimerRef.current = window.setTimeout(() => {
+      onAutoHeal(issues);
+    }, 700);
+    return () => {
+      if (healTimerRef.current) window.clearTimeout(healTimerRef.current);
+    };
+  }, [issues, autoHealEnabled, agentBusy, autoHealing, autoHealCancelled, autoHealCycleArmed, autoHealRepairs, onAutoHeal]);
+
+  const copyPreviewLink = async () => {
+    if (!project.previewPath) return;
+    const url = new URL(project.previewPath, window.location.origin).toString();
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1600);
+    } catch {
+      window.prompt('Copy this preview link', url);
+    }
+  };
+
   if (!project.previewPath) {
     return (
       <div className="preview-pane">
         <div className="preview-empty">
           <RefreshCw size={26} />
           <h3>Preview is not ready yet</h3>
-          <p>GNX Smith is still writing the first files. The live preview will appear here as soon as the project is saved.</p>
+          <p>Lurk is still writing the first files. The live preview will appear here as soon as the project is saved.</p>
         </div>
       </div>
     );
@@ -122,15 +184,23 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({ project, refreshSignal
             </button>
           ))}
         </div>
-        <div className="row gap-2">
-          <button type="button" className={`btn btn-sm ${issues.length ? 'btn-warn-soft' : ''}`} onClick={() => setConsoleOpen((v) => !v)} aria-expanded={consoleOpen}>
-            <Bug size={14} />
-            <span>Console{issues.length ? ` (${issues.length})` : ''}</span>
-            {consoleOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <div className="row gap-2 preview-toolbar-actions">
+          <label className={`auto-heal-toggle ${autoHealEnabled ? 'on' : ''}`}>
+            <input
+              type="checkbox"
+              checked={autoHealEnabled}
+              onChange={(event) => onToggleAutoHeal?.(event.target.checked)}
+            />
+            <span>Auto-heal</span>
+          </label>
+          <button type="button" className={`icon-btn ${issues.length ? 'btn-warn-soft' : ''}`} onClick={() => setConsoleOpen((v) => !v)} aria-expanded={consoleOpen} aria-label="Console" title="Console">
+            <Bug size={16} />
           </button>
-          <button type="button" className="btn btn-sm" onClick={reload} aria-label="Refresh preview" title="Refresh preview">
-            <RefreshCw size={14} />
-            <span className="hide-xs">Refresh</span>
+          <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title="Copy preview link">
+            {copiedLink ? <Check size={16} /> : <Copy size={16} />}
+          </button>
+          <button type="button" className="icon-btn" onClick={reload} aria-label="Refresh preview" title="Refresh preview">
+            <RefreshCw size={16} />
           </button>
           <button
             type="button"
@@ -144,13 +214,25 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({ project, refreshSignal
         </div>
       </div>
 
-      {issues.length > 0 && (
+      {autoHealing && (
+        <div className="notice preview-heal-banner" role="status" aria-live="polite">
+          <Wand2 size={15} />
+          <span className="status-pill">Auto-healing runtime error...</span>
+          {onCancelAutoHeal && (
+            <button type="button" className="btn btn-sm" onClick={onCancelAutoHeal}>
+              <Square size={12} fill="currentColor" /> Cancel
+            </button>
+          )}
+        </div>
+      )}
+
+      {issues.length > 0 && !autoHealing && (
         <div className="notice notice-error preview-error-banner" role="alert">
           <AlertCircle size={15} />
           <span>{issues[0].message}</span>
           {onFixErrors && (
             <button type="button" className="btn btn-sm btn-primary" disabled={agentBusy} onClick={() => onFixErrors(issues)}>
-              <Wand2 size={14} /> Fix errors
+              <Wand2 size={14} /> Fix with AI
             </button>
           )}
         </div>
@@ -180,7 +262,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({ project, refreshSignal
           className="preview-frame"
           title={`${project.name} live preview`}
           src={previewSrc}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+          sandbox={PREVIEW_IFRAME_SANDBOX}
           onLoad={() => setLoaded(true)}
         />
         {(agentBusy || !loaded) && (

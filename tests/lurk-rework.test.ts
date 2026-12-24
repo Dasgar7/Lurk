@@ -141,6 +141,7 @@ describe('preview runtime', () => {
     const html = '<!DOCTYPE html><html><body><h1>Hi</h1></body></html>';
     const once = injectPreviewRuntime(html);
     expect(once).toContain('data-lurk-preview-runtime');
+    expect(once).toContain('window.LurkApp');
     expect(injectPreviewRuntime(once)).toBe(once);
   });
 });

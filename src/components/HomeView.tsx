@@ -23,6 +23,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import { UserAvatar } from './UserAvatar';
 import { SmithIntroModal } from './SmithIntroModal';
+import { ProjectCard } from './ProjectCard';
 import type { EffectiveTheme } from '../utils/theme';
 interface HomeViewProps {
   onBuild: (prompt: string) => void;
@@ -373,13 +374,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <div className="section-label">Recent projects</div>
               <button type="button" className="text-btn" onClick={onOpenProjects}>View all</button>
             </div>
-            <div className="recent-grid">
+            <div className="recent-grid project-grid-v2">
               {recentProjects.slice(0, 4).map((project) => (
-                <button key={project.id} type="button" className="recent-card card" onClick={() => onOpenProject(project)}>
-                  <span className="badge">{project.archetype}</span>
-                  <strong>{project.name}</strong>
-                  <span className="muted small line-clamp-2">{project.summary || project.prompt}</span>
-                </button>
+                <ProjectCard key={project.id} project={project} onOpen={onOpenProject} compact />
               ))}
             </div>
           </section>

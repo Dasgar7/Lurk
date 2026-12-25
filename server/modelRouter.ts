@@ -100,7 +100,7 @@ export function routeModels(task: ModelTask): string[] {
 export function fallbackChain(preferred?: string, task: ModelTask = 'code'): string[] {
   const routed = routeModels(task);
   if (preferred && preferred !== 'auto') {
-    const known = findModel(preferred);
+    const known = getCatalog().find((model) => model.id === preferred);
     if (known && modelAvailable(known) && !isModelCoolingDown(preferred)) {
       return [preferred, ...routed.filter((id) => id !== preferred)];
     }

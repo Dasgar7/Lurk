@@ -243,7 +243,8 @@ export function kindFromPrompt(prompt: string): Archetype {
   if (/\bmemory\b.*\bgame\b|\bmatching pairs?\b/.test(lower)) return 'memory';
   if (/\btic[- ]?tac[- ]?toe\b/.test(lower)) return 'ttt';
   if (/\bbreakout\b|\bbrick breaker\b/.test(lower)) return 'breakout';
-  if (/\b(game|arcade|platformer|shooter|puzzle game|canvas game|html5 game)\b/.test(lower)) return 'game';
+  if (/\b(game|arcade|platformer|shooter|puzzle game|canvas game|html5 game|3d (game|world|scene)|racing game|fps|sandbox game)\b/.test(lower)) return 'game';
+  if (/\blanding page\b/.test(lower)) return 'landing';
   if (/\btodo\b|\bto-do\b|\btask (manager|list|app)\b/.test(lower)) return 'todo';
   if (/\bnotes?\b|\bnotebook\b|\bjournal\b/.test(lower)) return 'notes';
   if (/\bexpense\b|\bbudget\b|\bfinance\b/.test(lower)) return 'expense';
@@ -256,8 +257,10 @@ export function kindFromPrompt(prompt: string): Archetype {
   if (/\bweather\b|\bforecast\b/.test(lower)) return 'weather';
   if (/\brecipe\b|\bcookbook\b/.test(lower)) return 'recipe';
   if (/\bevent\b|\bbooking\b|\bappointment\b|\bcalendar\b/.test(lower)) return 'events';
+  if (/\binstagram\b|\bphoto (feed|app|share)|\bsocial (app|network|feed)|\bpinterest\b|\bfeed app\b/.test(lower)) return 'app';
+  if (/\byoutube\b|\bvideo (app|site|platform|clone)|\bstreaming (app|site|platform)/.test(lower)) return 'app';
+  if (/\bclone\b/.test(lower) && /\b(app|tool|site|platform|service)\b/.test(lower)) return 'app';
   if (/\bchat\b|\bmessenger\b/.test(lower)) return 'chat';
-  if (/\blanding page\b/.test(lower)) return 'landing';
   if (/\b(website|web site|marketing site|homepage|home page)\b/.test(lower)) return 'website';
   if (/\b(full[- ]?stack|dashboard|saas|crm|admin panel|workspace app)\b/.test(lower)) return 'app';
   if (/\b(app|application|tool|tracker|manager)\b/.test(lower)) return 'app';
@@ -279,6 +282,8 @@ export interface SmithFileCallbacks {
   model?: string;
   task?: ModelTask;
   signal?: AbortSignal;
+  /** Epoch ms. Model calls stop when the build runs past this time. */
+  deadline?: number;
   onNote?: (note: string) => void;
   onDelta?: (delta: string) => void;
   onFile?: (path: string, content: string) => void;
@@ -286,17 +291,27 @@ export interface SmithFileCallbacks {
 
 const BASE_RULES = [
   'You are the coding engine inside Lurk.',
-  'You write complete, production-quality multi-file web projects.',
+  'You write complete, production-quality multi-file web projects that a total beginner can use with no setup.',
   'Choose the design system, palette, typography, layout, motion, and aesthetic specifically for what the user asked for. Do not reuse a generic violet theme.',
   'Prefer plain HTML, CSS, and JavaScript. Three.js from a CDN is allowed when the user asks for 3D or WebGL.',
-  'Use window.LurkApp for db, kv, and auth. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
-  'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs.',
+  'Every app is full-stack: the page, the interface logic, and the data layer. Use window.LurkApp for db, kv, auth, and secrets. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
+  'Treat the hosted backend as the API: window.LurkApp.db is the database with collections, window.LurkApp.kv is key-value storage, window.LurkApp.auth is real sign up, login, me, and logout, and window.LurkApp.secrets.fetch calls third-party APIs with stored secrets.',
+  'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs. Every button must do something real.',
   'Reply with ONLY the file content. No explanation. No markdown code fences.',
 ].join(' ');
 
+/** Keeps long prompts whole. Only very large prompts are trimmed, and both ends stay. */
+export function promptBrief(prompt: string, max = 9000): string {
+  const text = String(prompt || '').trim();
+  if (text.length <= max) return text;
+  const head = text.slice(0, Math.floor(max * 0.65));
+  const tail = text.slice(-Math.floor(max * 0.3));
+  return `${head}\n...\n${tail}`;
+}
+
 async function askSmith(
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; deadline?: number; onDelta?: (d: string) => void; onNote?: (note: string) => void }
 ): Promise<string> {
   const task = options.task || 'code';
   const chain = options.model ? fallbackChain(options.model, task) : routeModels(task);
@@ -307,13 +322,16 @@ async function askSmith(
     const id = fallback[i];
     if (skipped.has(id)) continue;
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (options.deadline && Date.now() > options.deadline) {
+      throw new Error('The build reached its time budget for this file.');
+    }
     if (i > 0) options.onNote?.('Trying another free model…');
     try {
       const result = await callGnxSmith(messages, {
         model: id,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: i === 0 ? (options.timeoutMs ?? 120_000) : Math.min(options.timeoutMs ?? 45_000, 45_000),
+        timeoutMs: i === 0 ? Math.min(options.timeoutMs ?? 120_000, 90_000) : Math.min(options.timeoutMs ?? 45_000, 40_000),
         attempts: i === 0 ? (options.attempts ?? 2) : 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,
@@ -373,7 +391,7 @@ async function askSmith(
 async function askComplete(
   filePath: string,
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; deadline?: number; onDelta?: (d: string) => void; onNote?: (note: string) => void }
 ): Promise<string> {
   let text = await askSmith(messages, {
     maxTokens: options.maxTokens,
@@ -383,6 +401,7 @@ async function askComplete(
     model: options.model,
     task: options.task,
     signal: options.signal,
+    deadline: options.deadline,
     onNote: options.onNote,
   });
   let continuation = 0;
@@ -407,6 +426,7 @@ async function askComplete(
           model: options.model,
           task: options.task,
           signal: options.signal,
+          deadline: options.deadline,
           onNote: options.onNote,
         }
       );
@@ -453,7 +473,7 @@ function defaultFeatures(archetype: Archetype): string[] {
 
 export async function planWithSmith(
   prompt: string,
-  options: { model?: string; signal?: AbortSignal; onNote?: (note: string) => void } = {}
+  options: { model?: string; signal?: AbortSignal; deadline?: number; onNote?: (note: string) => void } = {}
 ): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
   options.onNote?.('Thinking...');
   const request: SmithMessage[] = [
@@ -462,13 +482,13 @@ export async function planWithSmith(
       content:
         'You are the planning engine of Lurk. Read the user idea and plan a complete app, game, or website. Choose a design direction that fits the request. Reply with ONE JSON object only, no markdown: {"name":"Short App Name","tagline":"One clear sentence about the project.","features":["feature one","feature two","feature three","feature four"],"palette":"custom"}',
     },
-    { role: 'user', content: prompt.slice(0, 1600) },
+    { role: 'user', content: promptBrief(prompt, 6000) },
   ];
   let parsed: any = null;
   let modelUsed = true;
   try {
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, onNote: options.onNote });
+      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote });
       parsed = extractJsonObject(raw);
       if (!parsed && attempt === 1) {
         options.onNote?.('Rewriting the plan…');
@@ -483,7 +503,7 @@ export async function planWithSmith(
   }
   if (!parsed || typeof parsed !== 'object') {
     options.onNote?.('Using a local plan so the build can continue.');
-    parsed = { name: fallbackName(prompt), tagline: prompt.slice(0, 140), features: [], palette: detectPalette(prompt) };
+    parsed = { name: fallbackName(prompt), tagline: promptBrief(prompt, 140), features: [], palette: detectPalette(prompt) };
     modelUsed = false;
   }
   return { spec: specFromParsed(prompt, parsed), modelUsed };
@@ -507,21 +527,25 @@ function kindHtmlRules(spec: ProjectSpec): string {
   const kind = projectKind(spec.archetype);
   if (kind === 'game') {
     return [
-      '- Include a <canvas id="game"> playfield, a scoreboard, a high-score display, a start/restart button, and on-screen touch controls.',
+      '- Include a <canvas id="game"> playfield, a scoreboard, a high-score display, a start button, a pause button, a restart button, and on-screen touch controls.',
+      '- Add a main menu overlay with Play, How to play, and pause overlay markup.',
       '- Show the game title, short instructions, and current score in visible HTML.',
       '- Every control app.js or game.js needs must have a simple id.',
     ].join('\n');
   }
   if (kind === 'website') {
     return [
-      '- Build a complete marketing or content website: sticky nav, hero, at least three real sections, and a footer.',
+      '- Build a complete marketing or content website: sticky nav, hero, at least four real sections, a contact form, and a footer.',
       '- Use real copy that matches the user request. No lorem ipsum and no empty sections.',
-      '- Include working buttons or links that scroll to sections. Give important elements ids.',
+      '- Match the subject: for a coffee shop show the drinks menu, prices, opening hours, location, and a booking or order form.',
+      '- Include working buttons or links that scroll to sections and a form that shows a clear success message. Give important elements ids.',
     ].join('\n');
   }
   return [
-    '- Build a complete product UI: header, main workspace, forms, lists, empty states, and status messages.',
+    '- Build a complete full-stack app UI: header, main workspace, forms, lists, detail views, empty states, and status messages.',
     '- Include auth-ready structure: a signed-out panel and a signed-in workspace. Use window.LurkApp.auth for register, login, me, and logout.',
+    '- Add a settings or data screen where the user can see and edit saved records, plus search or filter when the app has lists.',
+    '- For social or media apps (for example an Instagram or YouTube style app): a feed, a create or upload form, likes, comments, and a profile view. For a to-do app: add, complete, edit, filter, and delete.',
     '- Every button, input, list, and panel that JavaScript needs must have a simple id.',
   ].join('\n');
 }
@@ -535,7 +559,7 @@ function htmlPrompt(plan: ProjectSpec): SmithMessage[] {
 
 Project name: ${plan.name}
 Kind: ${projectKind(plan.archetype)} (${plan.archetype})
-What the user asked for: ${plan.prompt.slice(0, 1400)}
+What the user asked for: ${promptBrief(plan.prompt, 6000)}
 Features to include: ${plan.features.join(', ')}
 
 Rules for index.html:
@@ -553,7 +577,7 @@ function cssPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
   const kind = projectKind(plan.archetype);
   const extra =
     kind === 'game'
-      ? '- Design the canvas, HUD, lighting, and motion to match the game the user asked for. Keep the playfield sharp on phones. Support smooth animation and, when requested, a 3D WebGL scene.'
+      ?       '- Design the canvas, HUD, menus, lighting, and motion to match the game the user asked for. Keep the playfield sharp on phones. Support smooth animation and, for 3D, a WebGL scene.'
       : kind === 'website'
         ? '- Invent a distinctive visual system for this site: typography, spacing, hero, and motion that fit the subject. Do not fall back to a generic template look.'
         : '- Design a product UI that fits this app. Choose hierarchy, tap targets, and focus states that match the requested aesthetic.';
@@ -565,9 +589,9 @@ function cssPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
 
 Project name: ${plan.name}
 Kind: ${kind}
-What the user asked for: ${plan.prompt.slice(0, 900)}
+What the user asked for: ${promptBrief(plan.prompt, 3000)}
 The HTML of the project is:
-${html.slice(0, 7000)}
+${promptBrief(html, 12000)}
 
 Rules for styles.css:
 - Plain CSS only. No preprocessor syntax.
@@ -591,10 +615,10 @@ function supportPrompt(path: string, plan: ProjectSpec, html: string): SmithMess
         role: 'user',
         content: `Write store.js for "${plan.name}".
 
-User request: ${plan.prompt.slice(0, 900)}
+User request: ${promptBrief(plan.prompt, 3000)}
 Storage key: ${plan.storageKey}
 HTML:
-${html.slice(0, 3500)}
+${promptBrief(html, 7000)}
 
 Rules:
 - Plain browser JavaScript. No imports.
@@ -613,10 +637,10 @@ Rules:
         role: 'user',
         content: `Write api.js for "${plan.name}".
 
-User request: ${plan.prompt.slice(0, 900)}
+User request: ${promptBrief(plan.prompt, 3000)}
 Features: ${plan.features.join(', ')}
 HTML:
-${html.slice(0, 3500)}
+${promptBrief(html, 7000)}
 
 Rules:
 - Plain browser JavaScript. No imports. Use window.LurkApp when it exists, otherwise window.LurkStore.
@@ -633,19 +657,19 @@ Rules:
       role: 'user',
       content: `Write game.js for the game "${plan.name}".
 
-User request: ${plan.prompt.slice(0, 1200)}
+User request: ${promptBrief(plan.prompt, 5000)}
 Features: ${plan.features.join(', ')}
 HTML:
-${html.slice(0, 4000)}
+${promptBrief(html, 8000)}
 
 Rules:
 - Plain browser JavaScript. No imports.
 - Define window.LurkGame with start(), pause(), restart(), and a 60 FPS requestAnimationFrame loop.
-- Read input from keyboard (arrows/WASD/space) and the on-screen touch controls in the HTML.
-- Draw on canvas#game or a WebGL canvas. Keep score, high score, win/lose, and restart working.
+- Read input from keyboard (arrows/WASD/space/Escape) and the on-screen touch controls in the HTML with pointer events.
+- Draw on canvas#game or a WebGL canvas. Keep score, high score, win/lose, pause, and restart working.
 - Use a real animation loop with delta time, smooth motion, and collision or physics when the game needs it.
-- Add Web Audio sound effects. Procedural audio is preferred.
-- If the user asked for 3D, build a Three.js scene with lighting, camera, and simple procedural models.
+- Add Web Audio sound effects for actions, wins, and losses. Procedural audio is preferred.
+- For any 3D game use Three.js r160 from https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js loaded in index.html, with a real scene: PerspectiveCamera, WebGLRenderer with shadows, HemisphereLight plus a DirectionalLight with a shadow map, fog, a ground and a sky, textured materials, and animated models. Do not use plain colored cubes for characters or scenery. Use GLTFLoader or procedural geometry with detail, and animate with requestAnimationFrame or AnimationMixer.
 - Only use element ids that exist in the HTML.
 - Reply with ONLY the complete game.js file.`,
     },
@@ -656,14 +680,18 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
   const kind = projectKind(plan.archetype);
   const extraRules =
     kind === 'game'
-      ? `- Call window.LurkGame for the loop, score, and restart. Wire buttons, keyboard help, and the HUD.
-- The game must be playable immediately after Start, and Restart must fully reset state.`
+      ? `- Call window.LurkGame for the loop, score, and restart. Wire the menu, pause button, keyboard help, touch controls, and the HUD.
+- The game must be playable immediately after Start, Pause must freeze it, and Restart must fully reset state.
+- Desktop controls: arrows, WASD, Space, and Escape for pause. Mobile controls: real touch buttons or a drag zone that work with pointer events.
+- Save the high score with window.LurkStore or localStorage.`
       : kind === 'website'
-        ? `- Add smooth section scrolling, a mobile nav toggle, and any interactive widgets the page needs.
+        ? `- Add smooth section scrolling, a mobile nav toggle, and every interactive widget the page needs.
+- The contact or booking form must validate, save the request with window.LurkApp.db, and show a clear success message.
 - Do not invent a fake backend. Keep the site fast and complete.`
-        : `- Use window.LurkAPI, window.LurkStore, and window.LurkApp for all data. Render lists on load.
-- Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
-- Await every LurkAPI and LurkApp call. Save with the storage key ${plan.storageKey} only as an offline cache.`;
+        : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
+- Render lists on load. Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
+- Await every LurkApp call and show a clear error message when one fails. Save with the storage key ${plan.storageKey} only as an offline cache.
+- Every button, form, and menu item must be wired. No dead controls.`;
   return [
     { role: 'system', content: BASE_RULES },
     {
@@ -672,11 +700,11 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 
 Project name: ${plan.name}
 Kind: ${kind} (${plan.archetype})
-What the user asked for: ${plan.prompt.slice(0, 1400)}
+What the user asked for: ${promptBrief(plan.prompt, 6000)}
 Features: ${plan.features.join(', ')}
 Other script files already written: ${extras.join(', ') || 'none'}
 The HTML of the project is:
-${html.slice(0, 7000)}
+${promptBrief(html, 12000)}
 
 Rules for app.js:
 - Plain browser JavaScript. ES modules are allowed. Three.js is allowed for 3D scenes.
@@ -1212,22 +1240,44 @@ function fallbackGame(): string {
 `;
 }
 
+function withFileTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      }
+    );
+  });
+}
+
 async function writeGeneratedFile(
   path: string,
   writer: () => Promise<string>,
   fallback: string | null,
   options: SmithFileCallbacks
 ): Promise<string> {
-  try {
-    const content = parseFile(path, await writer());
-    if (content.trim()) return content;
-    throw new Error(`${path} was empty.`);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    if (!fallback) throw error;
-    options.onNote?.(`Could not finish ${path}, so Lurk kept a working fallback and will repair it if needed.`);
-    return fallback;
+  const note = options.onNote;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const raw = await withFileTimeout(writer(), attempt === 1 ? 100_000 : 70_000, '');
+      if (!raw.trim()) throw new Error(`${path} came back empty.`);
+      const content = parseFile(path, raw);
+      if (content.trim()) return content;
+      throw new Error(`${path} came back empty.`);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      note?.(`Writing ${path} did not finish on try ${attempt}. Retrying…`);
+    }
   }
+  if (!fallback) throw new Error(`${path} could not be written.`);
+  note?.(`The model did not finish ${path}. Lurk kept a working file and will check it in the browser.`);
+  return fallback;
 }
 
 function tokenLimit(path: string): number {
@@ -1253,16 +1303,16 @@ async function repairFile(
       { role: 'system', content: BASE_RULES },
       {
         role: 'user',
-        content: `Fix this ${path} file for the project "${plan.name}" (user idea: ${plan.prompt.slice(0, 700)}).
+        content: `Fix this ${path} file for the project "${plan.name}" (user idea: ${promptBrief(plan.prompt, 3000)}).
 
 Problems found:
 ${errors.map((e) => `- ${e}`).join('\n')}
 
 Current index.html:
-${html.slice(0, 4000)}
+${promptBrief(html, 8000)}
 
 Here is the current file:
-${current.slice(0, 7000)}
+${promptBrief(current, 14000)}
 
 Rules:
 - Keep the project working and keep the same purpose.
@@ -1271,7 +1321,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 180_000, attempts: 2, signal: options.signal }
+    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline }
   );
   return parseFile(path, raw);
 }
@@ -1387,7 +1437,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing index.html…');
   let htmlRaw = '';
   try {
-    htmlRaw = await askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal });
+    htmlRaw = await askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     options.onNote?.('The model did not answer for index.html, so Lurk wrote a working page and will keep going.');
@@ -1403,7 +1453,7 @@ export async function generateProjectFilesWithSmith(
     const fallback = fallbackForPath(path, plan);
     const content = await writeGeneratedFile(
       path,
-      () => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal }),
+      () => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 75_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
       fallback,
       options
     );
@@ -1414,7 +1464,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing styles.css…');
   const css = await writeGeneratedFile(
     'styles.css',
-    () => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal }),
+    () => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 75_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
     fallbackCss(plan),
     options
   );
@@ -1425,7 +1475,7 @@ export async function generateProjectFilesWithSmith(
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    () => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal }),
+    () => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
     fallbackApp(plan, contents.get('index.html') || ''),
     options
   );
@@ -1481,9 +1531,9 @@ export async function editProjectFilesWithSmith(
             content: `Update the ${path} file for the project "${plan.name}".
 
 User change request: ${message.slice(0, 1800)}
-${path !== 'index.html' ? `\nThe current index.html is:\n${html.slice(0, 4000)}\n` : ''}
+${path !== 'index.html' ? `\nThe current index.html is:\n${promptBrief(html, 8000)}\n` : ''}
 The current ${path} is:
-${current.slice(0, 7000)}
+${promptBrief(current, 14000)}
 
 Rules:
 - Apply the user change request and keep everything else working.
@@ -1494,7 +1544,7 @@ Rules:
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
           },
         ],
-        { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal }
+        { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline }
       );
       const next = parseFile(path, raw);
       if (next.trim()) {

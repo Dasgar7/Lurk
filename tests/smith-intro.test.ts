@@ -51,7 +51,7 @@ describe('GNX Smith intro modal', () => {
     expect(modal).toContain('SMITH_INTRO_SLIDES');
     expect(modal).toContain('SMITH_INTRO_COPY');
     expect(modal).toContain('Think. Create. Build.');
-    expect(modal).toContain('Fastest & cheapest model for everyday tasks and questions');
+    expect(modal).toContain('Fast answers for everyday tasks and questions');
     expect(modal).toContain('Ready inside Lurk');
     expect(modal).toContain('Start building');
     expect(modal).toContain('Unmute launch video');

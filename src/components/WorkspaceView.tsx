@@ -1,34 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Home,
   ArrowUp,
   Check,
   CheckCircle2,
   Circle,
   Code2,
   Copy,
+  Database,
   Download,
   FileCode2,
   FilePlus2,
+  FileText,
   Files,
   Globe,
   History,
-  LayoutPanelLeft,
   Link2,
   Loader2,
-  MessageSquare,
+  Menu,
   Mic,
   MicOff,
   MonitorPlay,
   Moon,
+  MoreHorizontal,
   Pencil,
+  Plus,
   Share2,
   Sparkles,
   Square,
   Sun,
-  Database,
   Trash2,
   UserRound,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { AgentStep, Project, ProjectBackendInspection, ProjectFile, ProjectSecretMeta, ProjectVersionMeta } from '../types/lurk';
@@ -48,8 +50,7 @@ import { DataInspector } from './DataInspector';
 import { ShareDeployModal } from './ShareDeployModal';
 import type { EffectiveTheme } from '../utils/theme';
 
-type WorkspaceTab = 'preview' | 'browser' | 'code' | 'files' | 'data' | 'split';
-type MobileTab = 'chat' | Exclude<WorkspaceTab, 'split'>;
+type WorkspacePanel = 'preview' | 'browser' | 'code' | 'files' | 'data' | null;
 
 interface WorkspaceViewProps {
   project: Project;
@@ -135,9 +136,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onToggleTheme,
   onOpenAccount,
 }) => {
-  const [tab, setTab] = useState<WorkspaceTab>('preview');
-  const [mobileTab, setMobileTab] = useState<MobileTab>('chat');
+  const [panel, setPanel] = useState<WorkspacePanel>(null);
   const [prompt, setPrompt] = useState('');
+  const [wsAttachments, setWsAttachments] = useState<{ name: string; content: string }[]>([]);
+  const [wsAttachNote, setWsAttachNote] = useState('');
   const [selectedPath, setSelectedPath] = useState(project.files[0]?.path || 'index.html');
   const [draft, setDraft] = useState(project.files[0]?.content || '');
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
@@ -162,6 +164,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [dataBusy, setDataBusy] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const wsFileInputRef = useRef<HTMLInputElement>(null);
   const lastUpdatedRef = useRef(project.updatedAt);
   const wasBusyRef = useRef(isBusy);
   const healBusyRef = useRef(false);
@@ -194,8 +197,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     if (wasBusyRef.current && !isBusy) {
       if (shouldArmAutoHeal(lastAgentKind) || lastAgentKind === 'build' || lastAgentKind === 'iterate') {
-        setTab('preview');
-        setMobileTab('preview');
+        setPanel('preview');
       }
       if (healBusyRef.current) {
         healBusyRef.current = false;
@@ -231,9 +233,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 44), 150)}px`;
   }, [prompt]);
 
-  const openTab = (next: WorkspaceTab) => {
-    setTab(next);
-    setMobileTab(next === 'split' ? 'code' : next);
+  const openPanel = (next: Exclude<WorkspacePanel, null>) => {
+    setPanel(next);
   };
 
   const loadVersions = useCallback(async () => {
@@ -269,8 +270,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   }, [historyOpen, loadVersions, project.updatedAt]);
 
   useEffect(() => {
-    if (tab === 'data') void loadBackend();
-  }, [tab, loadBackend, project.updatedAt]);
+    if (panel === 'data') void loadBackend();
+  }, [panel, loadBackend, project.updatedAt]);
 
   const restoreVersion = async (versionId: string) => {
     if (isBusy) return;
@@ -342,12 +343,46 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
+  const addAttachments = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const next = [...wsAttachments];
+    let note = '';
+    for (const file of Array.from(files)) {
+      if (next.length >= 3) {
+        note = 'You can add up to 3 files.';
+        break;
+      }
+      const textLike = file.type.startsWith('text/') || /\.(txt|md|markdown|json|csv|html|css|js|jsx|ts|tsx|py|svg|xml|yml|yaml|log|sql|sh)$/i.test(file.name);
+      if (!textLike) {
+        note = 'Only text and code files can be added for now.';
+        continue;
+      }
+      if (file.size > 120000) {
+        note = `${file.name} is too big. The limit is 120 KB.`;
+        continue;
+      }
+      try {
+        const content = await file.text();
+        next.push({ name: file.name, content: content.slice(0, 40000) });
+      } catch {
+        note = `Could not read ${file.name}.`;
+      }
+    }
+    setWsAttachments(next);
+    setWsAttachNote(note);
+  };
+
   const submitMessage = () => {
     const text = prompt.trim();
     if (!text || isBusy) return;
+    const withFiles = wsAttachments.length
+      ? `${text}\n\nAttached files:\n${wsAttachments.map((file) => `--- ${file.name} ---\n${file.content}`).join('\n\n')}`
+      : text;
     setPrompt('');
-    if (isQuestionMessage(text)) onChat(text);
-    else onIterate(text);
+    setWsAttachments([]);
+    setWsAttachNote('');
+    if (isQuestionMessage(text)) onChat(withFiles);
+    else onIterate(withFiles);
   };
 
   const pickFile = (path: string) => {
@@ -428,7 +463,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     onSaveFiles(result.files);
     setSelectedPath(result.path);
     setDraft(result.files.find((file) => file.path === result.path)?.content || '');
-    openTab('code');
+    setPanel('code');
   };
 
   const renameFile = (path: string) => {
@@ -470,53 +505,60 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setSelectedPath(path);
     setDraft(code);
     setEditSnippet(null);
-    openTab('code');
+    setPanel('code');
   };
 
   const lastAssistant = [...project.messages].reverse().find((m) => m.role === 'assistant');
   const streamingAny = project.messages.some((m) => m.streaming);
 
   return (
-    <div className="workspace-view">
-      <header className="ws-topbar">
+    <div className="workspace-view minimal-workspace">
+      <header className="ws-topbar minimal-topbar">
         <div className="ws-topbar-side">
-          <button type="button" className="icon-btn" onClick={onBack} aria-label="Home" title="Home">
-            <Home size={19} />
+          <button type="button" className="icon-btn" onClick={onBack} aria-label="Projects menu" title="Projects">
+            <Menu size={19} />
           </button>
         </div>
         <div className="ws-topbar-title">
           <h1 className="ws-title truncate">{project.name}</h1>
         </div>
         <div className="row gap-1 ws-topbar-side end">
-          <button type="button" className="icon-btn" onClick={() => setHistoryOpen(true)} aria-label="Project history" title="History">
-            <History size={18} />
+          <button
+            type="button"
+            className={`btn btn-sm ws-preview-btn ${panel === 'preview' ? 'active' : ''}`}
+            onClick={() => setPanel(panel === 'preview' ? null : 'preview')}
+            aria-pressed={panel === 'preview'}
+          >
+            <MonitorPlay size={15} />
+            <span>Preview</span>
           </button>
-          <button type="button" className="icon-btn" onClick={() => setShareOpen(true)} aria-label="Share or deploy" title="Share / Deploy">
-            <Share2 size={18} />
-          </button>
-          <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title={copiedLink ? 'Preview link copied' : 'Copy preview link'} disabled={!project.previewPath}>
-            {copiedLink ? <Check size={18} /> : <Link2 size={18} />}
-          </button>
-          <button type="button" className="icon-btn" onClick={() => downloadProjectZip(project)} aria-label="Download project ZIP" title="Download ZIP">
-            <Download size={18} />
-          </button>
-          <button type="button" className="icon-btn" onClick={onToggleTheme} aria-label={effectiveTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title="Switch theme">
-            {effectiveTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <button type="button" className="icon-btn" onClick={onOpenAccount} aria-label="Account and theme" title="Account">
-            <UserRound size={18} />
-          </button>
+          <details className="ws-more">
+            <summary className="icon-btn" aria-label="More project tools" title="More">
+              <MoreHorizontal size={18} />
+            </summary>
+            <div className="ws-more-menu" role="menu">
+              <button type="button" onClick={() => openPanel('browser')}><Globe size={15} /> Browser</button>
+              <button type="button" onClick={() => openPanel('code')}><Code2 size={15} /> Code</button>
+              <button type="button" onClick={() => openPanel('files')}><Files size={15} /> Files</button>
+              <button type="button" onClick={() => openPanel('data')}><Database size={15} /> Data and secrets</button>
+              <button type="button" onClick={() => setHistoryOpen(true)}><History size={15} /> History</button>
+              <button type="button" onClick={() => setShareOpen(true)}><Share2 size={15} /> Share</button>
+              <button type="button" onClick={() => downloadProjectZip(project)}><Download size={15} /> Download ZIP</button>
+              <button type="button" onClick={onToggleTheme}>{effectiveTheme === 'dark' ? <Sun size={15} /> : <Moon size={15} />} Theme</button>
+              <button type="button" onClick={onOpenAccount}><UserRound size={15} /> Account</button>
+            </div>
+          </details>
         </div>
       </header>
 
-      <div className="ws-layout">
-        <section className={`ws-chat-pane ${mobileTab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat with Lurk">
+      <div className={`ws-simple ${panel ? 'with-panel' : ''}`}>
+        <section className="ws-chat-pane" aria-label="Chat with Lurk">
           <div className="ws-chat-head">
             <div className="row gap-2">
               <span className="gnx-avatar"><Sparkles size={15} /></span>
               <div>
                 <div className="strong">Lurk</div>
-                <div className="muted tiny">{streamingAny ? (isBusy ? 'Working…' : 'Responding…') : 'Ready to build and fix'}</div>
+                <div className="muted tiny">{streamingAny ? (isBusy ? 'Working...' : 'Responding...') : 'Ready to build and fix'}</div>
               </div>
             </div>
             <span className="badge badge-soft">{project.files.length} files</span>
@@ -551,11 +593,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <div className="thinking-line"><span className="pulse-dot" /> Thinking...</div>
                   ) : null}
                   {message.preview && (
-                    <button type="button" className="preview-result-btn" onClick={() => openTab('preview')}>
+                    <button type="button" className="preview-result-btn" onClick={() => setPanel('preview')}>
                       <MonitorPlay size={16} />
                       <span>
                         <strong>{message.preview.name}</strong>
-                        <small>{message.preview.files} files ready · open live preview</small>
+                        <small>{message.preview.files} files ready - open live preview</small>
                       </span>
                     </button>
                   )}
@@ -565,14 +607,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             ))}
             {isBusy && streamingAny && !lastAssistant?.steps?.length && !lastAssistant?.content && (
               <div className="msg assistant">
-                <div className="msg-bubble assistant"><div className="thinking-line"><span className="pulse-dot" /> Working on it…</div></div>
+                <div className="msg-bubble assistant"><div className="thinking-line"><span className="pulse-dot" /> Working on it...</div></div>
               </div>
             )}
             <div ref={messagesEndRef} />
           </div>
 
           <form
-            className="composer ws-composer"
+            className="composer ws-composer home-composer"
             onSubmit={(e) => {
               e.preventDefault();
               submitMessage();
@@ -583,22 +625,55 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   submitMessage();
                 }
               }}
               rows={1}
-              placeholder={isBusy ? 'Lurk is working…' : 'Describe a change, or ask a question…'}
+              placeholder={isBusy ? 'Lurk is working...' : 'Describe a change, or ask a question...'}
               aria-label="Message Lurk"
               className="composer-input"
               disabled={isBusy}
             />
-            <div className="composer-row">
-              <div className="ws-composer-left">
-                <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
+            {wsAttachments.length > 0 && (
+              <div className="composer-files">
+                {wsAttachments.map((a, i) => (
+                  <span key={a.name + i} className="file-chip">
+                    <FileText size={13} />
+                    <span className="truncate">{a.name}</span>
+                    <button type="button" aria-label={`Remove ${a.name}`} onClick={() => setWsAttachments((prev) => prev.filter((_, idx) => idx !== i))}>
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
               </div>
+            )}
+            {wsAttachNote && <div className="attach-note" role="status">{wsAttachNote}</div>}
+            <div className="composer-row">
+              <button
+                type="button"
+                className="mic-btn plus-btn"
+                onClick={() => wsFileInputRef.current?.click()}
+                aria-label="Add files"
+                title="Add text or code files"
+                disabled={isBusy}
+              >
+                <Plus size={20} />
+              </button>
+              <input
+                ref={wsFileInputRef}
+                type="file"
+                multiple
+                className="composer-file-input"
+                accept=".txt,.md,.markdown,.json,.csv,.html,.css,.js,.jsx,.ts,.tsx,.py,.svg,.xml,.yml,.yaml,.log,.sql,.sh,text/*"
+                onChange={(e) => {
+                  void addAttachments(e.target.files);
+                  e.target.value = '';
+                }}
+              />
               <div className="composer-actions">
+                <MicrophoneButton prompt={prompt} setPrompt={setPrompt} disabled={isBusy} />
                 {isBusy ? (
                   <button type="button" className="send-btn stop" onClick={onStop} aria-label="Stop">
                     <Square size={15} fill="currentColor" />
@@ -613,246 +688,201 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </form>
         </section>
 
-        <section className={`ws-main-pane ${mobileTab !== 'chat' ? 'mobile-active' : ''}`} aria-label="Project workspace">
-          <div className="ws-tabs" role="tablist" aria-label="Workspace views">
-            {([
-              { id: 'preview', label: 'Preview', icon: <MonitorPlay size={16} /> },
-              { id: 'split', label: 'Split', icon: <LayoutPanelLeft size={16} /> },
-              { id: 'browser', label: 'Browser', icon: <Globe size={16} /> },
-              { id: 'code', label: 'Code', icon: <Code2 size={16} /> },
-              { id: 'files', label: 'Files', icon: <Files size={16} /> },
-              { id: 'data', label: 'Data', icon: <Database size={16} /> },
-            ] as Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }>).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                className={`ws-tab ${tab === item.id ? 'active' : ''} ${item.id === 'split' ? 'ws-tab-split' : ''}`}
-                onClick={() => openTab(item.id)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.id === 'preview' && <span className="tab-live-dot" title="Live preview" />}
-              </button>
-            ))}
-          </div>
-
-          <div className="ws-panel">
-            <div className={`workspace-stage ${tab === 'split' ? 'split-active' : ''} ${tab === 'files' || tab === 'data' ? 'pane-hidden' : ''}`}>
-            <div className={`preview-tab-pane ${tab === 'preview' || tab === 'split' ? '' : 'pane-hidden'}`}>
-              <PreviewPane
-                project={project}
-                refreshSignal={refreshSignal}
-                agentBusy={isBusy}
-                autoHealEnabled={autoHealEnabled}
-                autoHealing={autoHealing}
-                autoHealCycleArmed={autoHealCycleArmed}
-                autoHealRepairs={autoHealRepairs}
-                autoHealCancelled={autoHealCancelled}
-                onFixErrors={fixPreviewErrors}
-                onAutoHeal={autoHealPreviewErrors}
-                onCancelAutoHeal={cancelAutoHeal}
-                onToggleAutoHeal={setAutoHealEnabled}
-              />
+        {panel && (
+          <section className="ws-side-panel" aria-label="Project panel">
+            <div className="ws-side-head">
+              <strong>
+                {panel === 'preview' ? 'Preview' : panel === 'browser' ? 'Browser' : panel === 'code' ? 'Code' : panel === 'files' ? 'Files' : 'Data and secrets'}
+              </strong>
+              <div className="row gap-1">
+                {panel === 'preview' && (
+                  <button type="button" className="icon-btn" onClick={() => void copyPreviewLink()} aria-label="Copy preview link" title={copiedLink ? 'Preview link copied' : 'Copy preview link'} disabled={!project.previewPath}>
+                    {copiedLink ? <Check size={17} /> : <Link2 size={17} />}
+                  </button>
+                )}
+                <button type="button" className="icon-btn" onClick={() => setPanel(null)} aria-label="Close panel" title="Back to chat">
+                  <X size={18} />
+                </button>
+              </div>
             </div>
-            <div className={`browser-tab-pane ${tab === 'browser' ? '' : 'pane-hidden'}`}>
-              <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />
-            </div>
+            <div className="ws-side-body">
+              {panel === 'preview' && (
+                <PreviewPane
+                  project={project}
+                  refreshSignal={refreshSignal}
+                  agentBusy={isBusy}
+                  autoHealEnabled={autoHealEnabled}
+                  autoHealing={autoHealing}
+                  autoHealCycleArmed={autoHealCycleArmed}
+                  autoHealRepairs={autoHealRepairs}
+                  autoHealCancelled={autoHealCancelled}
+                  onFixErrors={fixPreviewErrors}
+                  onAutoHeal={autoHealPreviewErrors}
+                  onCancelAutoHeal={cancelAutoHeal}
+                  onToggleAutoHeal={setAutoHealEnabled}
+                />
+              )}
 
-            {(tab === 'code' || tab === 'split') && (
-              <div className="code-pane">
-                <div className="pane-toolbar">
-                  <div className="file-tree" role="tablist" aria-label="Project files">
-                    {project.files.map((file) => (
-                      <button
-                        key={file.path}
-                        type="button"
-                        className={`file-chip ${selectedPath === file.path ? 'active' : ''} ${file.path === 'index.html' ? 'entry' : ''}`}
-                        onClick={() => pickFile(file.path)}
-                      >
-                        <FileCode2 size={13} />
-                        {file.path}
-                        {selectedPath === file.path && dirty && <Circle size={7} fill="currentColor" />}
+              {panel === 'browser' && <BrowserPane project={project} refreshSignal={refreshSignal} agentBusy={isBusy} />}
+
+              {panel === 'code' && (
+                <div className="code-pane">
+                  <div className="pane-toolbar">
+                    <div className="file-tree" role="tablist" aria-label="Project files">
+                      {project.files.map((file) => (
+                        <button
+                          key={file.path}
+                          type="button"
+                          className={`file-chip ${selectedPath === file.path ? 'active' : ''} ${file.path === 'index.html' ? 'entry' : ''}`}
+                          onClick={() => pickFile(file.path)}
+                        >
+                          <FileCode2 size={13} />
+                          {file.path}
+                          {selectedPath === file.path && dirty && <Circle size={7} fill="currentColor" />}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="row gap-2">
+                      <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
+                        <FilePlus2 size={16} />
                       </button>
+                      {selectedFile && selectedFile.path !== 'index.html' && (
+                        <button type="button" className="icon-btn" onClick={() => renameFile(selectedFile.path)} disabled={isBusy} aria-label="Rename file" title="Rename">
+                          <Pencil size={16} />
+                        </button>
+                      )}
+                      {selectedFile && canDeleteProjectFile(selectedFile.path) && (
+                        <button type="button" className="icon-btn" onClick={() => removeFile(selectedFile.path)} disabled={isBusy} aria-label="Delete file" title="Delete">
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                      {selectedFile && (
+                        <button type="button" className="icon-btn" onClick={() => void copyFile({ ...selectedFile, content: draft })} aria-label="Copy file" title="Copy">
+                          {copiedPath === selectedFile.path ? <Check size={16} /> : <Copy size={16} />}
+                        </button>
+                      )}
+                      <button type="button" className="icon-btn" disabled={!dirty || isBusy} onClick={saveDraft} aria-label="Save file" title="Save">
+                        <Check size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="code-editor-wrap">
+                    <textarea
+                      className="code-editor"
+                      value={draft}
+                      onChange={(e) => {
+                        draftTouchedRef.current = true;
+                        setDraft(e.target.value);
+                      }}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      autoComplete="off"
+                      aria-label={`Edit ${selectedPath}`}
+                      wrap="off"
+                      disabled={isBusy}
+                    />
+                  </div>
+                  <div className="code-status">
+                    <span>{selectedPath}</span>
+                    <span>{dirty ? 'Unsaved changes' : 'Saved'} - {draft.split('\n').length} lines - {formatBytes(draft.length)}</span>
+                  </div>
+                </div>
+              )}
+
+              {panel === 'files' && (
+                <div className="files-pane">
+                  <div className="pane-toolbar">
+                    <div>
+                      <div className="strong">{project.files.length} project files</div>
+                      <div className="muted tiny">{project.summary || `${project.files.length} files`}</div>
+                    </div>
+                    <div className="row gap-2">
+                      <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
+                        <FilePlus2 size={16} />
+                      </button>
+                      <button type="button" className="icon-btn" onClick={() => downloadProjectZip(project)} aria-label="Download ZIP" title="Download ZIP">
+                        <Download size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  {fileActionError && <div className="notice notice-error file-action-error" role="alert">{fileActionError}</div>}
+                  <div className="file-list">
+                    {project.files.map((file) => (
+                      <article key={file.path} className={`file-card ${file.path === 'index.html' ? 'entry' : ''}`}>
+                        <div className="file-card-icon"><FileCode2 size={19} /></div>
+                        <div className="grow min-w-0">
+                          <div className="strong truncate">{file.path}{file.path === 'index.html' ? ' - entry' : ''}</div>
+                          <div className="muted tiny">{file.language} - {formatBytes(file.content.length)} - {file.content.split('\n').length} lines</div>
+                        </div>
+                        <div className="row gap-1">
+                          <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copyFile(file)} aria-label={`Copy ${file.path}`} title="Copy whole file">
+                            {copiedPath === file.path ? <Check size={15} /> : <Copy size={15} />}
+                          </button>
+                          <button type="button" className="icon-btn icon-btn-sm" onClick={() => { pickFile(file.path); setPanel('code'); }} aria-label={`Edit ${file.path}`} title="Edit">
+                            <Code2 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-sm"
+                            onClick={() => removeFile(file.path)}
+                            disabled={isBusy || !canDeleteProjectFile(file.path)}
+                            aria-label={canDeleteProjectFile(file.path) ? `Delete ${file.path}` : 'index.html cannot be deleted'}
+                            title={canDeleteProjectFile(file.path) ? `Delete ${file.path}` : 'index.html cannot be deleted'}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </article>
                     ))}
                   </div>
-                  <div className="row gap-2">
-                    <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
-                      <FilePlus2 size={16} />
-                    </button>
-                    {selectedFile && selectedFile.path !== 'index.html' && (
-                      <button type="button" className="icon-btn" onClick={() => renameFile(selectedFile.path)} disabled={isBusy} aria-label="Rename file" title="Rename">
-                        <Pencil size={16} />
-                      </button>
-                    )}
-                    {selectedFile && canDeleteProjectFile(selectedFile.path) && (
-                      <button type="button" className="icon-btn" onClick={() => removeFile(selectedFile.path)} disabled={isBusy} aria-label="Delete file" title="Delete">
-                        <Trash2 size={16} />
-                      </button>
-                    )}
-                    {selectedFile && (
-                      <button type="button" className="icon-btn" onClick={() => void copyFile({ ...selectedFile, content: draft })} aria-label="Copy file" title="Copy">
-                        {copiedPath === selectedFile.path ? <Check size={16} /> : <Copy size={16} />}
-                      </button>
-                    )}
-                    <button type="button" className="icon-btn" onClick={() => openTab('preview')} aria-label="Open preview" title="Preview">
-                      <MonitorPlay size={16} />
-                    </button>
-                    <button type="button" className="icon-btn" disabled={!dirty || isBusy} onClick={saveDraft} aria-label="Save file" title="Save">
-                      <Check size={16} />
-                    </button>
-                  </div>
                 </div>
-                <div className="code-editor-wrap">
-                  <textarea
-                    className="code-editor"
-                    value={draft}
-                    onChange={(e) => {
-                      draftTouchedRef.current = true;
-                      setDraft(e.target.value);
-                    }}
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    autoComplete="off"
-                    aria-label={`Edit ${selectedPath}`}
-                    wrap="off"
-                    disabled={isBusy}
-                  />
-                </div>
-                <div className="code-status">
-                  <span>{selectedPath}</span>
-                  <span>{dirty ? 'Unsaved changes' : 'Saved'} · {draft.split('\n').length} lines · {formatBytes(draft.length)}</span>
-                </div>
-              </div>
-            )}
+              )}
+
+              {panel === 'data' && (
+                <DataInspector
+                  data={backendData}
+                  secrets={secrets}
+                  loading={dataLoading}
+                  error={dataError}
+                  busy={dataBusy}
+                  onRefresh={() => void loadBackend()}
+                  onDeleteRecord={(collection, recordId) => void deleteBackendRecord(collection, recordId)}
+                  onDeleteKv={(key) => void deleteBackendKv(key)}
+                  onReset={() => void resetBackend()}
+                  onSaveSecret={async (name, value) => {
+                    setDataBusy(true);
+                    try {
+                      const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
+                        method: 'PUT',
+                        body: JSON.stringify({ value }),
+                      });
+                      setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
+                    } catch (error) {
+                      setDataError(error instanceof Error ? error.message : 'Could not save that secret.');
+                    } finally {
+                      setDataBusy(false);
+                    }
+                  }}
+                  onDeleteSecret={async (name) => {
+                    setDataBusy(true);
+                    try {
+                      const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
+                        method: 'DELETE',
+                      });
+                      setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
+                    } catch (error) {
+                      setDataError(error instanceof Error ? error.message : 'Could not delete that secret.');
+                    } finally {
+                      setDataBusy(false);
+                    }
+                  }}
+                />
+              )}
             </div>
-
-            {tab === 'files' && (
-              <div className="files-pane">
-                <div className="pane-toolbar">
-                  <div>
-                    <div className="strong">{project.files.length} project files</div>
-                    <div className="muted tiny">{project.summary || `${project.files.length} files`}</div>
-                  </div>
-                  <div className="row gap-2">
-                    <button type="button" className="icon-btn" onClick={createFile} disabled={isBusy} aria-label="New file" title="New file">
-                      <FilePlus2 size={16} />
-                    </button>
-                    <button type="button" className="icon-btn" onClick={() => downloadProjectZip(project)} aria-label="Download ZIP" title="Download ZIP">
-                      <Download size={16} />
-                    </button>
-                  </div>
-                </div>
-                {fileActionError && <div className="notice notice-error file-action-error" role="alert">{fileActionError}</div>}
-                <div className="file-list">
-                  {project.files.map((file) => (
-                    <article key={file.path} className={`file-card ${file.path === 'index.html' ? 'entry' : ''}`}>
-                      <div className="file-card-icon"><FileCode2 size={19} /></div>
-                      <div className="grow min-w-0">
-                        <div className="strong truncate">{file.path}{file.path === 'index.html' ? ' · entry' : ''}</div>
-                        <div className="muted tiny">{file.language} · {formatBytes(file.content.length)} · {file.content.split('\n').length} lines</div>
-                      </div>
-                      <div className="row gap-1">
-                        <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copyFile(file)} aria-label={`Copy ${file.path}`} title="Copy whole file">
-                          {copiedPath === file.path ? <Check size={15} /> : <Copy size={15} />}
-                        </button>
-                        <button type="button" className="icon-btn icon-btn-sm" onClick={() => renameFile(file.path)} disabled={isBusy || file.path === 'index.html'} aria-label={`Rename ${file.path}`} title="Rename">
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn icon-btn-sm"
-                          onClick={() => {
-                            pickFile(file.path);
-                            openTab('code');
-                          }}
-                          aria-label={`Edit ${file.path}`}
-                          title="Edit"
-                        >
-                          <Code2 size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn icon-btn-sm"
-                          onClick={() => removeFile(file.path)}
-                          disabled={isBusy || !canDeleteProjectFile(file.path)}
-                          aria-label={canDeleteProjectFile(file.path) ? `Delete ${file.path}` : 'index.html cannot be deleted'}
-                          title={canDeleteProjectFile(file.path) ? `Delete ${file.path}` : 'index.html cannot be deleted'}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {tab === 'data' && (
-              <DataInspector
-                data={backendData}
-                secrets={secrets}
-                loading={dataLoading}
-                error={dataError}
-                busy={dataBusy}
-                onRefresh={() => void loadBackend()}
-                onDeleteRecord={(collection, recordId) => void deleteBackendRecord(collection, recordId)}
-                onDeleteKv={(key) => void deleteBackendKv(key)}
-                onReset={() => void resetBackend()}
-                onSaveSecret={async (name, value) => {
-                  setDataBusy(true);
-                  try {
-                    const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
-                      method: 'PUT',
-                      body: JSON.stringify({ value }),
-                    });
-                    setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
-                  } catch (error) {
-                    setDataError(error instanceof Error ? error.message : 'Could not save that secret.');
-                  } finally {
-                    setDataBusy(false);
-                  }
-                }}
-                onDeleteSecret={async (name) => {
-                  setDataBusy(true);
-                  try {
-                    const result = await apiJson<{ secrets: ProjectSecretMeta[] }>(`/api/projects/${encodeURIComponent(project.id)}/secrets/${encodeURIComponent(name)}`, {
-                      method: 'DELETE',
-                    });
-                    setSecrets(Array.isArray(result.secrets) ? result.secrets : []);
-                  } catch (error) {
-                    setDataError(error instanceof Error ? error.message : 'Could not delete that secret.');
-                  } finally {
-                    setDataBusy(false);
-                  }
-                }}
-              />
-            )}
-          </div>
-        </section>
+          </section>
+        )}
       </div>
-
-      <nav className="mobile-nav" aria-label="Workspace navigation">
-        <button type="button" className={`mobile-nav-btn ${mobileTab === 'chat' ? 'active' : ''}`} onClick={() => setMobileTab('chat')}>
-          <MessageSquare size={19} />
-          <span>Chat</span>
-          {isBusy && <span className="pulse-dot nav-pulse" />}
-        </button>
-        {([
-          { id: 'preview', label: 'Preview', icon: <MonitorPlay size={19} /> },
-          { id: 'browser', label: 'Browser', icon: <Globe size={19} /> },
-          { id: 'code', label: 'Code', icon: <Code2 size={19} /> },
-          { id: 'files', label: 'Files', icon: <Files size={19} /> },
-          { id: 'data', label: 'Data', icon: <Database size={19} /> },
-        ] as Array<{ id: Exclude<WorkspaceTab, 'split'>; label: string; icon: React.ReactNode }>).map((item) => (
-          <button key={item.id} type="button" className={`mobile-nav-btn ${mobileTab === item.id ? 'active' : ''}`} onClick={() => openTab(item.id)}>
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
-        ))}
-      </nav>
 
       <HistoryPanel
         open={historyOpen}

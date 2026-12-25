@@ -2380,3 +2380,160 @@ html.home-doc .home-main > * {
   .trace-line { font-size: 12.5px; }
   .trace-narrative { font-size: 13px; }
 }
+
+/* Minimal builder: chat first, preview on demand */
+.minimal-workspace .minimal-topbar { border-bottom: 1px solid var(--border); }
+.ws-preview-btn { display: inline-flex; align-items: center; gap: 6px; }
+.ws-preview-btn.active { border-color: var(--primary); color: var(--text); background: var(--primary-softer); }
+.ws-more { position: relative; }
+.ws-more summary { list-style: none; cursor: pointer; }
+.ws-more summary::-webkit-details-marker { display: none; }
+.ws-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.ws-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ws-more-menu button:hover { background: var(--surface-hover); color: var(--text); }
+.ws-simple { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.ws-simple.with-panel { grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.25fr); }
+.ws-simple .ws-chat-pane { border-right: none; }
+.ws-simple.with-panel .ws-chat-pane { border-right: 1px solid var(--border); }
+.ws-side-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.ws-side-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.ws-side-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ws-side-body > * { flex: 1 1 auto; min-height: 0; }
+.minimal-workspace .ws-messages { padding-bottom: 4px; }
+.ws-composer.home-composer { width: 100%; max-width: 100%; margin: 0; }
+.ws-composer .composer-row { align-items: center; }
+.ws-composer .mic-btn { width: 42px; height: 42px; }
+.ws-composer .send-btn { width: 42px; height: 42px; }
+.ws-composer .composer-mic-wrap { flex: 0 0 auto; }
+.minimal-workspace .ws-composer { margin: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.minimal-workspace .ws-chat-pane { height: 100%; }
+
+@media (max-width: 1023px) {
+  .minimal-workspace .ws-simple { position: relative; display: block; }
+  .minimal-workspace .ws-chat-pane {
+    position: static;
+    display: flex;
+    height: 100%;
+    border-right: none;
+  }
+  .minimal-workspace .ws-side-panel {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    height: 100%;
+  }
+  .minimal-workspace .ws-chat-head { display: flex; }
+  .minimal-workspace .ws-preview-btn span { display: none; }
+}
+
+/* Project cards with real preview thumbnails */
+.project-grid-v2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.project-grid-v2 .project-card-v2 { border-radius: 14px; }
+.project-card-v2 {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+.project-card-v2:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.project-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 15% 10%, rgba(139, 92, 246, 0.22), transparent 60%),
+    radial-gradient(90% 90% at 90% 90%, rgba(56, 189, 248, 0.16), transparent 55%),
+    var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.project-thumb iframe {
+  position: absolute;
+  inset: 0;
+  width: 200%;
+  height: 200%;
+  border: 0;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  background: #fff;
+}
+.project-thumb-empty { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 12px; color: var(--faint); text-transform: capitalize; }
+.project-card-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; }
+.project-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.project-title-btn { flex: 1 1 auto; min-width: 0; text-align: left; color: var(--text); }
+.project-title-btn strong { display: block; font-size: 14px; font-weight: 650; }
+.project-card-tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.star-btn.starred { color: #f6c445; }
+.project-menu-wrap { position: relative; }
+.project-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.project-menu button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--text-2);
+}
+.project-menu button:hover { background: var(--surface-hover); color: var(--text); }
+.project-menu button.danger { color: var(--danger); }
+.project-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.project-author { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.project-author img { width: 20px; height: 20px; border-radius: 999px; object-fit: cover; }
+.project-author svg { width: 20px; height: 20px; padding: 3px; border-radius: 999px; background: var(--surface-2); }
+.project-time { color: var(--faint); white-space: nowrap; }
+.recent-block .project-grid-v2 { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.project-card-v2.compact .project-card-body { padding: 8px 10px 10px; }

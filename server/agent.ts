@@ -73,6 +73,97 @@ function formatLogError(entry: { text: string; location?: string }): string {
   return entry.location ? `${entry.text} (${entry.location})` : entry.text;
 }
 
+/** Clicks through the built app the way a user would, and fails on real breakage. */
+async function exerciseApp(
+  page: any,
+  ub: any,
+  kind: ReturnType<typeof projectKind>,
+  checks: string[],
+  errors: string[]
+): Promise<void> {
+  const errorCountBefore = ub.logEntries.filter((entry: any) => entry.type === 'error').length;
+  page.on('dialog', (dialog: any) => {
+    void dialog.dismiss().catch(() => {});
+  });
+
+  if (kind === 'game') {
+    const canvas = page.locator('canvas').first();
+    const before = await canvas.screenshot({ timeout: 4000 }).catch(() => null);
+    const start = page.locator('button', { hasText: /start|play/i }).first();
+    if (await start.count().catch(() => 0)) {
+      await start.click({ timeout: 3000 }).catch(() => {});
+      checks.push('The game start button responds');
+    } else {
+      errors.push('The game has no Start or Play button.');
+    }
+    await page.waitForTimeout(350);
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'Space', 'KeyW']) {
+      await page.keyboard.press(key).catch(() => {});
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(600);
+    const after = await canvas.screenshot({ timeout: 4000 }).catch(() => null);
+    if (before && after) {
+      if (Buffer.compare(before, after) === 0) errors.push('The game canvas did not change after Start and key presses.');
+      else checks.push('The game responds to Start and keyboard input');
+    }
+    const pause = page.locator('button', { hasText: /pause/i }).first();
+    if (await pause.count().catch(() => 0)) {
+      await pause.click({ timeout: 2500 }).catch(() => {});
+      checks.push('The game has a working pause button');
+    } else {
+      errors.push('The game has no pause button.');
+    }
+    await page.setViewportSize({ width: 390, height: 844 }).catch(() => {});
+    await page.waitForTimeout(200);
+    const touchButtons = await page
+      .locator('button, [role="button"], .touch-control, .dpad, [data-touch]')
+      .count()
+      .catch(() => 0);
+    if (touchButtons > 0) checks.push('Phone view shows touch controls');
+    else errors.push('Phone view has no touch controls for the game.');
+    await page.setViewportSize({ width: 1280, height: 800 }).catch(() => {});
+  } else {
+    const buttons = page.locator('button:visible');
+    const total = Math.min(await buttons.count().catch(() => 0), 8);
+    let clicked = 0;
+    for (let i = 0; i < total; i++) {
+      const button = buttons.nth(i);
+      const text = String((await button.innerText().catch(() => '')) || '').toLowerCase();
+      if (/delete|remove|sign out|log out|logout|reset|pay|buy|purchase|checkout|unsubscribe/.test(text)) continue;
+      const type = await button.getAttribute('type').catch(() => null);
+      if (type === 'submit') continue;
+      try {
+        await button.click({ timeout: 2500 });
+        clicked += 1;
+        await page.waitForTimeout(160);
+      } catch {
+        // A button may close a menu or navigate. That is not a failure.
+      }
+    }
+    if (clicked > 0) checks.push(`Clicked ${clicked} buttons with no crash`);
+
+    const input = page.locator('input[type="text"]:visible, input:not([type]):visible').first();
+    if (await input.count().catch(() => 0)) {
+      await input.fill('Lurk test').catch(() => {});
+      const form = page.locator('form:visible').first();
+      if (await form.count().catch(() => 0)) {
+        await form.evaluate((element: HTMLFormElement) => element.requestSubmit()).catch(() => {});
+        await page.waitForTimeout(500);
+        checks.push('The main form accepted a test entry');
+      }
+    }
+    const bodyText = String((await page.locator('body').innerText().catch(() => '')) || '').trim();
+    if (bodyText.length < 15) errors.push('The app went blank after clicking its controls.');
+  }
+
+  const newErrors = ub.logEntries.filter((entry: any) => entry.type === 'error').slice(errorCountBefore);
+  for (const entry of newErrors.slice(0, 5)) {
+    errors.push(`Console error after interaction: ${formatLogError(entry).slice(0, 400)}`);
+  }
+  if (!newErrors.length) checks.push('No console errors after clicking through the app');
+}
+
 async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpec): Promise<TestOutcome> {
   const checks: string[] = [];
   const errors: string[] = [];
@@ -99,6 +190,7 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
         if (canvasCount > 0) checks.push('Game canvas is present');
         else errors.push('The game preview has no canvas playfield.');
       }
+      await exerciseApp(page, ub, projectKind(spec.archetype), checks, errors);
       await page.waitForTimeout(220);
       const consoleErrors = ub.logEntries.filter((l) => l.type === 'error');
       if (consoleErrors.length) {
@@ -257,6 +349,8 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       builtWith: 'Lurk',
     });
   }
+  const buildDeadline = Date.now() + 7 * 60 * 1000;
+  const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
     const idx = steps.findIndex((s) => s.id === step.id);
@@ -279,6 +373,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     const planned = await planWithSmith(prompt, {
       model,
       signal,
+      deadline,
       onNote: (note) => {
         updateStep({ ...planStep, detail: note });
       },
@@ -309,19 +404,17 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   const callbacks: SmithFileCallbacks = {
     model,
     signal,
+    deadline,
     onNote: (note) => updateStep({ ...buildStep, detail: note }),
     onFile: (path, content) => {
       written.add(path);
-      emit({
-        type: 'step',
-        step: {
-          id: `write:${path}`,
-          label: `Created ${path}`,
-          status: 'done',
-          kind: 'write',
-          detail: `${addedLines(content)} lines`,
-          type: 'file',
-        },
+      pushStep({
+        id: `write:${path}`,
+        label: `Created ${path}`,
+        status: 'done',
+        kind: 'write',
+        detail: `${addedLines(content)} lines`,
+        type: 'file',
       });
     },
   };
@@ -475,6 +568,8 @@ export async function runIterateAgent(options: {
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   captureProjectVersion(uid, existing, snapshotLabelForIterate(message));
+  const buildDeadline = Date.now() + 7 * 60 * 1000;
+  const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
     const idx = steps.findIndex((s) => s.id === step.id);
@@ -503,19 +598,19 @@ export async function runIterateAgent(options: {
 
   const buildStep = makeStep('build', 'Updating project files', 'file', 'edit');
   pushStep(buildStep);
+  const edited = new Set<string>();
   let result: Awaited<ReturnType<typeof editProjectFilesWithSmith>>;
   try {
     result = await editProjectFilesWithSmith(existing.files, message, existing.spec, {
       model,
       signal,
+      deadline,
       onNote: (note) => {
         updateStep({ ...buildStep, detail: note });
       },
       onFile: (path, content) => {
-        emit({
-          type: 'step',
-          step: { id: `edit:${path}`, label: `Edited ${path}`, status: 'done', kind: 'edit', type: 'file', detail: `${addedLines(content)} lines now` },
-        });
+        edited.add(path);
+        pushStep({ id: `edit:${path}`, label: `Edited ${path}`, status: 'done', kind: 'edit', type: 'file', detail: `${addedLines(content)} lines now` });
       },
     });
   } catch (error) {
@@ -543,7 +638,7 @@ export async function runIterateAgent(options: {
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
-    label: `Updated ${files.length} project files`,
+    label: `Edited ${edited.size || files.length} ${(edited.size || files.length) === 1 ? 'file' : 'files'}`,
     detail: validation.ok ? files.map((f) => f.path).join(' · ') : validation.errors.join(' '),
   });
 

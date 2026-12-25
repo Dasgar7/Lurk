@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Download, FolderOpen, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, FolderOpen, Plus, Search } from 'lucide-react';
 import type { Project } from '../types/lurk';
-import { downloadProjectZip } from '../utils/download';
+import { ProjectCard } from './ProjectCard';
 
 interface ProjectsViewProps {
   projects: Project[];
@@ -13,7 +13,6 @@ interface ProjectsViewProps {
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({ projects, onOpen, onDelete, onNew, onBack }) => {
   const [query, setQuery] = useState('');
-  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -66,39 +65,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({ projects, onOpen, on
             )}
           </div>
         ) : (
-          <div className="projects-grid">
+          <div className="projects-grid project-grid-v2">
             {visible.map((project) => (
-              <article key={project.id} className="project-card card">
-                <button type="button" className="project-open" onClick={() => onOpen(project)}>
-                  <span className="badge">{project.archetype}</span>
-                  <h2>{project.name}</h2>
-                  <p className="muted small line-clamp-3">{project.summary || project.prompt}</p>
-                  <div className="project-meta muted small">
-                    <span>{project.files.length} files</span>
-                    <span>·</span>
-                    <span>{new Date(project.updatedAt).toLocaleDateString()}</span>
-                    <span>·</span>
-                    <span>Lurk</span>
-                  </div>
-                </button>
-                <div className="project-actions">
-                  <button type="button" className="btn btn-sm" onClick={() => downloadProjectZip(project)} aria-label={`Download ${project.name}`}>
-                    <Download size={15} /> ZIP
-                  </button>
-                  {confirmId === project.id ? (
-                    <>
-                      <button type="button" className="btn btn-sm btn-danger-solid" onClick={() => { onDelete(project.id); setConfirmId(null); }}>
-                        Delete
-                      </button>
-                      <button type="button" className="btn btn-sm" onClick={() => setConfirmId(null)}>Keep</button>
-                    </>
-                  ) : (
-                    <button type="button" className="icon-btn danger" onClick={() => setConfirmId(project.id)} aria-label={`Delete ${project.name}`}>
-                      <Trash2 size={16} />
-                    </button>
-                  )}
-                </div>
-              </article>
+              <ProjectCard key={project.id} project={project} onOpen={onOpen} onDelete={onDelete} />
             ))}
           </div>
         )}

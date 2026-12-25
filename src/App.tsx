@@ -386,10 +386,13 @@ const LurkApp: React.FC = () => {
       messages: finalizeAssistant(p.messages, assistantId, {}).map((m) => {
         if (m.id !== assistantId) return m;
         const failedStep: AgentStep = { id: `error-${Date.now()}`, label: 'Something went wrong', status: 'error', detail: message, type: 'error' };
+        const closed = (m.steps || []).map((s) =>
+          s.status === 'running' ? { ...s, status: 'error' as const, detail: s.detail ? `${s.detail} (stopped)` : 'Stopped before this step finished.' } : s
+        );
         return {
           ...m,
           content: m.content || `${prefix}: ${message}`,
-          steps: upsertStep(m.steps, failedStep),
+          steps: upsertStep(closed, failedStep),
         };
       }),
     }));

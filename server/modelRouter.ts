@@ -90,6 +90,11 @@ export function routeModels(task: ModelTask): string[] {
   const pool = (getDiscoveredModels().length ? getDiscoveredModels() : getCatalog()).filter(usable);
   const ranked = [...pool].sort((a, b) => scoreModel(b, task) - scoreModel(a, task));
   const ids = ranked.map((model) => model.id);
+  // Our own GNX Smith is the first choice for building when it is alive.
+  if (task !== 'chat' && task !== 'research') {
+    const gnx = getCatalog().find((model) => model.id === 'gnx-smith');
+    if (gnx && usable(gnx)) return ['gnx-smith', ...ids.filter((id) => id !== 'gnx-smith')];
+  }
   if (!ids.length) {
     const fallback = getCatalog().filter((model) => modelAvailable(model) && !isModelCoolingDown(model.id));
     return fallback.map((model) => model.id);

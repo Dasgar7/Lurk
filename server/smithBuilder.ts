@@ -315,7 +315,9 @@ async function askSmith(
 ): Promise<string> {
   const task = options.task || 'code';
   const chain = options.model ? fallbackChain(options.model, task) : routeModels(task);
-  const fallback = chain.length ? chain : fallbackChain(undefined, task);
+  // At most three models per call, so a build never sits on a long chain of
+  // slow free models. After that the caller's local fallback finishes the job.
+  const fallback = (chain.length ? chain : fallbackChain(undefined, task)).slice(0, 3);
   let lastError: unknown;
   const skipped = new Set<string>();
   for (let i = 0; i < fallback.length; i++) {
@@ -331,7 +333,7 @@ async function askSmith(
         model: id,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: i === 0 ? Math.min(options.timeoutMs ?? 120_000, 90_000) : Math.min(options.timeoutMs ?? 45_000, 40_000),
+        timeoutMs: i === 0 ? Math.min(options.timeoutMs ?? 120_000, 60_000) : Math.min(options.timeoutMs ?? 45_000, 30_000),
         attempts: i === 0 ? (options.attempts ?? 2) : 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,
@@ -356,14 +358,14 @@ async function askSmith(
     }
   }
   const primary = fallback[0];
-  if (primary) {
+  if (primary && !(options.deadline && Date.now() > options.deadline)) {
     try {
       options.onNote?.('Trying again…');
       const result = await callGnxSmith(messages, {
         model: primary,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: Math.max(options.timeoutMs ?? 90_000, 90_000),
+        timeoutMs: 45_000,
         attempts: 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,

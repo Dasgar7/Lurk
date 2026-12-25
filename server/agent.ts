@@ -349,7 +349,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       builtWith: 'Lurk',
     });
   }
-  const buildDeadline = Date.now() + 7 * 60 * 1000;
+  const buildDeadline = Date.now() + 4 * 60 * 1000;
   const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
@@ -568,7 +568,7 @@ export async function runIterateAgent(options: {
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   captureProjectVersion(uid, existing, snapshotLabelForIterate(message));
-  const buildDeadline = Date.now() + 7 * 60 * 1000;
+  const buildDeadline = Date.now() + 4 * 60 * 1000;
   const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {

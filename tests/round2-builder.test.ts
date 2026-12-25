@@ -128,7 +128,7 @@ describe('Build recovery and completion', () => {
     expect(builder).toContain('for (let attempt = 1; attempt <= 2; attempt++)');
     expect(builder).toContain('Writing ${path} did not finish on try ${attempt}. Retrying');
     const agent = read('server/agent.ts');
-    expect(agent).toContain('Date.now() + 7 * 60 * 1000');
+    expect(agent).toContain('Date.now() + 4 * 60 * 1000');
     expect(agent).toContain('deadline,');
     expect(agent).not.toContain('Could not write the files');
     expect(agent).toContain('The model paused, so Lurk finished the files itself');

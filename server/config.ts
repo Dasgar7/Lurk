@@ -12,6 +12,10 @@ export interface ServerConfig {
   appUrl: string;
   gnxSmithUrl: string;
   gnxSmithModel: string;
+  /** Live address of GNX Smith, refreshed when its tunnel changes. */
+  gnxSmithUrlJson: string;
+  /** Hugging Face token for reading gnxSmithUrlJson (optional). */
+  hfToken: string;
   dataDir: string;
   maxCommandTimeoutMs: number;
   maxCommandOutputBytes: number;
@@ -36,6 +40,8 @@ export const config: ServerConfig = {
   appUrl: trimSlash((process.env.APP_URL || '').trim()),
   gnxSmithUrl: trimSlash((process.env.GNX_SMITH_URL || DEFAULT_SMITH_URL).trim()),
   gnxSmithModel: (process.env.GNX_SMITH_MODEL || 'smith').trim(),
+  gnxSmithUrlJson: (process.env.GNX_SMITH_URL_JSON || 'https://huggingface.co/genex-zen/gnx-smith-3b/resolve/main/serve/url.json').trim(),
+  hfToken: (process.env.HF_TOKEN || '').trim(),
   dataDir: path.resolve(process.env.LURK_DATA_DIR || path.join(process.cwd(), '.lurk_data')),
   maxCommandTimeoutMs: 45_000,
   maxCommandOutputBytes: 128 * 1024,

@@ -23,7 +23,6 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { CodeEditModal } from './CodeEditModal';
 import { UserAvatar } from './UserAvatar';
 import { SmithIntroModal } from './SmithIntroModal';
-import { SiteFooter } from './SiteFooter';
 import type { EffectiveTheme } from '../utils/theme';
 interface HomeViewProps {
   onBuild: (prompt: string) => void;
@@ -386,8 +385,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         )}
       </main>
-
-      <SiteFooter className="home-footer" />
 
       {smithIntroOpen && (
         <SmithIntroModal

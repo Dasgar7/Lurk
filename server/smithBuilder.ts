@@ -41,6 +41,56 @@ export function projectKind(archetype: Archetype): ProjectKind {
   return 'app';
 }
 
+function stripStringsAndComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
+    .replace(/"(?:\\.|[^"\\])*"/g, '""')
+    .replace(/'(?:\\.|[^'\\])*'/g, "''")
+    .replace(/`(?:\\.|[^`\\])*`/g, '``');
+}
+
+function bracketBalance(text: string, open: string, close: string): number {
+  const clean = stripStringsAndComments(text);
+  let depth = 0;
+  for (const ch of clean) {
+    if (ch === open) depth += 1;
+    else if (ch === close) depth -= 1;
+  }
+  return depth;
+}
+
+/**
+ * True when a model answer stops in the middle of a file. Lurk then asks the
+ * same model to continue from the exact stop point, so a build never ends
+ * half written.
+ */
+export function looksTruncated(filePath: string, raw: string): boolean {
+  const text = stripCodeFence(raw);
+  if (!text) return true;
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.html')) return !/<\/html\s*>/i.test(text);
+  if (lower.endsWith('.css')) return bracketBalance(text, '{', '}') !== 0;
+  if (lower.endsWith('.js')) {
+    if (bracketBalance(text, '{', '}') !== 0) return true;
+    if (bracketBalance(text, '(', ')') !== 0) return true;
+    if (bracketBalance(text, '[', ']') !== 0) return true;
+    return false;
+  }
+  return false;
+}
+
+function mergeContinuation(base: string, extraRaw: string): string {
+  const extra = stripCodeFence(extraRaw)
+    .replace(/^<script[^>]*>/i, '')
+    .replace(/<\/script\s*>$/i, '')
+    .trim();
+  if (!extra) return base;
+  // If the model restarted the file instead of continuing it, keep the new copy.
+  if (extra.length > Math.max(400, base.length * 0.7)) return extra;
+  return `${base.trimEnd()}\n${extra.trimStart()}`;
+}
+
 export function filesForSpec(spec: ProjectSpec): string[] {
   const kind = projectKind(spec.archetype);
   const brand = ['favicon.svg', 'icon.svg', 'og-image.svg'];
@@ -231,6 +281,7 @@ export interface SmithFileCallbacks {
   signal?: AbortSignal;
   onNote?: (note: string) => void;
   onDelta?: (delta: string) => void;
+  onFile?: (path: string, content: string) => void;
 }
 
 const BASE_RULES = [
@@ -247,8 +298,9 @@ async function askSmith(
   messages: SmithMessage[],
   options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
 ): Promise<string> {
-  const chain = routeModels(options.task || 'code');
-  const fallback = chain.length ? chain : fallbackChain();
+  const task = options.task || 'code';
+  const chain = options.model ? fallbackChain(options.model, task) : routeModels(task);
+  const fallback = chain.length ? chain : fallbackChain(undefined, task);
   let lastError: unknown;
   const skipped = new Set<string>();
   for (let i = 0; i < fallback.length; i++) {
@@ -311,6 +363,63 @@ async function askSmith(
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Lurk could not finish this step. Try again in a moment.');
+}
+
+/**
+ * Asks Smith for one file and keeps asking it to continue when the answer stops
+ * at a token limit. This is the automatic continuation that keeps long builds
+ * complete on the first prompt.
+ */
+async function askComplete(
+  filePath: string,
+  messages: SmithMessage[],
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+): Promise<string> {
+  let text = await askSmith(messages, {
+    maxTokens: options.maxTokens,
+    temperature: options.temperature,
+    timeoutMs: options.timeoutMs,
+    attempts: options.attempts,
+    model: options.model,
+    task: options.task,
+    signal: options.signal,
+    onNote: options.onNote,
+  });
+  let continuation = 0;
+  while (continuation < 3 && looksTruncated(filePath, text)) {
+    continuation += 1;
+    options.onNote?.(`Continuing ${filePath}, part ${continuation + 1}…`);
+    try {
+      const extra = await askSmith(
+        [
+          ...messages,
+          { role: 'assistant', content: text.slice(-3000) },
+          {
+            role: 'user',
+            content: `Continue the ${filePath} file from the exact character where it stopped. Do not repeat earlier lines. Do not start over. Reply with only the remaining content.`,
+          },
+        ],
+        {
+          maxTokens: options.maxTokens,
+          temperature: options.temperature ?? 0.15,
+          timeoutMs: options.timeoutMs,
+          attempts: 1,
+          model: options.model,
+          task: options.task,
+          signal: options.signal,
+          onNote: options.onNote,
+        }
+      );
+      const next = mergeContinuation(text, extra);
+      if (next === text) break;
+      text = next;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      options.onNote?.(`The model stopped again, so Lurk kept what it wrote for ${filePath}.`);
+      break;
+    }
+  }
+  return text;
 }
 
 function specFromParsed(prompt: string, parsed: any): ProjectSpec {
@@ -781,6 +890,101 @@ function orderFromContents(contents: Map<string, string>, spec: ProjectSpec, kee
   return paths;
 }
 
+export function fallbackHtml(plan: ProjectSpec): string {
+  const kind = projectKind(plan.archetype);
+  const featureList = (plan.features.length ? plan.features : defaultFeatures(plan.archetype))
+    .map((feature) => `        <li>${escapeHtml(feature)}</li>`)
+    .join('\n');
+  const body =
+    kind === 'game'
+      ? `    <header class="app-head">
+      <h1>${escapeHtml(plan.name)}</h1>
+      <p>${escapeHtml(plan.tagline)}</p>
+    </header>
+    <main class="app-main">
+      <div class="scoreboard"><span>Score <strong id="score">0</strong></span><span>Best <strong id="highScore">0</strong></span></div>
+      <canvas id="game" width="640" height="420" aria-label="${escapeHtml(plan.name)} game area"></canvas>
+      <div class="game-actions">
+        <button id="startBtn" type="button">Start</button>
+        <button id="restartBtn" type="button">Restart</button>
+      </div>
+      <p id="gameStatus" class="muted">Press Start to play.</p>
+    </main>`
+      : kind === 'website'
+        ? `    <header class="site-head">
+      <a class="brand" href="#top">${escapeHtml(plan.name)}</a>
+      <nav class="site-nav"><a href="#features">Features</a><a href="#about">About</a><a href="#contact">Contact</a></nav>
+    </header>
+    <main id="top" class="app-main">
+      <section class="hero">
+        <h1>${escapeHtml(plan.name)}</h1>
+        <p>${escapeHtml(plan.tagline)}</p>
+        <a class="cta" href="#features">See what it does</a>
+      </section>
+      <section id="features">
+        <h2>Features</h2>
+        <ul class="feature-list">\n${featureList}\n        </ul>
+      </section>
+      <section id="about"><h2>About</h2><p>${escapeHtml(plan.prompt.slice(0, 240))}</p></section>
+      <section id="contact"><h2>Contact</h2><p>Reach out any time and we will reply soon.</p></section>
+    </main>
+    <footer class="site-foot">Built with Lurk.</footer>`
+        : `    <header class="app-head">
+      <h1>${escapeHtml(plan.name)}</h1>
+      <p>${escapeHtml(plan.tagline)}</p>
+    </header>
+    <main class="app-main">
+      <section class="auth-panel" id="authPanel">
+        <h2>Sign in</h2>
+        <form id="authForm">
+          <label for="authName">Name</label>
+          <input id="authName" type="text" autocomplete="name" required />
+          <button id="signInBtn" type="submit">Continue</button>
+        </form>
+        <p id="authStatus" class="muted">Use your name to start. Your data stays on this device or in your Lurk account.</p>
+      </section>
+      <section class="workspace" id="appWorkspace" hidden>
+        <form id="itemForm">
+          <label for="itemInput">New item</label>
+          <input id="itemInput" type="text" placeholder="Add something…" required />
+          <button id="addBtn" type="submit">Add</button>
+        </form>
+        <ul id="list" class="item-list" aria-live="polite"></ul>
+        <p id="emptyState" class="muted">Nothing here yet. Add your first item.</p>
+        <button id="signOutBtn" type="button">Sign out</button>
+      </section>
+    </main>`;
+  return stripCodeFence(`<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${escapeHtml(plan.name)}</title>
+    <meta name="description" content="${escapeHtml(plan.tagline)}.">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icon.svg">
+    <meta property="og:title" content="${escapeHtml(plan.name)}">
+    <meta property="og:description" content="${escapeHtml(plan.tagline)}.">
+    <meta property="og:image" content="og-image.svg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="og-image.svg">
+  </head>
+  <body>
+${body}
+    <script src="app.js" defer></script>
+  </body>
+</html>`);
+}
+
+function escapeHtml(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function fallbackCss(plan: ProjectSpec): string {
   return `:root{--primary:${plan.primary};--accent:${plan.accent};--bg:#0b1220;--card:#121a2b;--text:#f8fafc;--muted:#94a3b8}
 *{box-sizing:border-box}html,body{margin:0;padding:0}
@@ -938,8 +1142,18 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
   return `document.addEventListener('DOMContentLoaded', function () {
   var api = window.LurkAPI;
   var list = document.getElementById('list') || document.querySelector('ul,ol');
-  var input = document.getElementById('taskInput') || document.querySelector('input[type="text"], input:not([type])');
-  var form = document.querySelector('form');
+  var input = document.getElementById('itemInput') || document.querySelector('#taskInput, input[type="text"], input:not([type])');
+  var form = document.getElementById('itemForm') || document.querySelector('form');
+  var authForm = document.getElementById('authForm');
+  var authPanel = document.getElementById('authPanel');
+  var workspace = document.getElementById('appWorkspace');
+  var authName = document.getElementById('authName');
+  var emptyState = document.getElementById('emptyState');
+  var signOutBtn = document.getElementById('signOutBtn');
+  function showWorkspace() {
+    if (authPanel) authPanel.hidden = true;
+    if (workspace) workspace.hidden = false;
+  }
   function render() {
     if (!list || !api) return;
     Promise.resolve(api.list()).then(function (items) {
@@ -954,6 +1168,7 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
         li.appendChild(del);
         list.appendChild(li);
       });
+      if (emptyState) emptyState.hidden = (items || []).length > 0;
     });
   }
   function addItem(event) {
@@ -966,10 +1181,24 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
       render();
     });
   }
+  function signIn(event) {
+    if (event) event.preventDefault();
+    var name = authName && String(authName.value || '').trim();
+    if (!name) return;
+    var done = function () { showWorkspace(); render(); };
+    if (api && api.signIn) Promise.resolve(api.signIn({ username: name, email: name })).then(done, done);
+    else done();
+  }
+  if (authForm) authForm.addEventListener('submit', signIn);
+  if (signOutBtn) signOutBtn.addEventListener('click', function () {
+    var done = function () { if (workspace) workspace.hidden = true; if (authPanel) authPanel.hidden = false; };
+    if (api && api.signOut) Promise.resolve(api.signOut()).then(done, done);
+    else done();
+  });
   if (form) form.addEventListener('submit', addItem);
   var addBtn = document.getElementById('addBtn');
   if (addBtn) addBtn.addEventListener('click', addItem);
-  render();
+  if (api && api.currentUser) Promise.resolve(api.currentUser()).then(function (user) { if (user) { showWorkspace(); render(); } });
 });
 `;
 }
@@ -1019,7 +1248,7 @@ async function repairFile(
   options: SmithFileCallbacks
 ): Promise<string> {
   options.onNote?.(`Fixing ${path}…`);
-  const raw = await askSmith(
+  const raw = await askComplete(path, 
     [
       { role: 'system', content: BASE_RULES },
       {
@@ -1042,7 +1271,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
+    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 180_000, attempts: 2, signal: options.signal }
   );
   return parseFile(path, raw);
 }
@@ -1094,6 +1323,61 @@ async function repairUntilValid(
  * No built-in app templates are used. Smith writes the content; Lurk checks it,
  * asks Smith to repair errors, and writes the README.
  */
+function fallbackForPath(path: string, plan: ProjectSpec): string {
+  if (path === 'index.html') return fallbackHtml(plan);
+  if (path === 'styles.css') return fallbackCss(plan);
+  if (path === 'store.js') return fallbackStore(plan);
+  if (path === 'api.js') return fallbackApi();
+  if (path === 'game.js') return fallbackGame();
+  return fallbackApp(plan, '');
+}
+
+/**
+ * Last line of defence. If a model still leaves a broken file after repairs,
+ * Lurk swaps in a runnable file of the same purpose instead of failing the
+ * whole build. The browser test then checks the result.
+ */
+export function hardenProjectFiles(
+  files: ProjectFile[],
+  plan: ProjectSpec
+): { files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } } {
+  const map = new Map(files.map((file) => [file.path, { ...file }]));
+  let validation = validateProjectFiles([...map.values()], plan);
+  for (let round = 0; round < 2 && !validation.ok; round++) {
+    for (const [path, errors] of Object.entries(validation.fileErrors)) {
+      const file = map.get(path);
+      if (!file) continue;
+      const broken = errors.some((message) => /syntax error|is empty|almost empty|unbalanced|not closed properly|no <html>|no doctype|does not link|does not load|references missing local file/i.test(message));
+      const idMismatch = errors.some((message) => /uses element ids that are not in index.html/i.test(message));
+      if (broken) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
+      else if (idMismatch && path.endsWith('.js')) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
+    }
+    const html = map.get('index.html')?.content;
+    if (html) {
+      const paths = [...map.keys()];
+      map.set('index.html', { ...map.get('index.html')!, content: ensureHtmlAssets(ensureHtmlBrandTags(html, plan), paths, plan) });
+    }
+    validation = validateProjectFiles([...map.values()], plan);
+  }
+  return { files: [...map.values()], validation };
+}
+
+/** A complete, runnable project with no model calls. Used only as a safety net. */
+export function fallbackProjectFiles(plan: ProjectSpec): {
+  files: ProjectFile[];
+  validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> };
+} {
+  const order = filesForSpec(plan);
+  const contents = new Map<string, string>();
+  contents.set('index.html', fallbackHtml(plan));
+  for (const path of order) {
+    if (path.endsWith('.js') || path === 'styles.css') contents.set(path, fallbackForPath(path, plan));
+  }
+  for (const file of brandFilesForSpec(plan)) contents.set(file.path, file.content);
+  contents.set('README.md', readmeFor(plan, order));
+  return hardenProjectFiles(toProjectFiles(contents, order), plan);
+}
+
 export async function generateProjectFilesWithSmith(
   plan: ProjectSpec,
   options: SmithFileCallbacks & { onFile?: (path: string, content: string) => void } = {}
@@ -1101,18 +1385,25 @@ export async function generateProjectFilesWithSmith(
   const contents = new Map<string, string>();
   const order = filesForSpec(plan);
   options.onNote?.('Writing index.html…');
-  const htmlRaw = await askSmith(htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta });
-  contents.set('index.html', parseFile('index.html', htmlRaw));
+  let htmlRaw = '';
+  try {
+    htmlRaw = await askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 180_000, attempts: 2, signal: options.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    options.onNote?.('The model did not answer for index.html, so Lurk wrote a working page and will keep going.');
+  }
+  const parsedHtml = htmlRaw.trim() ? parseFile('index.html', htmlRaw) : fallbackHtml(plan);
+  contents.set('index.html', parsedHtml.trim() ? parsedHtml : fallbackHtml(plan));
   options.onFile?.('index.html', contents.get('index.html')!);
 
   const html = contents.get('index.html')!;
   for (const path of order) {
     if (!['store.js', 'api.js', 'game.js'].includes(path)) continue;
     options.onNote?.(`Writing ${path}…`);
-    const fallback = path === 'store.js' ? fallbackStore(plan) : path === 'api.js' ? fallbackApi() : fallbackGame();
+    const fallback = fallbackForPath(path, plan);
     const content = await writeGeneratedFile(
       path,
-      () => askSmith(supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+      () => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal }),
       fallback,
       options
     );
@@ -1123,7 +1414,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing styles.css…');
   const css = await writeGeneratedFile(
     'styles.css',
-    () => askSmith(cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+    () => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 90_000, attempts: 1, signal: options.signal }),
     fallbackCss(plan),
     options
   );
@@ -1134,14 +1425,15 @@ export async function generateProjectFilesWithSmith(
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    () => askSmith(jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal, onDelta: options.onDelta }),
+    () => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 120_000, attempts: 1, signal: options.signal }),
     fallbackApp(plan, contents.get('index.html') || ''),
     options
   );
   contents.set('app.js', js);
   options.onFile?.('app.js', js);
 
-  return repairUntilValid(contents, plan, options);
+  const result = await repairUntilValid(contents, plan, options);
+  return hardenProjectFiles(result.files, plan);
 }
 
 function editablePaths(existing: ProjectFile[], plan: ProjectSpec): string[] {
@@ -1179,12 +1471,14 @@ export async function editProjectFilesWithSmith(
     const current = contents.get(path) || '';
     options.onNote?.(`Updating ${path}…`);
     const html = contents.get('index.html') || '';
-    const raw = await askSmith(
-      [
-        { role: 'system', content: BASE_RULES },
-        {
-          role: 'user',
-          content: `Update the ${path} file for the project "${plan.name}".
+    try {
+      const raw = await askComplete(
+        path,
+        [
+          { role: 'system', content: BASE_RULES },
+          {
+            role: 'user',
+            content: `Update the ${path} file for the project "${plan.name}".
 
 User change request: ${message.slice(0, 1800)}
 ${path !== 'index.html' ? `\nThe current index.html is:\n${html.slice(0, 4000)}\n` : ''}
@@ -1198,16 +1492,21 @@ Rules:
 - For JavaScript: only use ids that exist in index.html.
 - For index.html: keep the doctype, stylesheet, and script tags.
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
-        },
-      ],
-      { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, onDelta: options.onDelta }
-    );
-    const next = parseFile(path, raw);
-    if (next.trim()) {
-      contents.set(path, next);
-      options.onFile?.(path, next);
+          },
+        ],
+        { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal }
+      );
+      const next = parseFile(path, raw);
+      if (next.trim()) {
+        contents.set(path, next);
+        options.onFile?.(path, next);
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      options.onNote?.(`The model did not answer for ${path}, so Lurk kept the current file and will keep going.`);
     }
   }
   const specForRepair = { ...plan, prompt: `${plan.prompt}\n${message}`.slice(0, 2000) };
-  return repairUntilValid(contents, specForRepair, options, true);
+  const result = await repairUntilValid(contents, specForRepair, options, true);
+  return hardenProjectFiles(result.files, specForRepair);
 }

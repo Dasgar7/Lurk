@@ -44,7 +44,7 @@ export const SMITH_INTRO_SLIDES: SmithIntroSlide[] = [
     id: 'banner',
     kicker: 'Everyday AI',
     title: 'Think. Create. Build.',
-    copy: 'Fastest & cheapest model for everyday tasks and questions — Think. Create. Build.',
+    copy: 'Fast answers for everyday tasks and questions. Think. Create. Build.',
     media: 'banner',
   },
   {

@@ -2356,3 +2356,27 @@ html.home-doc .home-main > * {
 .legal-page .site-footer { color: var(--legal-muted); }
 .legal-page .site-footer a { color: var(--legal-green-bright); }
 .legal-page .site-footer a:hover { color: #7ee0a8; }
+
+/* Agent trace: thinking line, live text, and one line per tool step */
+.agent-trace { display: flex; flex-direction: column; gap: 8px; }
+.trace-thought { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.trace-thought-icon { display: inline-flex; color: var(--muted); }
+.trace-thought.live .trace-thought-icon { color: var(--primary-2); animation: lurk-pulse 1.4s ease-in-out infinite; }
+.trace-thought-label { font-weight: 600; }
+.trace-narrative { font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+.trace-narrative p { margin: 0 0 8px; }
+.trace-narrative p:last-child { margin-bottom: 0; }
+.trace-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.trace-line { display: grid; grid-template-columns: 18px minmax(0, 1fr) 16px; align-items: start; gap: 9px; padding: 5px 0; font-size: 13px; line-height: 1.45; }
+.trace-kind { display: inline-flex; color: var(--muted); padding-top: 2px; }
+.trace-label { display: flex; flex-direction: column; gap: 1px; min-width: 0; color: var(--text); word-break: break-word; }
+.trace-detail { color: var(--muted); font-size: 12px; }
+.trace-status { display: inline-flex; padding-top: 2px; color: var(--muted); }
+.trace-line.done .trace-status { color: var(--success); }
+.trace-line.error .trace-status { color: var(--danger); }
+.trace-line.running .trace-status { color: var(--primary-2); }
+.trace-line.error .trace-label { color: var(--text-2); }
+@media (max-width: 640px) {
+  .trace-line { font-size: 12.5px; }
+  .trace-narrative { font-size: 13px; }
+}

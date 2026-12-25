@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { SiteFooter } from '../components/SiteFooter';
 import { navigateTo } from '../auth/routing';
 import {
   GENEX_CONTACT_EMAIL,
@@ -219,7 +218,6 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind }) => {
         </div>
         <article className="legal-copy">{kind === 'privacy' ? <PrivacyBody /> : <TermsBody />}</article>
       </main>
-      <SiteFooter className="legal-footer" />
     </div>
   );
 };

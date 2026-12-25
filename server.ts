@@ -28,8 +28,8 @@ import { injectPreviewRuntime } from './server/previewRuntime';
 import { deleteProjectBackend, registerProjectBackendRoutes } from './server/projectBackend';
 import { registerOwnerWorkspaceRoutes } from './server/ownerWorkspace';
 import { attachJobStream, cancelAgentJob, findActiveJobForProject, getJob, listActiveJobs, startAgentJob } from './server/jobs';
-import { startModelDiscovery } from './server/modelDiscovery';
-import { refreshGnxHealth } from './server/modelRouter';
+import { refreshModelDiscovery, startModelDiscovery } from './server/modelDiscovery';
+import { refreshGnxHealth, routeModels } from './server/modelRouter';
 
 dotenv.config();
 
@@ -351,6 +351,31 @@ async function startServer() {
 
   app.get('/api/models', (_req: Request, res: Response) => {
     res.json({ models: publicCatalog() });
+  });
+
+  // Free model discovery: fetches the provider lists and returns only free models.
+  app.get('/api/models/discovered', async (_req: Request, res: Response) => {
+    const models = await refreshModelDiscovery(true);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      count: models.length,
+      models: models.map((model) => ({ id: model.id, label: model.label, provider: model.provider, free: true })),
+    });
+  });
+
+  // Internal routing: Lurk picks the model for each task, the user never picks one.
+  app.get('/api/models/router', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      tasks: {
+        plan: routeModels('plan').slice(0, 3),
+        code: routeModels('code').slice(0, 3),
+        style: routeModels('style').slice(0, 3),
+        chat: routeModels('chat').slice(0, 3),
+        repair: routeModels('repair').slice(0, 3),
+        research: routeModels('research').slice(0, 3),
+      },
+    });
   });
 
   app.post('/api/gnx-smith/ping', agentLimiter, async (_req: Request, res: Response) => {

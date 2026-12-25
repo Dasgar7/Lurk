@@ -40,6 +40,12 @@ Lurk uses the shared Genex login. The backend exposes `/api/genex/auth/*`, and e
 
 Sign-in methods: Google, GitHub, Facebook, Telegram (`@ZenVerifyBot`), and a Worter OIDC slot. A method stays off until its server variables are present. Set all Genex secrets in the backend environment, not in the frontend.
 
+## Builds and models
+
+One prompt builds the whole app. Smith plans, writes every file, and keeps writing when a model answer stops at a token limit (`askComplete` in `server/smithBuilder.ts`). Lurk then checks the code, loads every file over HTTP, opens the app in a real browser when Chromium is available, repairs errors, and finishes with a runnable project. A last-resort runnable fallback replaces any file the models still leave broken.
+
+The model selector is gone from the UI. `server/modelRouter.ts` picks a free model for each task (plan, code, style, chat, repair, research). `server/modelDiscovery.ts` fetches the free model lists from OpenRouter, Google AI Studio, Groq, NVIDIA NIM, and OVH every 30 minutes and adds new free models to the router with no code change. `GET /api/models/discovered` refreshes on request. `GET /api/models/router` shows the current pick for each task. Only free models are used.
+
 The full-screen sign-in page lives at `/login` (also `/auth` and `/signin`). It shows the Genex logo, **Welcome to Genex**, and the five provider buttons. Unconfigured methods stay gated and do not start OAuth. Preview another app with `/login?app=Zen&logo=/zen-icon.svg`, or embed it with `/login?embed=1`. Open `/login?returnTo=/your/path` to return to a same-origin page after sign-in. The in-app modal still opens for gated actions such as starting a build.
 
 The public homepage at `/` stays available without signing in. Privacy Policy and Terms of Service are public at `/privacy` and `/terms`. Google Sign-In on the public site uses `https://lurk-vibe.vercel.app/api/genex/auth/google/callback`.

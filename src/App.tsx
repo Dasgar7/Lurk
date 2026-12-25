@@ -522,6 +522,11 @@ const LurkApp: React.FC = () => {
           clearRememberedJob(jobIdRef.current || undefined);
           jobIdRef.current = null;
           setRefreshSignal((n) => n + 1);
+        } else if (event.type === 'delta' && typeof event.text === 'string') {
+          mutateProject(id, (p) => ({
+            ...p,
+            messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text, streaming: true } : m)),
+          }));
         } else if (event.type === 'error') {
           streamErrorMessage(id, assistantId, String(event.message || 'The build could not finish.'), 'Build issue');
           finishStream(controller);
@@ -594,6 +599,11 @@ const LurkApp: React.FC = () => {
           replaceCurrentAndStore({ ...result, previewPath: finalPath, previewToken: tokenFromPreviewPath(finalPath) || result.previewToken || curNow?.previewToken });
           finishStream(controller);
           setRefreshSignal((n) => n + 1);
+        } else if (event.type === 'delta' && typeof event.text === 'string') {
+          mutateProject(projectId, (p) => ({
+            ...p,
+            messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text, streaming: true } : m)),
+          }));
         } else if (event.type === 'error') {
           streamErrorMessage(projectId, assistantId, String(event.message || 'The update could not finish.'), 'Update issue');
           finishStream(controller);

@@ -536,13 +536,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   {message.role === 'assistant' && message.steps && message.steps.length > 0 && (
                     <BuildProgress
                       steps={message.steps}
-                      files={project.files}
                       startedAt={message.timestamp}
                       busy={Boolean(message.streaming || (isBusy && message.id === lastAssistant?.id))}
-                      iterate={project.messages.filter((item) => item.role === 'user').length > 1}
+                      content={message.content}
+                      onEditCode={(code, language) => { setEditSnippet({ code, language }); }}
                     />
                   )}
-                  {message.content ? (
+                  {message.content && !(message.role === 'assistant' && message.steps && message.steps.length > 0) ? (
                     <MarkdownRenderer
                       content={message.content}
                       onEditCode={message.role === 'assistant' ? (code, language) => { setEditSnippet({ code, language }); } : undefined}

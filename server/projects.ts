@@ -49,12 +49,30 @@ export interface ProjectSpec {
   palette: 'violet' | 'blue' | 'emerald' | 'rose' | 'amber' | 'slate';
 }
 
+export type AgentStepKind =
+  | 'think'
+  | 'read'
+  | 'list'
+  | 'search'
+  | 'command'
+  | 'write'
+  | 'edit'
+  | 'install'
+  | 'research'
+  | 'image'
+  | 'video'
+  | 'browser'
+  | 'check'
+  | 'fix'
+  | 'done';
+
 export interface AgentStep {
   id: string;
   label: string;
   status: 'running' | 'done' | 'error';
   detail?: string;
   type?: 'plan' | 'file' | 'test' | 'browser' | 'fix' | 'success' | 'error';
+  kind?: AgentStepKind;
 }
 
 export interface ChatMessage {

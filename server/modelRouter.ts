@@ -2,7 +2,7 @@ import { checkGnxSmithHealth } from './gnxSmithClient';
 import { getDiscoveredModels, refreshModelDiscovery, type DiscoveredModel } from './modelDiscovery';
 import { findModel, getCatalog, modelAvailable, type CatalogModel } from './models';
 
-export type ModelTask = 'plan' | 'code' | 'style' | 'chat' | 'repair';
+export type ModelTask = 'plan' | 'code' | 'style' | 'chat' | 'repair' | 'research';
 
 interface HealthState {
   failures: number;
@@ -60,7 +60,12 @@ function scoreModel(model: CatalogModel & Partial<DiscoveredModel>, task: ModelT
   let score = 10;
   if (model.kind === 'gnx') score += task === 'chat' ? 8 : 4;
   if (/(coder|code|deepseek|qwen)/.test(text)) score += task === 'code' || task === 'repair' ? 36 : 8;
-  if (/(flash|mini|small|lite|fast)/.test(text)) score += task === 'chat' || task === 'style' ? 28 : 6;
+  if (/(flash|mini|small|lite|fast)/.test(text)) score += task === 'chat' || task === 'style' || task === 'research' ? 42 : 6;
+  if (task === 'chat' || task === 'research') {
+    // Conversation and research go to fast models, not to heavy coding models.
+    if (/(coder|code|deepseek|qwen)/.test(text)) score -= 28;
+    score += 6;
+  }
   if (/(70b|72b|405b|pro|hydrogen|reason)/.test(text)) score += task === 'plan' || task === 'code' ? 22 : 4;
   if (model.contextLength) score += Math.min(18, model.contextLength / 12000);
   if (model.created) {
@@ -94,8 +99,11 @@ export function routeModels(task: ModelTask): string[] {
 
 export function fallbackChain(preferred?: string, task: ModelTask = 'code'): string[] {
   const routed = routeModels(task);
-  if (preferred && preferred !== 'auto' && routed.includes(preferred)) {
-    return [preferred, ...routed.filter((id) => id !== preferred)];
+  if (preferred && preferred !== 'auto') {
+    const known = findModel(preferred);
+    if (known && modelAvailable(known) && !isModelCoolingDown(preferred)) {
+      return [preferred, ...routed.filter((id) => id !== preferred)];
+    }
   }
   return routed;
 }

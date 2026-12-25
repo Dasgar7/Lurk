@@ -60,12 +60,22 @@ describe('Public legal pages', () => {
     expect(css).toContain('.legal-copy a { color: var(--legal-green-bright); }');
   });
 
-  it('links privacy and terms from the public homepage and login page', () => {
+  it('shows privacy and terms links only on the login page', () => {
     const home = read('src/components/HomeView.tsx');
     const login = read('src/auth/AuthPage.tsx');
     const footer = read('src/components/SiteFooter.tsx');
-    expect(home).toContain('<SiteFooter className="home-footer" />');
+    const legal = read('src/legal/LegalPage.tsx');
+    const workspace = read('src/components/WorkspaceView.tsx');
+    const projects = read('src/components/ProjectsView.tsx');
+    expect(home).not.toContain('SiteFooter');
+    expect(home).not.toContain('/privacy');
+    expect(home).not.toContain('/terms');
     expect(home).toContain('GNX Smith is here');
+    expect(legal).not.toContain('SiteFooter');
+    expect(workspace).not.toContain('/privacy');
+    expect(workspace).not.toContain('/terms');
+    expect(projects).not.toContain('/privacy');
+    expect(projects).not.toContain('/terms');
     expect(login).toContain('<SiteFooter className="auth-footer" />');
     expect(footer).toContain('href="/privacy"');
     expect(footer).toContain('href="/terms"');

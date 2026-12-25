@@ -22,12 +22,30 @@ export interface ChatMessage {
 
 export type AgentStepType = 'plan' | 'file' | 'test' | 'browser' | 'fix' | 'success' | 'error';
 
+export type AgentStepKind =
+  | 'think'
+  | 'read'
+  | 'list'
+  | 'search'
+  | 'command'
+  | 'write'
+  | 'edit'
+  | 'install'
+  | 'research'
+  | 'image'
+  | 'video'
+  | 'browser'
+  | 'check'
+  | 'fix'
+  | 'done';
+
 export interface AgentStep {
   id: string;
   label: string;
   status: 'running' | 'done' | 'error';
   detail?: string;
   type?: AgentStepType;
+  kind?: AgentStepKind;
 }
 
 export type Archetype =

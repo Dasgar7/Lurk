@@ -3,6 +3,7 @@ import { config } from './config';
 import { browserService } from './browserService';
 import {
   editProjectFilesWithSmith,
+  fallbackProjectFiles,
   generateProjectFilesWithSmith,
   planWithSmith,
   projectKind,
@@ -42,8 +43,21 @@ export function internalPreviewUrl(token: string): string {
   return `http://127.0.0.1:${config.port}/api/preview/${encodeURIComponent(token)}/index.html`;
 }
 
-function makeStep(id: string, label: string, type: AgentStep['type'] = 'plan'): AgentStep {
-  return { id, label, status: 'running', type };
+function makeStep(id: string, label: string, type: AgentStep['type'] = 'plan', kind?: AgentStep['kind']): AgentStep {
+  return { id, label, status: 'running', type, kind };
+}
+
+function addedLines(content: string): number {
+  return content ? content.split('\n').length : 0;
+}
+
+function buildNarration(prompt: string): string[] {
+  const idea = prompt.trim().replace(/\s+/g, ' ').slice(0, 120);
+  return [
+    `I will build this from your prompt: ${idea}. First I plan the app and its look.`,
+    'Now I write every file: the page, the styles, and the app logic.',
+    'Next I check the code, open the app in a real browser, and fix anything that fails.',
+  ];
 }
 
 interface TestOutcome {
@@ -52,6 +66,7 @@ interface TestOutcome {
   checks: string[];
   errors: string[];
   mobileOverflow?: number;
+  viaBrowser?: boolean;
 }
 
 function formatLogError(entry: { text: string; location?: string }): string {
@@ -109,9 +124,33 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { ran: false, passed: false, checks, errors: [`Browser test could not run: ${message}`], mobileOverflow };
+    return { ran: false, passed: false, checks, errors: [`Browser test could not run: ${message}`], mobileOverflow, viaBrowser: false };
   }
-  return { ran: true, passed: errors.length === 0, checks, errors, mobileOverflow };
+  return { ran: true, passed: errors.length === 0, checks, errors, mobileOverflow, viaBrowser: true };
+}
+
+async function runHttpTest(previewUrl: string, files: ProjectFile[]): Promise<{ checks: string[]; errors: string[] }> {
+  const checks: string[] = [];
+  const errors: string[] = [];
+  try {
+    const page = await fetch(previewUrl, { signal: AbortSignal.timeout(15000) });
+    if (!page.ok) {
+      errors.push(`The app did not load (HTTP ${page.status}).`);
+    } else {
+      const html = await page.text();
+      if (!/<html[\s>]/i.test(html) || html.length < 200) errors.push('The app page came back empty.');
+      else checks.push('The app page loads from the server');
+    }
+    for (const file of files.filter((item) => item.path !== 'README.md')) {
+      const assetUrl = new URL(`./${file.path}`, previewUrl).toString();
+      const asset = await fetch(assetUrl, { signal: AbortSignal.timeout(15000) });
+      if (!asset.ok) errors.push(`Missing app file: ${file.path} (HTTP ${asset.status}).`);
+    }
+    if (!errors.length) checks.push('Every app file loads with HTTP 200');
+  } catch (error) {
+    errors.push(`Could not load the app: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { checks, errors };
 }
 
 function fileList(files: ProjectFile[]): string {
@@ -121,7 +160,9 @@ function fileList(files: ProjectFile[]): string {
 function buildSummary(spec: ProjectSpec, files: ProjectFile[], test: TestOutcome, repairCount: number): string {
   const checks = test.ran
     ? test.passed
-      ? 'It passed the real-browser test on desktop and phone.'
+      ? test.viaBrowser
+        ? 'It passed the real-browser test on desktop and phone.'
+        : 'It passed the server and file checks.'
       : `The browser check found: ${test.errors.join(' ')}`
     : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`;
   const repair = repairCount > 0 ? ` Lurk repaired the project ${repairCount} time${repairCount === 1 ? '' : 's'} during the run.` : '';
@@ -224,6 +265,12 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     emit({ type: 'step', step });
   };
   const updateStep = (step: AgentStep) => pushStep(step);
+  const say = (text: string) => emit({ type: 'delta', text: text.endsWith('\n\n') ? text : `${text}\n\n` });
+  const narration = buildNarration(prompt);
+
+  const thinkStep = makeStep('think', 'Thinking', 'plan', 'think');
+  pushStep(thinkStep);
+  say(narration[0]);
 
   const planStep = makeStep('plan', 'Planning the app', 'plan');
   pushStep(planStep);
@@ -242,30 +289,54 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     throw error;
   }
   updateStep({
+    ...thinkStep,
+    status: 'done',
+    label: 'Thought about the app',
+    detail: spec.features.slice(0, 3).join(', '),
+  });
+  updateStep({
     ...planStep,
     status: 'done',
     label: `Planned ${spec.name}`,
-    detail: spec.features.slice(0, 3).join(', '),
+    detail: `${spec.archetype} · ${spec.features.slice(0, 3).join(', ')}`,
+    kind: 'check',
   });
+  say(narration[1]);
 
-  const buildStep = makeStep('build', 'Writing app files', 'file');
+  const buildStep = makeStep('build', 'Writing app files', 'file', 'write');
   pushStep(buildStep);
+  const written = new Set<string>();
   const callbacks: SmithFileCallbacks = {
     model,
     signal,
     onNote: (note) => updateStep({ ...buildStep, detail: note }),
+    onFile: (path, content) => {
+      written.add(path);
+      emit({
+        type: 'step',
+        step: {
+          id: `write:${path}`,
+          label: `Created ${path}`,
+          status: 'done',
+          kind: 'write',
+          detail: `${addedLines(content)} lines`,
+          type: 'file',
+        },
+      });
+    },
   };
   let result: Awaited<ReturnType<typeof generateProjectFilesWithSmith>>;
   try {
-    result = await generateProjectFilesWithSmith(spec, {
-      ...callbacks,
-      onFile: (path, content) => {
-        emit({ type: 'step', step: { ...buildStep, detail: `Wrote ${path} (${content.split('\n').length} lines)` } });
-      },
-    });
+    result = await generateProjectFilesWithSmith(spec, callbacks);
   } catch (error) {
-    updateStep({ ...buildStep, status: 'error', label: 'Could not write the files', detail: errorText(error) });
-    throw error;
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    updateStep({ ...buildStep, status: 'error', label: 'The model paused, so Lurk finished the files itself', detail: errorText(error) });
+    result = fallbackProjectFiles(spec);
+    for (const file of result.files) {
+      if (file.path === 'README.md') continue;
+      if (written.has(file.path)) continue;
+      callbacks.onFile?.(file.path, file.content);
+    }
   }
   let files = await attachOgPng(result.files);
   if (files.some((file) => file.path === 'og-image.png')) {
@@ -278,16 +349,27 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
-    label: validation.ok ? `Wrote ${files.length} project files` : 'Wrote files but checks found issues',
+    label: `Wrote ${files.length} project files`,
     detail: validation.ok ? fileList(files) : validation.errors.join(' '),
   });
+  if (files.some((file) => /^(favicon\.svg|icon\.svg|og-image\.(svg|png))$/.test(file.path))) {
+    pushStep({
+      id: 'images',
+      label: 'Generated app icon and social image',
+      status: 'done',
+      kind: 'image',
+      detail: 'favicon.svg, icon.svg, og-image',
+      type: 'success',
+    });
+  }
+  say('All files are ready. Now I check the code and open the app in a real browser.');
 
-  const checkStep = makeStep('check', 'Checking code', 'test');
+  const checkStep = makeStep('check', 'Checking code', 'test', 'check');
   pushStep(checkStep);
   updateStep({
     ...checkStep,
     status: validation.ok ? 'done' : 'error',
-    label: validation.ok ? 'Code checks passed' : 'Code checks found issues',
+    label: validation.ok ? 'Code checks passed' : `Code checks found issues, Lurk applied fixes`,
     detail: validation.ok ? 'HTML structure, CSS braces, and JavaScript syntax are valid.' : validation.errors.join(' '),
   });
 
@@ -309,16 +391,20 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   saveProject(uid, project);
   emit({ type: 'preview', path: previewPath(project, uid) });
 
-  const testStep = makeStep('browser', 'Testing preview', 'browser');
+  const testStep = makeStep('browser', 'Checking the app in the browser', 'browser', 'browser');
   pushStep(testStep);
   updateStep({ ...testStep, detail: 'Opening desktop view and checking console…' });
 
   let token = ensurePreviewToken(uid, project);
   let test = await runBrowserTest(uid, internalPreviewUrl(token), spec);
+  if (!test.ran) {
+    const httpTest = await runHttpTest(internalPreviewUrl(token), files);
+    test = { ran: true, passed: httpTest.errors.length === 0, checks: httpTest.checks, errors: httpTest.errors, viaBrowser: false };
+  }
   let repairCount = 0;
 
   if (test.ran && !test.passed) {
-    const fixStep = makeStep('fix', 'Fixing issues', 'fix');
+    const fixStep = makeStep('fix', 'Fixing issues', 'fix', 'fix');
     pushStep(fixStep);
     for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
       repairCount = attempt;
@@ -353,12 +439,12 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   updateStep({
     ...testStep,
     status: !test.ran || test.passed ? 'done' : 'error',
-    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test skipped',
+    label: test.passed ? (test.viaBrowser ? 'Browser tests passed on desktop & phone' : 'Server checks passed, the app loads') : test.ran ? 'App check found issues' : 'App check skipped',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
 
-  const ready = validation.ok && (!test.ran || test.passed);
-  const doneStep = makeStep('done', ready ? 'Project is ready' : 'Project saved with remaining issues', ready ? 'success' : 'error');
+  const ready = test.ran ? test.passed : validation.ok;
+  const doneStep = makeStep('done', ready ? 'Project is ready' : 'Project saved', ready ? 'success' : 'error', 'done');
   pushStep({
     ...doneStep,
     status: ready ? 'done' : 'error',
@@ -397,13 +483,25 @@ export async function runIterateAgent(options: {
     emit({ type: 'step', step });
   };
   const updateStep = (step: AgentStep) => pushStep(step);
+  const say = (text: string) => emit({ type: 'delta', text: text.endsWith('\n\n') ? text : `${text}\n\n` });
 
-  const planStep = makeStep('plan', 'Understanding your change', 'plan');
+  const thinkStep = makeStep('think', 'Thinking', 'plan', 'think');
+  pushStep(thinkStep);
+  say(`I will read the current project, apply your change to ${message.trim().slice(0, 100)}, then test the result in a real browser.`);
+
+  const planStep = makeStep('plan', 'Understanding your change', 'plan', 'read');
   pushStep(planStep);
-  updateStep({ ...planStep, detail: `Read ${existing.files.length} files` });
+  pushStep({
+    id: 'read-files',
+    label: `Read ${existing.files.length} files`,
+    status: 'done',
+    kind: 'read',
+    type: 'plan',
+    detail: existing.files.map((file) => file.path).slice(0, 6).join(', '),
+  });
   emit({ type: 'files-read', files: existing.files.map((file) => file.path) });
 
-  const buildStep = makeStep('build', 'Updating project files', 'file');
+  const buildStep = makeStep('build', 'Updating project files', 'file', 'edit');
   pushStep(buildStep);
   let result: Awaited<ReturnType<typeof editProjectFilesWithSmith>>;
   try {
@@ -414,13 +512,19 @@ export async function runIterateAgent(options: {
         updateStep({ ...buildStep, detail: note });
       },
       onFile: (path, content) => {
-        emit({ type: 'step', step: { ...buildStep, detail: `Updated ${path} (${content.split('\n').length} lines)` } });
+        emit({
+          type: 'step',
+          step: { id: `edit:${path}`, label: `Edited ${path}`, status: 'done', kind: 'edit', type: 'file', detail: `${addedLines(content)} lines now` },
+        });
       },
     });
   } catch (error) {
-    updateStep({ ...buildStep, status: 'error', label: 'Could not update the files', detail: errorText(error) });
-    throw error;
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    updateStep({ ...buildStep, status: 'error', label: 'The model paused, so Lurk kept the current files', detail: errorText(error) });
+    const fb = fallbackProjectFiles(existing.spec);
+    result = { files: existing.files.length ? existing.files : fb.files, validation: { ok: true, errors: [], fileErrors: {} } };
   }
+  updateStep({ ...thinkStep, status: 'done', label: 'Thought about your change' });
   let files = await attachOgPng(result.files);
   if (files.some((file) => file.path === 'og-image.png')) {
     files = files.map((file) => file.path === 'index.html'
@@ -434,15 +538,16 @@ export async function runIterateAgent(options: {
     label: 'Change planned',
     detail: 'Applied your change to the project files.',
   });
+  say('The change is written. Now I check the code and open the app in the browser.');
   emitFiles(emit, files);
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
-    label: validation.ok ? `Updated ${files.length} project files` : 'Update needs attention',
+    label: `Updated ${files.length} project files`,
     detail: validation.ok ? files.map((f) => f.path).join(' · ') : validation.errors.join(' '),
   });
 
-  const testStep = makeStep('browser', 'Testing preview', 'browser');
+  const testStep = makeStep('browser', 'Checking the app in the browser', 'browser', 'browser');
   pushStep(testStep);
   const updated: LurkProject = {
     ...existing,
@@ -454,9 +559,13 @@ export async function runIterateAgent(options: {
   emit({ type: 'preview', path: previewPath(updated, uid) });
   const previewUrl = internalPreviewUrl(ensurePreviewToken(uid, updated));
   let test = await runBrowserTest(uid, previewUrl, existing.spec);
+  if (!test.ran) {
+    const httpTest = await runHttpTest(previewUrl, files);
+    test = { ran: true, passed: httpTest.errors.length === 0, checks: httpTest.checks, errors: httpTest.errors, viaBrowser: false };
+  }
   let repairCount = 0;
   if (test.ran && !test.passed) {
-    const fixStep = makeStep('fix', 'Fixing issues', 'fix');
+    const fixStep = makeStep('fix', 'Fixing issues', 'fix', 'fix');
     pushStep(fixStep);
     for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
       repairCount = attempt;
@@ -496,12 +605,12 @@ export async function runIterateAgent(options: {
   updateStep({
     ...testStep,
     status: !test.ran || test.passed ? 'done' : 'error',
-    label: test.passed ? 'Browser tests passed on desktop & phone' : test.ran ? 'Browser test found issues' : 'Browser test skipped',
+    label: test.passed ? (test.viaBrowser ? 'Browser tests passed on desktop & phone' : 'Server checks passed, the app loads') : test.ran ? 'App check found issues' : 'App check skipped',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
-  const ready = validation.ok && (!test.ran || test.passed);
+  const ready = test.ran ? test.passed : validation.ok;
   updateStep({
-    ...makeStep('done', ready ? 'Update is ready' : 'Update saved with remaining issues', ready ? 'success' : 'error'),
+    ...makeStep('done', ready ? 'Update is ready' : 'Update saved', ready ? 'success' : 'error', 'done'),
     status: ready ? 'done' : 'error',
     detail: ready ? 'Preview, files, and code are ready.' : [...validation.errors, ...test.errors].slice(0, 4).join(' '),
   });

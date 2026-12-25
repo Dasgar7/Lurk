@@ -4,7 +4,7 @@ This folder is the shared sign-in screen. Lurk mounts it at `/login`, `/auth`, a
 
 ## What to copy into another project
 
-- `src/auth/*` — branding, provider catalog, routing helpers, logos, and the full-screen page
+- `src/auth/*`: branding, provider catalog, routing helpers, logos, and the full-screen page
 - Auth handlers already live behind `/api/genex/auth/*`
 - Theme tokens from `src/index.css` (`--bg`, `--surface`, `--primary`, and the `.btn-oauth` styles)
 

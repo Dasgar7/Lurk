@@ -46,12 +46,24 @@ function isDisconnectError(error: unknown): boolean {
   return /load failed|failed to fetch|networkerror|network error|aborted/i.test(message) || error instanceof TypeError;
 }
 
-async function readJob(jobId: string): Promise<AgentJobSnapshot | null> {
+type JobRead =
+  | { kind: 'ok'; job: AgentJobSnapshot }
+  | { kind: 'missing' }
+  | { kind: 'offline' };
+
+async function readJob(jobId: string): Promise<JobRead> {
   try {
-    const data = await apiJson<{ job: AgentJobSnapshot }>(`/api/agent/jobs/${encodeURIComponent(jobId)}`);
-    return data.job || null;
+    const response = await fetch(`/api/agent/jobs/${encodeURIComponent(jobId)}`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    });
+    if (response.status === 404) return { kind: 'missing' };
+    if (!response.ok) return { kind: 'offline' };
+    const data = (await response.json().catch(() => null)) as { job?: AgentJobSnapshot } | null;
+    if (!data?.job) return { kind: 'offline' };
+    return { kind: 'ok', job: data.job };
   } catch {
-    return null;
+    return { kind: 'offline' };
   }
 }
 
@@ -117,6 +129,7 @@ export async function followAgentJob(options: {
   let jobId = options.jobId || '';
   let after = -1;
   let started = false;
+  let offlineRounds = 0;
   const seen = new Set<string>();
 
   const handle = (event: SseEvent) => {
@@ -144,27 +157,39 @@ export async function followAgentJob(options: {
         throw new Error('The build could not start.');
       }
 
-      if (!jobId) return;
-      const snapshot = await readJob(jobId);
-      if (!snapshot || snapshot.status !== 'running') {
-        if (snapshot?.status === 'completed' || snapshot?.status === 'failed' || snapshot?.status === 'cancelled') {
-          clearRememberedJob(jobId);
-        }
-        return;
-      }
+      if (!jobId) throw new Error('The build could not start.');
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (!jobId || !isDisconnectError(error)) throw error;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    if (jobId) {
-      const snapshot = await readJob(jobId);
-      if (snapshot && snapshot.status !== 'running') {
-        for (let i = after + 1; i < snapshot.events.length; i++) handle(snapshot.events[i]);
+    if (!jobId) throw new Error('The build could not start.');
+    const read = await readJob(jobId);
+    if (read.kind === 'ok') {
+      offlineRounds = 0;
+      if (read.job.status !== 'running') {
+        for (let i = after + 1; i < read.job.events.length; i++) handle(read.job.events[i]);
         clearRememberedJob(jobId);
         return;
       }
+    } else if (read.kind === 'missing') {
+      // The server no longer knows this job (for example it restarted).
+      // Say so instead of pretending the build finished.
+      options.onEvent({
+        type: 'error',
+        message: 'The server restarted and lost this build. Start it again to finish the project.',
+      });
+      clearRememberedJob(jobId);
+      return;
+    } else {
+      // The server is unreachable right now. Wait and reconnect. Never report
+      // a finished build while the job is still running.
+      offlineRounds += 1;
+      if (offlineRounds === 1 || offlineRounds % 15 === 0) {
+        options.onEvent({ type: 'status', message: 'Reconnecting to the build…' });
+      }
     }
+
+    await new Promise((resolve) => setTimeout(resolve, Math.min(10000, 1500 + offlineRounds * 500)));
   }
 }

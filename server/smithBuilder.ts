@@ -140,6 +140,28 @@ export function ensureHtmlAssets(html: string, files: string[], spec?: Pick<Proj
   return text.trim();
 }
 
+/** Close (or drop) surplus <div> tags so a good page is never left broken. */
+export function balanceDivs(html: string): string {
+  const opens = (html.match(/<div\b[^>]*>/gi) || []).length;
+  const closes = (html.match(/<\/div\s*>/gi) || []).length;
+  if (opens === closes) return html;
+  let text = html;
+  if (opens > closes) {
+    const missing = '</div>'.repeat(opens - closes);
+    if (/<\/body\s*>/i.test(text)) text = text.replace(/<\/body\s*>/i, `${missing}\n</body>`);
+    else text = `${text}\n${missing}`;
+  } else {
+    let extra = closes - opens;
+    while (extra > 0) {
+      const idx = text.toLowerCase().lastIndexOf('</div>');
+      if (idx < 0) break;
+      text = text.slice(0, idx) + text.slice(idx + 6);
+      extra -= 1;
+    }
+  }
+  return text;
+}
+
 function extractHtml(raw: string): string {
   let text = stripCodeFence(raw);
   const start = text.search(/<!doctype\s+html|<html[\s>]/i);
@@ -1422,10 +1444,19 @@ export function hardenProjectFiles(
       else if (idMismatch && path.endsWith('.js') && !realFile) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
       else if (idMismatch && path.endsWith('.js') && content.length < 600) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
     }
+    const existingCss = map.get('styles.css');
+    if (!existingCss || (existingCss.content || '').trim().length < 40) {
+      map.set('styles.css', {
+        ...(existingCss || { path: 'styles.css', language: 'css' as const }),
+        content: fallbackCss(plan),
+        updatedAt: Date.now(),
+      });
+    }
     const html = map.get('index.html')?.content;
     if (html) {
       const paths = [...map.keys()];
-      map.set('index.html', { ...map.get('index.html')!, content: ensureHtmlAssets(ensureHtmlBrandTags(html, plan), paths, plan) });
+      const fixed = balanceDivs(ensureHtmlAssets(ensureHtmlBrandTags(html, plan), paths, plan));
+      map.set('index.html', { ...map.get('index.html')!, content: fixed });
     }
     validation = validateProjectFiles([...map.values()], plan);
   }

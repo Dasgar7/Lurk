@@ -5,6 +5,7 @@ import {
   editProjectFilesWithSmith,
   fallbackProjectFiles,
   generateProjectFilesWithSmith,
+  hardenProjectFiles,
   planWithSmith,
   projectKind,
   SmithBuildError,
@@ -180,6 +181,35 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
       if (!title) errors.push('The page has no title.');
       if (bodyText.length < 20) errors.push('The page rendered with almost no visible text.');
       checks.push('Page loaded with visible content');
+      const styleInfo = await page
+        .evaluate(() => {
+          const sheets = [...document.styleSheets];
+          let rules = 0;
+          for (const sheet of sheets) {
+            try {
+              rules += sheet.cssRules ? sheet.cssRules.length : 0;
+            } catch {
+              // A cross-origin sheet still counts as a loaded stylesheet.
+              rules += 1;
+            }
+          }
+          const links = document.querySelectorAll('link[rel="stylesheet"]').length;
+          const brokenImages = [...document.images]
+            .filter((img) => !(img.complete && img.naturalWidth > 0))
+            .map((img) => img.getAttribute('src') || '');
+          return { links, sheets: sheets.length, rules, brokenImages };
+        })
+        .catch(() => null);
+      if (styleInfo) {
+        if (styleInfo.links > 0 && (styleInfo.sheets === 0 || styleInfo.rules === 0)) {
+          errors.push('The page loaded without its stylesheet, so the preview is unstyled.');
+        } else if (styleInfo.links > 0) {
+          checks.push('Stylesheet loaded and applied');
+        }
+        if (styleInfo.brokenImages.length) {
+          errors.push(`Broken image on the page: ${styleInfo.brokenImages[0].slice(0, 80)}`);
+        }
+      }
       const controls = await page.locator('button, input, textarea, select, a, canvas').count().catch(() => 0);
       if (controls > 0) {
         checks.push(`Page has ${controls} interactive controls`);
@@ -199,7 +229,15 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
           errors.push(`Console error: ${formatLogError(entry).slice(0, 500)}`);
         }
       } else checks.push('No console errors');
-      const assetFailures = ub.networkEntries.filter((n) => n.status && n.url.startsWith('http://127.0.0.1') && n.status >= 400);
+      const localOrigin = new URL(previewUrl).origin;
+      const assetFailures = ub.networkEntries.filter((n) => {
+        if (!n.status || n.status < 400 || !n.url) return false;
+        try {
+          return new URL(n.url).origin === localOrigin || n.url.startsWith('http://127.0.0.1') || n.url.startsWith('http://localhost');
+        } catch {
+          return false;
+        }
+      });
       if (assetFailures.length) {
         for (const failure of assetFailures.slice(0, 4)) {
           errors.push(`Failed request: ${failure.url} (${failure.status})`);
@@ -250,7 +288,14 @@ function fileList(files: ProjectFile[]): string {
   return files.map((file) => file.path).join(', ');
 }
 
-function buildSummary(spec: ProjectSpec, files: ProjectFile[], test: TestOutcome, repairCount: number): string {
+function buildSummary(
+  spec: ProjectSpec,
+  files: ProjectFile[],
+  test: TestOutcome,
+  repairCount: number,
+  validationOk = true,
+  validationErrors: string[] = []
+): string {
   const checks = test.ran
     ? test.passed
       ? test.viaBrowser
@@ -258,8 +303,11 @@ function buildSummary(spec: ProjectSpec, files: ProjectFile[], test: TestOutcome
         : 'It passed the server and file checks.'
       : `The browser check found: ${test.errors.join(' ')}`
     : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`;
+  const codeCheck = validationOk
+    ? ''
+    : ` The code check still reported: ${validationErrors.slice(0, 3).join(' ')}`;
   const repair = repairCount > 0 ? ` Lurk repaired the project ${repairCount} time${repairCount === 1 ? '' : 's'} during the run.` : '';
-  return `Built **${spec.name}**, which wrote ${fileList(files)}. ${checks}${repair}\n\nOpen the **Preview** tab to try it, and chat here to change anything.`;
+  return `Built **${spec.name}**, which wrote ${fileList(files)}. ${checks}${codeCheck}${repair}\n\nOpen the **Preview** tab to try it, and chat here to change anything.`;
 }
 
 function emitFiles(emit: AgentEmit, files: ProjectFile[]): void {
@@ -528,8 +576,9 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       try {
         const repaired = await repairFromBrowserErrors({ files, spec, errors: test.errors, model, signal });
         if (repaired.files.some((f) => f.content.trim())) {
-          files = repaired.files;
-          validation = repaired.validation;
+          const hardened = hardenProjectFiles(repaired.files, spec);
+          files = hardened.files;
+          validation = hardened.validation;
           project.files = files;
           project.updatedAt = Date.now();
           ensurePreviewToken(uid, project);
@@ -559,7 +608,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
 
-  const ready = test.ran ? test.passed : validation.ok;
+  const ready = validation.ok && (test.ran ? test.passed : false);
   const doneStep = makeStep('done', ready ? 'Project is ready' : 'Project saved', ready ? 'success' : 'error', 'done');
   pushStep({
     ...doneStep,
@@ -569,7 +618,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
 
   project.files = files;
   project.updatedAt = Date.now();
-  const reply = buildSummary(spec, files, test, repairCount);
+  const reply = buildSummary(spec, files, test, repairCount, validation.ok, validation.errors);
   project.messages.push(assistantMessage(reply, steps, spec, files));
   ensurePreviewToken(uid, project);
   saveProject(uid, project);
@@ -698,8 +747,9 @@ export async function runIterateAgent(options: {
           signal,
         });
         if (repaired.files.some((f) => f.content.trim())) {
-          files = repaired.files;
-          validation = repaired.validation;
+          const hardened = hardenProjectFiles(repaired.files, existing.spec);
+          files = hardened.files;
+          validation = hardened.validation;
           updated.files = files;
           updated.updatedAt = Date.now();
           ensurePreviewToken(uid, updated);
@@ -726,7 +776,7 @@ export async function runIterateAgent(options: {
     label: test.passed ? (test.viaBrowser ? 'Browser tests passed on desktop & phone' : 'Server checks passed, the app loads') : test.ran ? 'App check found issues' : 'App check skipped',
     detail: test.ran ? test.checks.join(' · ') : test.errors.join(' '),
   });
-  const ready = test.ran ? test.passed : validation.ok;
+  const ready = validation.ok && (test.ran ? test.passed : false);
   updateStep({
     ...makeStep('done', ready ? 'Update is ready' : 'Update saved', ready ? 'success' : 'error', 'done'),
     status: ready ? 'done' : 'error',
@@ -735,7 +785,8 @@ export async function runIterateAgent(options: {
 
   updated.files = files;
   updated.updatedAt = Date.now();
-  const reply = `Updated **${existing.name}**. ${test.passed ? 'It passed the browser test again on desktop and phone.' : test.ran ? `The browser check found: ${test.errors.join(' ')}` : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`}${repairCount ? ` It repaired and re-tested ${repairCount} time${repairCount === 1 ? '' : 's'}.` : ''}\n\nOpen the **Preview** tab to see the change.`;
+  const codeCheck = validation.ok ? '' : ` The code check still reported: ${validation.errors.slice(0, 3).join(' ')}`;
+  const reply = `Updated **${existing.name}**. ${test.passed ? 'It passed the browser test again on desktop and phone.' : test.ran ? `The browser check found: ${test.errors.join(' ')}` : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`}${codeCheck}${repairCount ? ` It repaired and re-tested ${repairCount} time${repairCount === 1 ? '' : 's'}.` : ''}\n\nOpen the **Preview** tab to see the change.`;
   updated.messages.push(
     { id: newId('msg'), role: 'user', content: message, timestamp: Date.now() },
     assistantMessage(reply, steps, existing.spec, files)

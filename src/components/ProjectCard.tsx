@@ -70,7 +70,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpen, onDel
   const authorName = user?.displayName?.trim() || user?.email?.split('@')[0] || 'Lurk maker';
 
   return (
-    <article className={`project-card-v2 ${compact ? 'compact' : ''}`}>
+    <article className={`project-card-v2 ${compact ? 'compact' : ''} ${menuOpen ? 'menu-open' : ''}`}>
       <button type="button" className="project-thumb" onClick={() => onOpen(project)} aria-label={`Open ${project.name}`}>
         {previewSrc ? (
           <iframe

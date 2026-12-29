@@ -916,6 +916,8 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   overflow: hidden;
 }
 .ws-topbar {
+  position: relative;
+  z-index: 50;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -2436,7 +2438,7 @@ html.home-doc .home-main > * {
 .ws-composer .mic-btn { width: 42px; height: 42px; }
 .ws-composer .send-btn { width: 42px; height: 42px; }
 .ws-composer .composer-mic-wrap { flex: 0 0 auto; }
-.minimal-workspace .ws-composer { margin: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.minimal-workspace .ws-composer { width: auto; max-width: none; margin: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
 .minimal-workspace .ws-chat-pane { height: 100%; }
 
 @media (max-width: 1023px) {
@@ -2471,6 +2473,8 @@ html.home-doc .home-main > * {
   transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
 }
 .project-card-v2:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.project-card-v2.menu-open { overflow: visible; position: relative; z-index: 45; }
+.project-card-v2.menu-open .project-thumb { border-radius: 13px 13px 0 0; }
 .project-thumb {
   position: relative;
   display: block;

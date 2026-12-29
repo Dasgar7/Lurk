@@ -211,7 +211,13 @@ async function callOpenAiCompat(model: CatalogModel, messages: CatalogMessage[],
   if (model.keyEnv && !key) throw new Error(`${model.provider} key is not set.`);
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 60_000;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // A slow model must look like a failed model, so the router moves to the
+  // next one. Only a real stop from the user is an AbortError.
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
   try {
@@ -250,6 +256,9 @@ async function callOpenAiCompat(model: CatalogModel, messages: CatalogMessage[],
     }
     if (!text.trim()) throw new Error('The model returned an empty answer.');
     return text.trim();
+  } catch (error) {
+    if (timedOut && !options.signal?.aborted) throw new Error('The model took too long to answer.');
+    throw error;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', onAbort);
@@ -261,7 +270,11 @@ async function callGemini(model: CatalogModel, messages: CatalogMessage[], optio
   if (!key) throw new Error('Gemini key is not set.');
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 60_000;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const onAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
   try {
@@ -300,6 +313,9 @@ async function callGemini(model: CatalogModel, messages: CatalogMessage[], optio
     const text = (json?.candidates?.[0]?.content?.parts || []).map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('').trim();
     if (!text) throw new Error('The model returned an empty answer.');
     return text;
+  } catch (error) {
+    if (timedOut && !options.signal?.aborted) throw new Error('The model took too long to answer.');
+    throw error;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', onAbort);
@@ -328,7 +344,11 @@ export async function callCatalogModel(
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError' && options.signal?.aborted) throw error;
       lastError = error;
-      if (attempt < 2) await sleep(1200, options.signal);
+      // Do not retry a model that timed out, is rate limited or is down.
+      // Move to the next model right away so nobody waits twice.
+      const message = error instanceof Error ? error.message : '';
+      if (/took too long|HTTP 429|HTTP 5\d\d|empty answer/i.test(message)) break;
+      if (attempt < 2) await sleep(1000, options.signal);
     }
   }
   throw lastError instanceof Error ? lastError : new Error('The model did not answer.');

@@ -13,6 +13,7 @@ import {
 import { callGnxSmith, removeLeadingRefusal } from './gnxSmithClient';
 import { markModelFailure, markModelSuccess, routeModels } from './modelRouter';
 import { sanitizePublicText } from './publicCopy';
+import { paletteForColor, researchBrief, researchPrompt } from './webResearch';
 import { attachOgPng } from './brandAssets';
 import { ensureHtmlBrandTags } from '../src/utils/brandAssets';
 import {
@@ -370,7 +371,21 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   pushStep(planStep);
   let spec: ProjectSpec;
   try {
-    const planned = await planWithSmith(prompt, {
+    // If the prompt has a link, read the page first so the build uses real
+    // names, the real logo image and the real brand color.
+    const research = await researchPrompt(prompt).catch(() => null);
+    if (research && (research.title || research.image || research.color)) {
+      pushStep({
+        id: 'research',
+        label: `Researched ${research.url}`,
+        status: 'done',
+        kind: 'research',
+        detail: [research.title, research.color].filter(Boolean).join(' · ') || research.url,
+        type: 'success',
+      });
+    }
+    const buildPrompt = research ? `${prompt}\n\n${researchBrief(research)}` : prompt;
+    const planned = await planWithSmith(buildPrompt, {
       model,
       signal,
       deadline,
@@ -379,6 +394,14 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       },
     });
     spec = planned.spec;
+    if (research?.color) {
+      spec = {
+        ...spec,
+        primary: research.color,
+        accent: research.accent || spec.accent,
+        palette: paletteForColor(research.color),
+      };
+    }
   } catch (error) {
     updateStep({ ...planStep, status: 'error', label: 'Could not plan the app', detail: errorText(error) });
     throw error;
@@ -448,7 +471,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   if (files.some((file) => /^(favicon\.svg|icon\.svg|og-image\.(svg|png))$/.test(file.path))) {
     pushStep({
       id: 'images',
-      label: 'Generated app icon and social image',
+      label: 'Created app icon and social preview',
       status: 'done',
       kind: 'image',
       detail: 'favicon.svg, icon.svg, og-image',

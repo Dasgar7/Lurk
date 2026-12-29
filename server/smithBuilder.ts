@@ -243,6 +243,8 @@ export function kindFromPrompt(prompt: string): Archetype {
   if (/\bmemory\b.*\bgame\b|\bmatching pairs?\b/.test(lower)) return 'memory';
   if (/\btic[- ]?tac[- ]?toe\b/.test(lower)) return 'ttt';
   if (/\bbreakout\b|\bbrick breaker\b/.test(lower)) return 'breakout';
+  // Games people ask for by name, without the word "game".
+  if (/\b(minecraft|roblox|terraria|fortnite|among us|voxel|block[- ]?building|block[- ]?world|block world|survival craft|crafting game)\b/.test(lower)) return 'game';
   if (/\b(game|arcade|platformer|shooter|puzzle game|canvas game|html5 game|3d (game|world|scene)|racing game|fps|sandbox game)\b/.test(lower)) return 'game';
   if (/\blanding page\b/.test(lower)) return 'landing';
   if (/\btodo\b|\bto-do\b|\btask (manager|list|app)\b/.test(lower)) return 'todo';
@@ -328,12 +330,13 @@ async function askSmith(
       throw new Error('The build reached its time budget for this file.');
     }
     if (i > 0) options.onNote?.('Trying another free model…');
+    const startedAt = Date.now();
     try {
       const result = await callGnxSmith(messages, {
         model: id,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: i === 0 ? Math.min(options.timeoutMs ?? 120_000, 60_000) : Math.min(options.timeoutMs ?? 45_000, 30_000),
+        timeoutMs: i === 0 ? Math.min(options.timeoutMs ?? 120_000, 90_000) : Math.min(options.timeoutMs ?? 45_000, 35_000),
         attempts: i === 0 ? (options.attempts ?? 2) : 1,
         stream: Boolean(options.onDelta),
         onDelta: options.onDelta,
@@ -341,7 +344,7 @@ async function askSmith(
       });
       const text = removeLeadingRefusal(result.text || '').trim();
       if (!text) throw new Error('The model returned an empty answer.');
-      markModelSuccess(id);
+      markModelSuccess(id, Date.now() - startedAt);
       return text;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
@@ -1270,8 +1273,9 @@ async function writeGeneratedFile(
       const raw = await withFileTimeout(writer(), attempt === 1 ? 100_000 : 70_000, '');
       if (!raw.trim()) throw new Error(`${path} came back empty.`);
       const content = parseFile(path, raw);
-      if (content.trim()) return content;
-      throw new Error(`${path} came back empty.`);
+      // Reject tiny half answers that would look like a real file but do nothing.
+      if (content.trim().length >= minFileLength(path)) return content;
+      throw new Error(`${path} came back too short.`);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       note?.(`Writing ${path} did not finish on try ${attempt}. Retrying…`);
@@ -1280,6 +1284,14 @@ async function writeGeneratedFile(
   if (!fallback) throw new Error(`${path} could not be written.`);
   note?.(`The model did not finish ${path}. Lurk kept a working file and will check it in the browser.`);
   return fallback;
+}
+
+function minFileLength(path: string): number {
+  if (path === 'index.html') return 600;
+  if (path === 'styles.css') return 300;
+  if (path === 'game.js') return 900;
+  if (path === 'app.js') return 220;
+  return 150;
 }
 
 function tokenLimit(path: string): number {
@@ -1323,7 +1335,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 45_000, attempts: 1, signal: options.signal, deadline: options.deadline }
   );
   return parseFile(path, raw);
 }
@@ -1343,7 +1355,7 @@ async function repairUntilValid(
   contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
   contents.set('README.md', readmeFor(spec, order));
   let validation = validateProjectFiles(toProjectFiles(contents, order), spec);
-  for (let round = 1; round <= 3 && !validation.ok; round++) {
+  for (let round = 1; round <= 2 && !validation.ok; round++) {
     for (const path of Object.keys(validation.fileErrors)) {
       if (path === 'README.md') continue;
       const current = contents.get(path) || '';
@@ -1401,8 +1413,14 @@ export function hardenProjectFiles(
       if (!file) continue;
       const broken = errors.some((message) => /syntax error|is empty|almost empty|unbalanced|not closed properly|no <html>|no doctype|does not link|does not load|references missing local file/i.test(message));
       const idMismatch = errors.some((message) => /uses element ids that are not in index.html/i.test(message));
-      if (broken) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
-      else if (idMismatch && path.endsWith('.js')) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
+      const content = file.content || '';
+      // A real, full page written by the model is never thrown away for the
+      // bare fallback. Only empty or tiny broken files get replaced.
+      const realHtml = path === 'index.html' && content.length >= 1200 && /<html/i.test(content) && /<\/html>/i.test(content);
+      const realFile = path !== 'index.html' && content.length >= minFileLength(path) && !/syntax error/i.test(errors.join(' '));
+      if (broken && !realHtml && !realFile) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
+      else if (idMismatch && path.endsWith('.js') && !realFile) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
+      else if (idMismatch && path.endsWith('.js') && content.length < 600) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
     }
     const html = map.get('index.html')?.content;
     if (html) {

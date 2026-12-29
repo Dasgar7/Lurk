@@ -30,6 +30,26 @@ export type JobRunner = (emit: (event: Record<string, unknown>) => void, signal:
 const jobs = new Map<string, AgentJob>();
 const JOB_TTL_MS = 6 * 60 * 60 * 1000;
 
+// Render's free instance spins down after 15 minutes without incoming traffic.
+// While a build is running, ping our own public URL so a phone that locks or
+// leaves the app does not cut the build off.
+let awakeTimer: ReturnType<typeof setInterval> | null = null;
+function keepInstanceAwakeDuringJobs(): void {
+  const base = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  if (!base || awakeTimer) return;
+  awakeTimer = setInterval(() => {
+    const running = [...jobs.values()].some((job) => job.status === 'running');
+    if (!running) {
+      if (awakeTimer) clearInterval(awakeTimer);
+      awakeTimer = null;
+      return;
+    }
+    fetch(`${base}/`, { signal: AbortSignal.timeout(10000) }).catch(() => {});
+  }, 120000);
+  const timer = awakeTimer as unknown as { unref?: () => void };
+  timer.unref?.();
+}
+
 function jobsDir(uid: string): string {
   const dir = path.join(config.dataDir, 'jobs', uid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'user');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -148,6 +168,7 @@ export function startAgentJob(options: {
     listeners: new Set(),
   };
   jobs.set(id, job);
+  keepInstanceAwakeDuringJobs();
   emitToJob(job, { type: 'job', jobId: id, projectId: options.projectId || null, kind: options.kind });
   persist(job);
 

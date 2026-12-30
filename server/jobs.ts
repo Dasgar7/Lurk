@@ -23,6 +23,8 @@ export interface AgentJobSnapshot {
 interface AgentJob extends AgentJobSnapshot {
   controller: AbortController;
   listeners: Set<(event: Record<string, unknown>, index: number) => void>;
+  /** Guest builds stay in memory only and are never written to disk. */
+  ephemeral?: boolean;
 }
 
 export type JobRunner = (emit: (event: Record<string, unknown>) => void, signal: AbortSignal) => Promise<void>;
@@ -61,6 +63,7 @@ function jobFile(uid: string, id: string): string {
 }
 
 function persist(job: AgentJob): void {
+  if (job.ephemeral) return;
   const snapshot: AgentJobSnapshot = {
     id: job.id,
     uid: job.uid,
@@ -151,6 +154,7 @@ export function startAgentJob(options: {
   uid: string;
   kind: JobKind;
   projectId?: string;
+  ephemeral?: boolean;
   run: JobRunner;
 }): AgentJobSnapshot {
   pruneOldJobs();
@@ -166,6 +170,7 @@ export function startAgentJob(options: {
     updatedAt: Date.now(),
     controller: new AbortController(),
     listeners: new Set(),
+    ephemeral: options.ephemeral || undefined,
   };
   jobs.set(id, job);
   keepInstanceAwakeDuringJobs();

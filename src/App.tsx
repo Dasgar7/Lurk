@@ -200,7 +200,7 @@ const LurkApp: React.FC = () => {
     setProjects((prev) => {
       if (!prev.some((p) => p.id === next.id)) return prev;
       const merged = prev.map((p) => (p.id === next.id ? next : p));
-      writeCache(cacheKeyRef.current, merged);
+      if (cacheKeyRef.current !== GUEST_KEY) writeCache(cacheKeyRef.current, merged);
       return merged;
     });
   }, []);
@@ -213,9 +213,11 @@ const LurkApp: React.FC = () => {
       const exists = prev.some((p) => p.id === next.id);
       const merged = exists ? prev.map((p) => (p.id === next.id ? next : p)) : [next, ...prev];
       merged.sort((a, b) => b.updatedAt - a.updatedAt);
-      writeCache(cacheKeyRef.current, merged);
+      if (cacheKeyRef.current !== GUEST_KEY) writeCache(cacheKeyRef.current, merged);
       return merged;
     });
+    // Guest builds stay in memory only and are never stored on this device or the server.
+    if (cacheKeyRef.current === GUEST_KEY) return;
     try {
       localStorage.setItem(CURRENT_KEY, next.id);
     } catch {
@@ -224,6 +226,8 @@ const LurkApp: React.FC = () => {
   }, []);
 
   const persistProject = useCallback(async (project: Project): Promise<boolean> => {
+    // Guest builds are never saved on the server.
+    if (cacheKeyRef.current === GUEST_KEY) return false;
     try {
       const data = await apiJson<{ project: Project }>(`/api/projects/${encodeURIComponent(project.id)}`, {
         method: 'PUT',
@@ -482,10 +486,6 @@ const LurkApp: React.FC = () => {
   }, [user, currentProject?.id, finishStream, mutateProject, replaceCurrentAndStore, startStream]);
 
   const startBuild = useCallback((prompt: string) => {
-    if (!user) {
-      openAuthModal();
-      return;
-    }
     const id = localId('prj');
     const placeholder = createPlaceholderProject(id, prompt);
     const assistantId = placeholder.messages[placeholder.messages.length - 1].id;
@@ -560,9 +560,14 @@ const LurkApp: React.FC = () => {
         finishStream(controller);
       }
     });
-  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, setCurrentOnly, user, openAuthModal]);
+  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, setCurrentOnly]);
 
   const iterateProject = useCallback((message: string) => {
+    if (cacheKeyRef.current === GUEST_KEY) {
+      showToast('Sign in to change a saved project.');
+      openAuthModal();
+      return;
+    }
     const cur = currentProjectRef.current;
     if (!cur || cur.id !== currentProjectRef.current?.id) return;
     const projectId = cur.id;
@@ -637,9 +642,14 @@ const LurkApp: React.FC = () => {
         finishStream(controller);
       }
     });
-  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage]);
+  }, [finishStream, mutateProject, replaceCurrentAndStore, startStream, streamErrorMessage, showToast, openAuthModal]);
 
   const chatInProject = useCallback((message: string) => {
+    if (cacheKeyRef.current === GUEST_KEY) {
+      showToast('Sign in to chat in a saved project.');
+      openAuthModal();
+      return;
+    }
     const cur = currentProjectRef.current;
     if (!cur) return;
     const projectId = cur.id;
@@ -707,7 +717,7 @@ const LurkApp: React.FC = () => {
       }
       finishStream(controller);
     });
-  }, [finishStream, mutateProject, persistProject, startStream]);
+  }, [finishStream, mutateProject, persistProject, startStream, showToast, openAuthModal]);
 
   const openProject = useCallback((project: Project) => {
     abortRef.current?.abort();
@@ -742,9 +752,11 @@ const LurkApp: React.FC = () => {
       return next;
     });
     if (currentProjectRef.current?.id === id) setCurrentOnly(null);
-    void apiJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {
-      // Local deletion still holds; server may clean up later.
-    });
+    if (cacheKeyRef.current !== GUEST_KEY) {
+      void apiJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {
+        // Local deletion still holds; server may clean up later.
+      });
+    }
   }, [setCurrentOnly]);
 
   const saveFiles = useCallback((files: ProjectFile[]) => {
@@ -755,7 +767,7 @@ const LurkApp: React.FC = () => {
     setProjects((prev) => {
       const merged = prev.some((p) => p.id === next.id) ? prev.map((p) => (p.id === next.id ? next : p)) : [next, ...prev];
       merged.sort((a, b) => b.updatedAt - a.updatedAt);
-      writeCache(cacheKeyRef.current, merged);
+      if (cacheKeyRef.current !== GUEST_KEY) writeCache(cacheKeyRef.current, merged);
       return merged;
     });
     void persistProject(next).then((ok) => {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import { loadProject, userDataDir, verifyPreviewToken } from './projects';
+import { isEphemeralProject, loadEphemeralProject } from './ephemeralProjects';
 import { config } from './config';
 
 export const MAX_RECORD_BYTES = 32 * 1024;
@@ -71,9 +72,15 @@ export class ProjectBackendError extends Error {
 }
 
 const writeLocks = new Map<string, Promise<void>>();
+// Guest previews keep their app data in memory only, like the preview itself.
+const ephemeralBackends = new Map<string, ProjectBackendStore>();
 
 function safeProjectId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'project';
+}
+
+function backendKey(uid: string, projectId: string): string {
+  return `${uid}:${safeProjectId(projectId)}`;
 }
 
 export function userBackendsDir(uid: string): string {
@@ -148,6 +155,7 @@ function publicUser(user: StoredAppUser): AppUserPublic {
 }
 
 export function loadBackendStore(uid: string, projectId: string): ProjectBackendStore {
+  if (isEphemeralProject(uid, projectId)) return ephemeralBackends.get(backendKey(uid, projectId)) || emptyStore();
   const file = backendFilePath(uid, projectId);
   if (!fs.existsSync(file)) return emptyStore();
   try {
@@ -164,6 +172,10 @@ export function loadBackendStore(uid: string, projectId: string): ProjectBackend
 }
 
 export function saveBackendStore(uid: string, projectId: string, store: ProjectBackendStore): void {
+  if (isEphemeralProject(uid, projectId)) {
+    ephemeralBackends.set(backendKey(uid, projectId), store);
+    return;
+  }
   const file = backendFilePath(uid, projectId);
   const tmp = `${file}.${process.pid}.${Date.now()}.${crypto.randomBytes(3).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(store), 'utf8');
@@ -189,6 +201,7 @@ async function withStoreLock<T>(uid: string, projectId: string, fn: () => T): Pr
 }
 
 export function deleteProjectBackend(uid: string, projectId: string): boolean {
+  if (isEphemeralProject(uid, projectId)) return ephemeralBackends.delete(backendKey(uid, projectId));
   const file = backendFilePath(uid, projectId);
   if (!fs.existsSync(file)) return false;
   fs.unlinkSync(file);
@@ -241,7 +254,7 @@ export interface ResolvedPreviewProject {
 export function resolveAppProject(token: string): ResolvedPreviewProject {
   const verified = verifyPreviewToken(token);
   if (!verified) throw new ProjectBackendError(401, 'This app token is invalid or expired.');
-  const project = loadProject(verified.uid, verified.projectId);
+  const project = loadProject(verified.uid, verified.projectId) || loadEphemeralProject(verified.uid, verified.projectId);
   if (!project) throw new ProjectBackendError(404, 'Project not found.');
   return verified;
 }

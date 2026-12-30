@@ -25,6 +25,7 @@ import {
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
 import { publicCatalog } from './server/models';
 import { injectPreviewRuntime } from './server/previewRuntime';
+import { loadEphemeralProject } from './server/ephemeralProjects';
 import { deleteProjectBackend, registerProjectBackendRoutes } from './server/projectBackend';
 import { registerOwnerWorkspaceRoutes } from './server/ownerWorkspace';
 import { attachJobStream, cancelAgentJob, findActiveJobForProject, getJob, listActiveJobs, startAgentJob } from './server/jobs';
@@ -283,7 +284,7 @@ async function startServer() {
       res.status(403).type('text/plain').send('This preview link is invalid or expired.');
       return;
     }
-    const project = loadProject(verified.uid, verified.projectId);
+    const project = loadProject(verified.uid, verified.projectId) || loadEphemeralProject(verified.uid, verified.projectId);
     if (!project) {
       res.status(404).type('text/plain').send('Project not found.');
       return;
@@ -493,10 +494,8 @@ async function startServer() {
   // ---- Agent jobs: execution is independent of the HTTP/SSE connection ----
   app.post('/api/agent/build', agentLimiter, (req: Request, res: Response) => {
     const user = getUser(req, res);
-    if (user.kind !== 'user') {
-      res.status(401).json({ error: 'Sign in to build and save projects.' });
-      return;
-    }
+    // Guests can try a build, but guest builds stay in memory and are never saved.
+    const anonymous = user.kind !== 'user';
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 16000) : '';
     if (!prompt) {
       res.status(400).json({ error: 'Describe what you want to build.' });
@@ -507,7 +506,8 @@ async function startServer() {
       uid: user.id,
       kind: 'build',
       projectId,
-      run: (emit, signal) => runBuildAgent({ uid: user.id, prompt, projectId, signal, emit }).then(() => undefined),
+      ephemeral: anonymous,
+      run: (emit, signal) => runBuildAgent({ uid: user.id, prompt, projectId, signal, emit, anonymous }).then(() => undefined),
     });
     attachJobStream(req, res, user.id, job.id, -1);
   });
@@ -568,10 +568,6 @@ async function startServer() {
 
   app.get('/api/agent/jobs/active', (req: Request, res: Response) => {
     const user = getUser(req, res);
-    if (user.kind !== 'user') {
-      res.status(401).json({ error: 'Sign in to view builds.' });
-      return;
-    }
     const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
     const jobs = projectId ? [findActiveJobForProject(user.id, projectId)].filter(Boolean) : listActiveJobs(user.id);
     res.setHeader('Cache-Control', 'no-store');
@@ -580,10 +576,6 @@ async function startServer() {
 
   app.get('/api/agent/jobs/:id', (req: Request, res: Response) => {
     const user = getUser(req, res);
-    if (user.kind !== 'user') {
-      res.status(401).json({ error: 'Sign in to view builds.' });
-      return;
-    }
     const job = getJob(user.id, String(req.params.id));
     if (!job) {
       res.status(404).json({ error: 'Job not found.' });
@@ -595,20 +587,12 @@ async function startServer() {
 
   app.get('/api/agent/jobs/:id/stream', (req: Request, res: Response) => {
     const user = getUser(req, res);
-    if (user.kind !== 'user') {
-      res.status(401).json({ error: 'Sign in to view builds.' });
-      return;
-    }
     const after = Number(req.query.after);
     attachJobStream(req, res, user.id, String(req.params.id), Number.isFinite(after) ? after : -1);
   });
 
   app.post('/api/agent/jobs/:id/cancel', (req: Request, res: Response) => {
     const user = getUser(req, res);
-    if (user.kind !== 'user') {
-      res.status(401).json({ error: 'Sign in to stop a build.' });
-      return;
-    }
     const job = cancelAgentJob(user.id, String(req.params.id));
     if (!job) {
       res.status(404).json({ error: 'Job not found.' });

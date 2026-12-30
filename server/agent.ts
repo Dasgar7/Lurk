@@ -16,6 +16,7 @@ import { sanitizePublicText } from './publicCopy';
 import { paletteForColor, researchBrief, researchPrompt } from './webResearch';
 import { attachOgPng } from './brandAssets';
 import { ensureHtmlBrandTags } from '../src/utils/brandAssets';
+import { deleteEphemeralProject, saveEphemeralProject } from './ephemeralProjects';
 import {
   captureProjectVersion,
   deleteProject,
@@ -410,15 +411,22 @@ export interface BuildOptions {
   model?: string;
   signal?: AbortSignal;
   emit: AgentEmit;
+  /** Guest build: keep the preview in memory only and never save a project. */
+  anonymous?: boolean;
 }
 
 export async function runBuildAgent(options: BuildOptions): Promise<LurkProject> {
   const { uid, prompt, emit, signal } = options;
+  const anonymous = Boolean(options.anonymous);
   const model = undefined;
   const projectId = options.projectId || `prj_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-  const existingBuild = loadProject(uid, projectId);
+  const existingBuild = anonymous ? null : loadProject(uid, projectId);
+  const storeProject = (target: LurkProject): void => {
+    if (anonymous) saveEphemeralProject(uid, target);
+    else saveProject(uid, target);
+  };
   if (existingBuild) captureProjectVersion(uid, existingBuild, 'Before AI build');
-  else {
+  else if (!anonymous) {
     const stubNow = Date.now();
     saveProject(uid, {
       id: projectId,
@@ -552,7 +560,10 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     // Never save or publish a fallback template. Fail honestly so the user can retry.
     updateStep({ ...buildStep, status: 'error', label: 'Could not write the files', detail: errorText(error) });
     safeLog(`[build] failed: ${errorText(error)}`);
-    if (!existingBuild) deleteProject(uid, projectId);
+    if (!existingBuild) {
+      if (anonymous) deleteEphemeralProject(uid, projectId);
+      else deleteProject(uid, projectId);
+    }
     throw error;
   }
   safeLog(`[build] models used: ${[...modelsUsed].join(', ') || 'none'}`);
@@ -606,7 +617,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     builtWith: 'Lurk',
   };
   ensurePreviewToken(uid, project);
-  saveProject(uid, project);
+  storeProject(project);
   emit({ type: 'preview', path: previewPath(project, uid) });
 
   const testStep = makeStep('browser', 'Checking the app in the browser', 'browser', 'browser');
@@ -636,7 +647,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
           project.files = files;
           project.updatedAt = Date.now();
           ensurePreviewToken(uid, project);
-          saveProject(uid, project);
+          storeProject(project);
           emitFiles(emit, files);
           emit({ type: 'preview', path: previewPath(project, uid) });
           token = ensurePreviewToken(uid, project);
@@ -673,6 +684,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     });
     safeLog(`[build] failed checks: ${problems}`);
     if (existingBuild) saveProject(uid, existingBuild);
+    else if (anonymous) deleteEphemeralProject(uid, projectId);
     else deleteProject(uid, projectId);
     throw new SmithBuildError(`The build could not finish cleanly: ${problems} No project was saved. Please try again.`);
   }
@@ -684,10 +696,13 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
 
   project.files = files;
   project.updatedAt = Date.now();
-  const reply = buildSummary(spec, files, test, repairCount, validation.ok, validation.errors);
+  const baseReply = buildSummary(spec, files, test, repairCount, validation.ok, validation.errors);
+  const reply = anonymous
+    ? `${baseReply}\n\nThis preview is not saved. Sign in to save projects and come back to them later.`
+    : baseReply;
   project.messages.push(assistantMessage(reply, steps, spec, files));
   ensurePreviewToken(uid, project);
-  saveProject(uid, project);
+  storeProject(project);
   emit({ type: 'result', project, reply });
   return project;
 }

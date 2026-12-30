@@ -1,5 +1,4 @@
-import { checkGnxSmithHealth } from './gnxSmithClient';
-import { refreshSmithUrlFromHf } from './smithUrl';
+import { checkGnxSmithHealth, refreshGnxSmithUrl } from './gnxSmithClient';
 import { getDiscoveredModels, refreshModelDiscovery, type DiscoveredModel } from './modelDiscovery';
 import { findModel, getCatalog, modelAvailable, type CatalogModel } from './models';
 
@@ -11,6 +10,8 @@ interface HealthState {
   failures: number;
   cooldownUntil: number;
   lastStatus?: number;
+  /** How long the last successful answer from this model took, in ms. */
+  lastMs?: number;
 }
 
 const health = new Map<string, HealthState>();
@@ -25,8 +26,8 @@ function stateFor(id: string): HealthState {
   return next;
 }
 
-export function markModelSuccess(id: string): void {
-  health.set(id, { failures: 0, cooldownUntil: 0 });
+export function markModelSuccess(id: string, ms?: number): void {
+  health.set(id, { failures: 0, cooldownUntil: 0, lastMs: ms && ms > 0 ? ms : undefined });
 }
 
 export function markModelFailure(id: string, status?: number): void {
@@ -64,12 +65,12 @@ function gnxReachable(): boolean {
 }
 
 /**
- * Called when a Smith call fails. Reads url.json, checks the new address, and
- * clears the cooldown when Smith answers again. The caller then retries Smith
- * once before moving to an external model.
+ * Called when a Smith call fails. Forces a fresh read of url.json, checks the
+ * new address, and clears the cooldown when Smith answers again. The caller
+ * then retries Smith once before moving to an external model.
  */
 export async function recoverGnxSmith(): Promise<boolean> {
-  await refreshSmithUrlFromHf('Smith call failed');
+  await refreshGnxSmithUrl(true);
   const result = await checkGnxSmithHealth(5000);
   gnxOk = result.ok;
   gnxCheckedAt = Date.now();
@@ -86,8 +87,22 @@ export async function recoverGnxSmith(): Promise<boolean> {
 export function scoreModel(model: CatalogModel & Partial<DiscoveredModel>, task: ModelTask): number {
   const text = `${model.id} ${model.upstream} ${model.label}`.toLowerCase();
   let score = 10;
-  if (model.kind === 'gnx') score += BUILD_TASKS.has(task) ? 130 : task === 'chat' ? 8 : 4;
-  if (model.kind !== 'gnx') {
+  if (model.kind === 'gnx') {
+    score += BUILD_TASKS.has(task) ? 130 : task === 'chat' ? 8 : 4;
+  } else {
+    // Strongest free models first among the external fallbacks.
+    if (BUILD_TASKS.has(task)) {
+      if (/gemma-4-31b/.test(text)) score += 46;
+      if (/flint/.test(text)) score += 34;
+      if (/qwen4-35b|qwen3-8-27b/.test(text)) score += 30;
+      if (/nemotron-3\.5-super-vl/.test(text)) score += 24;
+      if (/nemotron-3-ultra/.test(text)) score += 20;
+      if (/openrouter-free/.test(text)) score += 14;
+      // OVH free endpoints often answer empty or rate limited, so they go later.
+      if (/ovh-ai-endpoints/.test(text)) score -= 30;
+      // Gemini free tier is often busy or slow, so it sits behind the fast models.
+      if (/google-ai-studio-gemini/.test(text)) score -= 45;
+    }
     if (/(coder|code|deepseek|qwen)/.test(text)) score += task === 'code' || task === 'repair' ? 36 : 8;
     if (/(flash|mini|small|lite|fast)/.test(text)) score += task === 'chat' || task === 'style' || task === 'research' ? 42 : 6;
     if (task === 'chat' || task === 'research') {
@@ -105,6 +120,13 @@ export function scoreModel(model: CatalogModel & Partial<DiscoveredModel>, task:
     if (task === 'repair' && /(coder|code|instruct)/.test(text)) score += 10;
   }
   score -= stateFor(model.id).failures * 4;
+  // Speed matters for building: a slow model burns the user's time and times out.
+  const lastMs = stateFor(model.id).lastMs;
+  if (lastMs) {
+    if (lastMs <= 9_000) score += 26;
+    else if (lastMs <= 16_000) score += 12;
+    else if (lastMs > 30_000) score -= 34;
+  }
   return score;
 }
 

@@ -1,6 +1,5 @@
 import { config, safeLog } from './config';
 import { callCatalogModel } from './models';
-import { refreshSmithUrlFromHf } from './smithUrl';
 
 export type SmithRole = 'system' | 'user' | 'assistant';
 export interface SmithMessage {
@@ -31,6 +30,42 @@ export class GnxSmithError extends Error {
 }
 
 const WAKE_DELAY_MS = 8000;
+
+let smithUrlCheckedAt = 0;
+
+/**
+ * GNX Smith runs on a free GPU behind a tunnel that changes address. When a
+ * Hugging Face token is configured, read the current address from url.json so
+ * Lurk follows the live server instead of a stale env value.
+ */
+export async function refreshGnxSmithUrl(force = false): Promise<boolean> {
+  if (!config.hfToken) return false;
+  if (!force && Date.now() - smithUrlCheckedAt < 20_000) return false;
+  smithUrlCheckedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(config.gnxSmithUrlJson, {
+      headers: { Authorization: `Bearer ${config.hfToken}` },
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const data: any = await res.json();
+    const raw = typeof data?.url === 'string' ? data.url.trim().replace(/\/+$/, '') : '';
+    const url = /^https:\/\//i.test(raw) ? raw : '';
+    if (!url) return false;
+    if (url !== config.gnxSmithUrl) {
+      config.gnxSmithUrl = url;
+      safeLog(`[smith] updated Smith address from url.json: ${url}`);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -110,6 +145,7 @@ export async function callGnxSmith(
     });
     return result;
   }
+  await refreshGnxSmithUrl();
   const maxTokens = Math.max(16, Math.min(options.maxTokens ?? 256, 2400));
   const temperature = options.temperature ?? 0.2;
   const attempts = Math.max(1, Math.min(options.attempts ?? 5, 5));
@@ -244,30 +280,22 @@ export function removeLeadingRefusal(text: string): string {
   return out.trim();
 }
 
-async function probeGnxSmithHealth(timeoutMs: number): Promise<{ ok: boolean; status?: number; error?: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${config.gnxSmithUrl}/health`, { signal: controller.signal });
-    return { ok: res.ok, status: res.status };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Checks Smith health. When the health check fails, Lurk reads the current
- * tunnel address from url.json and checks again once, so a dead tunnel is
- * replaced before the router moves to an external model.
- */
 export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boolean; status?: number; error?: string }> {
-  const first = await probeGnxSmithHealth(timeoutMs);
+  const probe = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${config.gnxSmithUrl}/health`, { signal: controller.signal });
+      return { ok: res.ok, status: res.status };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  await refreshGnxSmithUrl();
+  const first = await probe();
   if (first.ok) return first;
-  const refreshed = await refreshSmithUrlFromHf('health check failed');
-  if (!refreshed.changed || !refreshed.url) return first;
-  const second = await probeGnxSmithHealth(timeoutMs);
-  if (!second.ok) safeLog(`[smith] refreshed Smith address is not healthy: ${refreshed.url}`);
-  return second;
+  if (await refreshGnxSmithUrl(true)) return probe();
+  return first;
 }

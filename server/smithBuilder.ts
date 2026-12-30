@@ -141,6 +141,28 @@ export function ensureHtmlAssets(html: string, files: string[], spec?: Pick<Proj
   return text.trim();
 }
 
+/** Close (or drop) surplus <div> tags so a good page is never left broken. */
+export function balanceDivs(html: string): string {
+  const opens = (html.match(/<div\b[^>]*>/gi) || []).length;
+  const closes = (html.match(/<\/div\s*>/gi) || []).length;
+  if (opens === closes) return html;
+  let text = html;
+  if (opens > closes) {
+    const missing = '</div>'.repeat(opens - closes);
+    if (/<\/body\s*>/i.test(text)) text = text.replace(/<\/body\s*>/i, `${missing}\n</body>`);
+    else text = `${text}\n${missing}`;
+  } else {
+    let extra = closes - opens;
+    while (extra > 0) {
+      const idx = text.toLowerCase().lastIndexOf('</div>');
+      if (idx < 0) break;
+      text = text.slice(0, idx) + text.slice(idx + 6);
+      extra -= 1;
+    }
+  }
+  return text;
+}
+
 function extractHtml(raw: string): string {
   let text = stripCodeFence(raw);
   const start = text.search(/<!doctype\s+html|<html[\s>]/i);
@@ -244,6 +266,8 @@ export function kindFromPrompt(prompt: string): Archetype {
   if (/\bmemory\b.*\bgame\b|\bmatching pairs?\b/.test(lower)) return 'memory';
   if (/\btic[- ]?tac[- ]?toe\b/.test(lower)) return 'ttt';
   if (/\bbreakout\b|\bbrick breaker\b/.test(lower)) return 'breakout';
+  // Games people ask for by name, without the word "game".
+  if (/\b(minecraft|roblox|terraria|fortnite|among us|voxel|block[- ]?building|block[- ]?world|block world|survival craft|crafting game)\b/.test(lower)) return 'game';
   if (/\b(game|arcade|platformer|shooter|puzzle game|canvas game|html5 game|3d (game|world|scene)|racing game|fps|sandbox game)\b/.test(lower)) return 'game';
   if (/\blanding page\b/.test(lower)) return 'landing';
   if (/\btodo\b|\bto-do\b|\btask (manager|list|app)\b/.test(lower)) return 'todo';
@@ -319,7 +343,9 @@ async function askSmith(
 ): Promise<string> {
   const task = options.task || 'code';
   const chain = options.model ? fallbackChain(options.model, task) : routeModels(task);
-  const fallback = chain.length ? chain : fallbackChain(undefined, task);
+  // At most three models per call, so a build never sits on a long chain of
+  // slow free models. After that the caller's local fallback finishes the job.
+  const fallback = (chain.length ? chain : fallbackChain(undefined, task)).slice(0, 3);
   let lastError: unknown;
   const skipped = new Set<string>();
   let smithRecovered = false;
@@ -331,6 +357,7 @@ async function askSmith(
       throw new Error('The build reached its time budget for this file.');
     }
     if (i > 0) options.onNote?.('Trying another free model…');
+    const startedAt = Date.now();
     try {
       const result = await callGnxSmith(messages, {
         model: id,
@@ -349,7 +376,7 @@ async function askSmith(
       });
       const text = removeLeadingRefusal(result.text || '').trim();
       if (!text) throw new Error('The model returned an empty answer.');
-      markModelSuccess(id);
+      markModelSuccess(id, Date.now() - startedAt);
       options.onModelUsed?.(id);
       return text;
     } catch (error) {
@@ -399,7 +426,7 @@ async function askSmith(
     }
   }
   const primary = fallback[0];
-  if (primary && !(primary === 'gnx-smith' && smithRecovered)) {
+  if (primary && !(primary === 'gnx-smith' && smithRecovered) && !(options.deadline && Date.now() > options.deadline)) {
     try {
       options.onNote?.('Trying again…');
       const result = await callGnxSmith(messages, {
@@ -1313,8 +1340,9 @@ async function writeGeneratedFile(
       const raw = await withFileTimeout(writer(), attempt === 1 ? fileBudget(path) : Math.min(fileBudget(path), 200_000), '');
       if (!raw.trim()) throw new Error(`${path} came back empty.`);
       const content = parseFile(path, raw);
-      if (content.trim()) return content;
-      throw new Error(`${path} came back empty.`);
+      // Reject tiny half answers that would look like a real file but do nothing.
+      if (content.trim().length >= minFileLength(path)) return content;
+      throw new Error(`${path} came back too short.`);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       note?.(`Writing ${path} did not finish on try ${attempt}. Retrying…`);
@@ -1322,6 +1350,14 @@ async function writeGeneratedFile(
   }
   // Never hand the user a template. Fail the job with a clear retry message.
   throw new SmithBuildError(`The model could not write ${path} after two tries. Please try again.`);
+}
+
+function minFileLength(path: string): number {
+  if (path === 'index.html') return 600;
+  if (path === 'styles.css') return 300;
+  if (path === 'game.js') return 900;
+  if (path === 'app.js') return 220;
+  return 150;
 }
 
 function tokenLimit(path: string): number {
@@ -1444,12 +1480,13 @@ export function hardenProjectFiles(
   files: ProjectFile[],
   plan: ProjectSpec
 ): { files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } } {
-  // This only wires required asset tags and validates. It never swaps in a
-  // fallback template, so every file the user sees came from the model.
+  // This only wires required asset tags, balances divs, and validates. It
+  // never swaps in a fallback template, so every file the user sees came from
+  // the model.
   const paths = files.map((file) => file.path);
   const next = files.map((file) =>
     file.path === 'index.html'
-      ? { ...file, content: ensureHtmlBrandTags(ensureHtmlAssets(file.content, paths, plan), plan) }
+      ? { ...file, content: balanceDivs(ensureHtmlBrandTags(ensureHtmlAssets(file.content, paths, plan), plan)) }
       : file
   );
   const validation = validateProjectFiles(next, plan);

@@ -3,7 +3,7 @@ import { config } from '../server/config';
 import { resetDiscoveryForTests } from '../server/modelDiscovery';
 import { markModelFailure, modelDisplayName, resetRouterForTests, routeModels, scoreModel } from '../server/modelRouter';
 import { MODEL_CATALOG } from '../server/models';
-import { refreshSmithUrlFromHf, resetSmithUrlRefreshForTests } from '../server/smithUrl';
+import { refreshGnxSmithUrl } from '../server/gnxSmithClient';
 import { hardenProjectFiles, SMITH_PALETTES } from '../server/smithBuilder';
 import type { ProjectSpec } from '../server/projects';
 import fs from 'node:fs';
@@ -28,7 +28,8 @@ const spec: ProjectSpec = {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  resetSmithUrlRefreshForTests();
+  config.hfToken = '';
+  config.gnxSmithUrlJson = 'https://huggingface.co/genex-zen/gnx-smith-3b/resolve/main/serve/url.json';
   config.gnxSmithUrl = 'https://sms-affiliates-respective-sim.trycloudflare.com';
 });
 
@@ -107,26 +108,26 @@ describe('No fallback template reaches the user', () => {
 describe('Smith address refresh from url.json', () => {
   it('reads the new tunnel address from Hugging Face url.json', async () => {
     config.gnxSmithUrl = 'https://dead-tunnel.trycloudflare.com';
-    vi.stubEnv('HF_TOKEN', 'hf_test_token');
+    config.hfToken = 'hf_test_token';
     const calls: Array<{ url: string; auth: string | null }> = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const headers = (init?.headers || {}) as Record<string, string>;
       calls.push({ url: String(url), auth: headers.Authorization || null });
       return new Response(JSON.stringify({ url: 'https://live-tunnel.trycloudflare.com/', ready: true }), { status: 200 });
     }));
-    const result = await refreshSmithUrlFromHf('test');
-    expect(result.changed).toBe(true);
+    const changed = await refreshGnxSmithUrl(true);
+    expect(changed).toBe(true);
     expect(config.gnxSmithUrl).toBe('https://live-tunnel.trycloudflare.com');
     expect(calls[0].url).toBe('https://huggingface.co/genex-zen/gnx-smith-3b/resolve/main/serve/url.json');
     expect(calls[0].auth).toBe('Bearer hf_test_token');
   });
 
   it('does nothing when HF_TOKEN is not set', async () => {
-    vi.stubEnv('HF_TOKEN', '');
+    config.hfToken = '';
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    const result = await refreshSmithUrlFromHf('test');
-    expect(result.changed).toBe(false);
+    const changed = await refreshGnxSmithUrl(true);
+    expect(changed).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -136,6 +137,6 @@ describe('Smith address refresh from url.json', () => {
     expect(builder).toContain('Refreshing the Smith address and trying again');
     expect(builder).toContain('attempts: i === 0 ? (id === \'gnx-smith\' ? 3 : (options.attempts ?? 2)) : 1');
     const client = read('server/gnxSmithClient.ts');
-    expect(client).toContain("refreshSmithUrlFromHf('health check failed')");
+    expect(client).toContain('if (await refreshGnxSmithUrl(true)) return probe();');
   });
 });

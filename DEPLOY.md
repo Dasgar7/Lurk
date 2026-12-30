@@ -21,7 +21,7 @@ Environment variables:
 | `GNX_SMITH_URL` | No | Current GNX Smith tunnel address. Defaults to the last known tunnel. |
 | `GNX_SMITH_MODEL` | No | Defaults to `smith`. |
 | `HF_TOKEN` | Yes | Read token for the private Hugging Face repo `genex-zen/gnx-smith-3b`. Lurk reads `serve/url.json` from it when Smith fails health, updates the Smith address, and retries once before using an external model. |
-| `GNX_SMITH_URL_JSON` | No | Optional override for the address file. A full URL, or a HF repo id. Defaults to `genex-zen/gnx-smith-3b` `serve/url.json`. |
+| `GNX_SMITH_URL_JSON` | No | Optional full URL override for the address file. Defaults to `https://huggingface.co/genex-zen/gnx-smith-3b/resolve/main/serve/url.json`. |
 | `LURK_DATA_DIR` | No | Store for projects and private browser profiles. Use a persistent disk in production so projects and sign-ins survive restarts. |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Optional system Chromium path. |
 | `GENEX_AUTH_SECRET` | Yes | Shared signing secret for Genex sessions. Falls back to `COOKIE_SECRET`. |

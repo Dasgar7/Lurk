@@ -899,6 +899,9 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
         : localOnlySpec(plan)
           ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp, do not call any db method, and do not use a bare db variable. Do not write login, logout, or account code.
 - On load, read the saved items and render them. Wire adding items from the form submit button, toggling done, deleting items, and the filter buttons. Show status and messages in page elements, never with alert(). Update the visible count or status message. Save after every change.
+- Every task row is an <li> in the list. Render the task text, then append a toggle control (a checkbox or a button that marks the task done) and a Delete button inside the same <li>. Wire both controls when you create the <li>.
+- The All, Active and Done filter buttons only show and hide the list items. Do not remove items from the list or from storage when a filter is clicked. Use the filter buttons that already exist in index.html; do not create a second set.
+- Save every task, including done tasks, in localStorage. A done task must still be in the list after a page reload.
 - Keep app.js short, under 100 lines. Do not repeat blocks.`
           : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
 - Render lists on load. Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
@@ -1627,6 +1630,7 @@ Rules:
 - Only use element ids that exist in index.html. Never invent a new id. Never set textContent or innerText on a querySelector result unless you checked it is not null.
 - Never declare a top-level variable named location, because the browser already uses that name.
 - Never call fetch() or post to a server address. Handle the form in the page with plain JavaScript.
+- For a todo app: each task li needs its own toggle control and Delete button inside it. The All, Active and Done filters show and hide tasks only. Save every task, including done tasks, in localStorage so they survive a reload.
 - Do not add login, logout, sign-up, or account code that the user did not ask for.
 ${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not use window.LurkApp and do not call any db method. There is no global db variable.` : ''}
 - For index.html: keep a doctype, the stylesheet link, and every required script tag.

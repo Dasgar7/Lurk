@@ -76,14 +76,218 @@ function formatLogError(entry: { text: string; location?: string }): string {
   return entry.location ? `${entry.text} (${entry.location})` : entry.text;
 }
 
+/**
+ * Drives a todo app like a user: adds two tasks, marks one done, checks the
+ * All, Active and Done filters, deletes a task, reloads, and checks that the
+ * saved tasks come back. Used to catch apps that render but do not work.
+ */
+async function exerciseTodoApp(page: any, checks: string[], errors: string[]): Promise<void> {
+  const first = 'Lurk task one';
+  const second = 'Lurk task two';
+  const input = page
+    .locator('form input[type="text"]:visible, form input:not([type]):visible, input[type="text"]:visible, input:not([type]):visible, input[type="search"]:visible')
+    .first();
+  if (!(await input.count().catch(() => 0))) {
+    errors.push('The todo app has no text input for a new task. Add an input and an Add button.');
+    return;
+  }
+  const addTask = async (text: string): Promise<void> => {
+    await input.fill(text).catch(() => {});
+    let clicked = false;
+    const form = input.locator('xpath=ancestor::form[1]');
+    if (await form.count().catch(() => 0)) {
+      const button = form.locator('button[type="submit"]:visible, input[type="submit"]:visible, button:visible').first();
+      if (await button.count().catch(() => 0)) {
+        await button.click({ timeout: 2000 }).catch(() => {});
+        clicked = true;
+      }
+    }
+    if (!clicked) {
+      const add = page.locator('button:visible', { hasText: /^\s*(add|\+|plus)/i }).first();
+      if (await add.count().catch(() => 0)) {
+        await add.click({ timeout: 2000 }).catch(() => {});
+        clicked = true;
+      }
+    }
+    if (!clicked) await input.press('Enter').catch(() => {});
+    await page.waitForTimeout(200);
+  };
+  const visibleTasks = async (names: string[]): Promise<Record<string, boolean>> =>
+    page.evaluate((list: string[]) => {
+      const vis = (el: any) => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+      };
+      const out: Record<string, boolean> = {};
+      for (const name of list) {
+        const items = [...document.querySelectorAll('li, [class*="task"], [class*="todo"]')].filter(
+          (el: any) => vis(el) && String(el.innerText || '').includes(name)
+        );
+        out[name] = items.some((el: any) => [...el.children].every((c: any) => !String(c.innerText || '').includes(name)));
+      }
+      return out;
+    }, names);
+  const markControl = async (name: string, kind: 'toggle' | 'delete'): Promise<boolean> =>
+    page.evaluate(
+      ({ name, kind }: { name: string; kind: string }) => {
+        const vis = (el: any) => {
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+        };
+        const items = [...document.querySelectorAll('li, [class*="task-item"], [class*="todo-item"], [class*="task"], [class*="todo"]')]
+          .filter((el: any) => vis(el) && String(el.innerText || '').includes(name) && el.querySelector('button, input[type="checkbox"], [role="button"]'))
+          .sort((a: any, b: any) => {
+            const ra = a.getBoundingClientRect();
+            const rb = b.getBoundingClientRect();
+            return ra.width * ra.height - rb.width * rb.height;
+          });
+        const item = items[0];
+        if (!item) return false;
+        const label = (el: any) => `${el.innerText || ''} ${el.className || ''} ${el.getAttribute('aria-label') || ''} ${el.title || ''}`;
+        const controls = [...item.querySelectorAll('input[type="checkbox"], button, [role="button"], [role="checkbox"], [role="switch"], a')].filter(vis);
+        const bad = /delete|remove|clear|×|✕|✖|🗑/i;
+        let pick: any;
+        if (kind === 'toggle') {
+          pick =
+            controls.find((c: any) => c.matches('input[type="checkbox"]')) ||
+            controls.find((c: any) => /toggle|done|complete|check|finish|✓|✔|mark/i.test(label(c)) && !bad.test(label(c)));
+        } else {
+          pick = controls.find((c: any) => /delete|remove|clear|×|✕|✖|🗑|trash/i.test(label(c)));
+        }
+        if (!pick) return false;
+        pick.setAttribute('data-lurk-test-control', kind);
+        return true;
+      },
+      { name, kind }
+    );
+  const doneState = async (name: string): Promise<boolean | null> =>
+    page.evaluate((taskName: string) => {
+      const vis = (el: any) => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+      };
+      const items = [...document.querySelectorAll('li, [class*="task-item"], [class*="todo-item"], [class*="task"], [class*="todo"]')]
+        .filter((el: any) => vis(el) && String(el.innerText || '').includes(taskName))
+        .sort((a: any, b: any) => {
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          return ra.width * ra.height - rb.width * rb.height;
+        });
+      const item = items[0] as any;
+      if (!item) return null;
+      const classes = [item, ...item.querySelectorAll('*')].map((el: any) => `${el.className || ''} ${el.getAttribute('aria-label') || ''}`).join(' ');
+      const box = item.querySelector('input[type="checkbox"]');
+      const aria = item.querySelector('[aria-checked="true"], [aria-pressed="true"]');
+      const strike = [item, ...item.querySelectorAll('*')].some((el: any) => /line-through/.test(getComputedStyle(el).textDecorationLine || getComputedStyle(el).textDecoration || ''));
+      return /(^|[\s_-])(done|completed?|checked|finished|is-done)([\s_-]|$)/i.test(classes) || !!(box && box.checked) || !!aria || strike;
+    }, name);
+  const markFilter = async (which: 'active' | 'done' | 'all'): Promise<boolean> =>
+    page.evaluate((want: string) => {
+      const vis = (el: any) => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+      };
+      const wanted = document.querySelectorAll(`[data-lurk-test-filter="${want}"]`);
+      wanted.forEach((el) => el.removeAttribute('data-lurk-test-filter'));
+      const re = want === 'active' ? /^\s*active\s*$/i : want === 'done' ? /^\s*(done|completed?)\s*$/i : /^\s*all(\s+all)?\s*$/i;
+      const candidates = [...document.querySelectorAll('button, a, [role="button"], [role="tab"], label')].filter(vis);
+      const matches = candidates.filter((el: any) => re.test(String(el.innerText || el.textContent || '')));
+      if (!matches.length) return false;
+      // Prefer a button that sits in a group with the other filter buttons.
+      const pick = matches.find((el: any) => el.parentElement && matches.some((other: any) => other !== el && other.parentElement === el.parentElement)) || matches[0];
+      pick.setAttribute('data-lurk-test-filter', want);
+      return true;
+    }, which);
+  const clickMarked = async (attr: string): Promise<void> => {
+    const target = page.locator(`[${attr}]`).first();
+    if (await target.count().catch(() => 0)) {
+      await target.click({ timeout: 2500, force: true }).catch(() => {});
+      await page.waitForTimeout(260);
+    }
+  };
+
+  await addTask(first);
+  await addTask(second);
+  const afterAdd = await visibleTasks([first, second]);
+  if (!afterAdd[first] || !afterAdd[second]) {
+    errors.push('The todo app did not show both new tasks after adding them. Adding a task from the form in app.js must render it in the list.');
+    return;
+  }
+  checks.push('A todo app adds two tasks to the list');
+
+  const hasToggle = await markControl(first, 'toggle');
+  if (!hasToggle) {
+    errors.push('Each task row has no Toggle or Done control inside it. Put a checkbox or a Toggle button inside each task li in app.js so a user can mark a task as done.');
+  } else {
+    await clickMarked('data-lurk-test-control="toggle"');
+    const isDone = await doneState(first);
+    if (!isDone) {
+      errors.push('Clicking the task Toggle control did not mark the task as done. Add a done class or a checked checkbox to the task in the submit handler.');
+    } else {
+      checks.push('A todo task can be marked as done');
+    }
+  }
+
+  const filters: Array<'active' | 'done' | 'all'> = ['active', 'done', 'all'];
+  const found: Record<string, boolean> = {};
+  for (const which of filters) found[which] = await markFilter(which);
+  if (!found.active || !found.done || !found.all) {
+    errors.push('The todo app has no All, Active and Done filter buttons. Add three filter buttons in app.js that show and hide tasks. Keep only one set of filter buttons.');
+  } else {
+    await clickMarked('data-lurk-test-filter="active"');
+    const activeView = await visibleTasks([first, second]);
+    if (activeView[first] || !activeView[second]) {
+      errors.push('The Active filter still shows done tasks or hides active tasks. The Active filter must show only tasks that are not done.');
+    }
+    await clickMarked('data-lurk-test-filter="done"');
+    const doneView = await visibleTasks([first, second]);
+    if (!doneView[first] || doneView[second]) {
+      errors.push('The Done filter does not show only done tasks. The Done filter must hide tasks that are not done.');
+    }
+    await clickMarked('data-lurk-test-filter="all"');
+    const allView = await visibleTasks([first, second]);
+    if (!allView[first] || !allView[second]) {
+      errors.push('The All filter must show every task again. Do not remove tasks from the list when a filter is clicked.');
+    }
+    if (!errors.some((e) => /filter/i.test(e))) checks.push('The All, Active and Done filters show the right tasks');
+  }
+
+  const hasDelete = await markControl(second, 'delete');
+  if (!hasDelete) {
+    errors.push('Each task row has no Delete button inside it. Put a Delete button inside each task li in app.js so a user can remove a task.');
+  } else {
+    await clickMarked('data-lurk-test-control="delete"');
+    const afterDelete = await visibleTasks([first, second]);
+    if (afterDelete[second] || !afterDelete[first]) {
+      errors.push('Clicking the task Delete button did not remove only that task from the list.');
+    } else {
+      checks.push('A todo task can be deleted');
+    }
+  }
+
+  await page.reload({ waitUntil: 'load', timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(450);
+  const afterReload = await visibleTasks([first, second]);
+  if (!afterReload[first] || afterReload[second]) {
+    errors.push('Tasks saved in localStorage did not come back after a page reload. Save every task, including done tasks, in localStorage and load them on page load.');
+  } else {
+    checks.push('Todo tasks survive a page reload');
+  }
+}
+
 /** Clicks through the built app the way a user would, and fails on real breakage. */
 async function exerciseApp(
   page: any,
   ub: any,
-  kind: ReturnType<typeof projectKind>,
+  spec: ProjectSpec,
   checks: string[],
   errors: string[]
 ): Promise<void> {
+  const kind = projectKind(spec.archetype);
   const errorCountBefore = ub.logEntries.filter((entry: any) => entry.type === 'error').length;
   let dialogs = 0;
   page.on('dialog', (dialog: any) => {
@@ -200,6 +404,9 @@ async function exerciseApp(
         checks.push('The main form accepted a test entry and showed a success message');
       }
     }
+    if (spec.archetype === 'todo' || /\b(todo|to-do|task list)\b/i.test(`${spec.name} ${spec.prompt}`)) {
+      await exerciseTodoApp(page, checks, errors);
+    }
     const bodyText = String((await page.locator('body').innerText().catch(() => '')) || '').trim();
     if (bodyText.length < 15) errors.push('The app went blank after clicking its controls.');
   }
@@ -266,7 +473,7 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
         if (canvasCount > 0) checks.push('Game canvas is present');
         else errors.push('The game preview has no canvas playfield.');
       }
-      await exerciseApp(page, ub, projectKind(spec.archetype), checks, errors);
+      await exerciseApp(page, ub, spec, checks, errors);
       await page.waitForTimeout(220);
       const consoleErrors = ub.logEntries.filter((l) => l.type === 'error');
       if (consoleErrors.length) {

@@ -147,7 +147,8 @@ describe('Build recovery and completion', () => {
     expect(agent).toContain('The main form accepted a test entry');
     expect(agent).toContain('The game canvas did not change after Start and key presses.');
     expect(agent).toContain('The game has no pause button.');
-    expect(agent).toContain('exerciseApp(page, ub, projectKind(spec.archetype), checks, errors);');
+    expect(agent).toContain('exerciseApp(page, ub, spec, checks, errors);');
+    expect(agent).toContain('await exerciseTodoApp(page, checks, errors);');
   });
 
   it('renders the live trail above the answer with thought, text, then tools', () => {

@@ -625,11 +625,23 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   });
 
   const ready = validation.ok && (test.ran ? test.passed : false);
-  const doneStep = makeStep('done', ready ? 'Project is ready' : 'Project saved', ready ? 'success' : 'error', 'done');
+  if (!ready) {
+    // Never save or publish an app that still fails its checks. Fail honestly.
+    const problems = [...validation.errors, ...test.errors].slice(0, 4).join(' ');
+    pushStep({
+      ...makeStep('done', 'Build did not finish', 'error', 'done'),
+      status: 'error',
+      detail: problems,
+    });
+    safeLog(`[build] failed checks: ${problems}`);
+    if (existingBuild) saveProject(uid, existingBuild);
+    else deleteProject(uid, projectId);
+    throw new SmithBuildError(`The build could not finish cleanly: ${problems} No project was saved. Please try again.`);
+  }
   pushStep({
-    ...doneStep,
-    status: ready ? 'done' : 'error',
-    detail: ready ? 'Preview, files, and code are ready.' : [...validation.errors, ...test.errors].slice(0, 4).join(' '),
+    ...makeStep('done', 'Project is ready', 'success', 'done'),
+    status: 'done',
+    detail: 'Preview, files, and code are ready.',
   });
 
   project.files = files;

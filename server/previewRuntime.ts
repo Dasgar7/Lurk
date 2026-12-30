@@ -1,5 +1,65 @@
 export const PREVIEW_RUNTIME_ATTR = 'data-lurk-preview-runtime';
 
+const LOCAL_STORAGE_SHIM = `(function(){
+  if (window.__lurkStorageShim) return;
+  window.__lurkStorageShim = true;
+  var available = false;
+  try { window.localStorage.getItem('__lurk_probe__'); available = true; } catch (e) { available = false; }
+  if (available) return;
+  var match = String(location.pathname || '').match(/\\/api\\/preview\\/([^/]+)/);
+  var token = '';
+  if (match) { try { token = decodeURIComponent(match[1]); } catch (e) { token = match[1]; } }
+  var NAME_PREFIX = 'lurk-ls:';
+  var cache = null;
+  function parse(text){
+    try { var data = JSON.parse(text); return data && typeof data === 'object' ? data : {}; } catch (e) { return {}; }
+  }
+  function load(){
+    if (cache) return cache;
+    cache = {};
+    if (token) {
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', '/api/app/' + encodeURIComponent(token) + '/kv/lurk-local-storage', false);
+        xhr.setRequestHeader('Accept', 'application/json');
+        if (xhr.status === 200) {
+          var reply = JSON.parse(xhr.responseText || '{}');
+          if (reply && reply.value && typeof reply.value === 'object') cache = reply.value;
+        }
+      } catch (e) {}
+    }
+    try {
+      if (window.name && window.name.indexOf(NAME_PREFIX) === 0) {
+        var named = parse(window.name.slice(NAME_PREFIX.length));
+        for (var key in named) if (Object.prototype.hasOwnProperty.call(named, key) && !Object.prototype.hasOwnProperty.call(cache, key)) cache[key] = named[key];
+      }
+    } catch (e) {}
+    return cache;
+  }
+  function persist(){
+    var data = cache || {};
+    try { window.name = NAME_PREFIX + JSON.stringify(data); } catch (e) {}
+    if (!token) return;
+    try {
+      fetch('/api/app/' + encodeURIComponent(token) + '/kv/lurk-local-storage', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        credentials: 'omit',
+        body: JSON.stringify({ value: data })
+      }).catch(function(){});
+    } catch (e) {}
+  }
+  var store = {
+    getItem: function(key){ var data = load(); key = String(key); return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null; },
+    setItem: function(key, value){ var data = load(); data[String(key)] = String(value); persist(); },
+    removeItem: function(key){ var data = load(); delete data[String(key)]; persist(); },
+    clear: function(){ cache = {}; persist(); },
+    key: function(index){ var keys = Object.keys(load()); index = Number(index); return index >= 0 && index < keys.length ? keys[index] : null; }
+  };
+  try { Object.defineProperty(store, 'length', { get: function(){ return Object.keys(load()).length; } }); } catch (e) {}
+  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function(){ return store; } }); } catch (e) { try { window.localStorage = store; } catch (e2) {} }
+})();`;
+
 const LURK_APP_RUNTIME = `(function(){
   if (window.LurkApp && window.LurkApp.__lurkHosted) return;
   function previewToken(){
@@ -232,7 +292,7 @@ const ERROR_RUNTIME = `(function(){
   send({ type: 'ready' });
 })();`;
 
-const RUNTIME = `${LURK_APP_RUNTIME}\n${ERROR_RUNTIME}`;
+const RUNTIME = `${LOCAL_STORAGE_SHIM}\n${LURK_APP_RUNTIME}\n${ERROR_RUNTIME}`;
 
 /** Inject the preview error reporter and LurkApp helper. Saved project files stay unchanged. */
 export function injectPreviewRuntime(html: string): string {

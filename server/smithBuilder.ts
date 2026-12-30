@@ -98,7 +98,7 @@ export function filesForSpec(spec: ProjectSpec): string[] {
   const kind = projectKind(spec.archetype);
   const brand = ['favicon.svg', 'icon.svg', 'og-image.svg'];
   if (kind === 'game') return ['index.html', 'styles.css', 'game.js', 'app.js', ...brand, 'README.md'];
-  if (kind === 'website') return ['index.html', 'styles.css', 'app.js', ...brand, 'README.md'];
+  if (kind === 'website' || localOnlySpec(spec)) return ['index.html', 'styles.css', 'app.js', ...brand, 'README.md'];
   return ['index.html', 'styles.css', 'store.js', 'api.js', 'app.js', ...brand, 'README.md'];
 }
 
@@ -603,7 +603,7 @@ function htmlAssetRules(spec: ProjectSpec): string {
 }
 
 function localOnlySpec(spec: ProjectSpec): boolean {
-  const text = spec.prompt.toLowerCase();
+  const text = String(spec.prompt || '').toLowerCase();
   if (/\b(login|log in|sign in|sign up|signup|register|account|accounts|users?|shared|team|multiplayer|chat|comments?|posts?|feed|profile|cloud|server|database)\b/.test(text)) return false;
   if (/local\s*storage|localstorage|offline|in the browser|no (backend|server|login)/.test(text)) return true;
   return spec.archetype === 'todo';
@@ -807,7 +807,7 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - The submit handler must call event.preventDefault(), save the request in localStorage under the key ${plan.storageKey}, reset the form, and show a clear success message in the page. Do not call window.LurkApp.
 - Do not write login, logout, sign-up, account, or mobile menu code. Do not add a fake backend or extra pages. Keep app.js under 50 lines.`
         : localOnlySpec(plan)
-          ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp and do not write login, logout, or account code.
+          ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp, do not call any db method, and do not use a bare db variable. Do not write login, logout, or account code.
 - On load, read the saved items and render them. Wire adding items from the form, toggling done, deleting items, and the filter buttons. Update the visible count or status message. Save after every change.
 - Keep app.js short, under 100 lines. Do not repeat blocks.`
           : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
@@ -985,6 +985,9 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
         .map((m) => m[1])
         .filter((name) => !['list', 'get', 'create', 'update', 'remove'].includes(name));
       if (badDb.length) add(file.path, `${file.path} calls LurkApp.db.${badDb[0]} which does not exist. Use only db.list, db.get, db.create, db.update, or db.remove.`);
+      if (spec && localOnlySpec(spec) && /(?<![.\w$])db\.(?:list|get|create|update|remove)\s*\(/.test(file.content) && !/(?:const|let|var)\s+db\s*=/.test(file.content)) {
+        add(file.path, `${file.path} calls db but db is not defined. This app is local-only, so use plain DOM code and localStorage.`);
+      }
     }
     if (spec && projectKind(spec.archetype) === 'game') {
       const combined = `${content}\n${jsFiles.map((file) => file.content).join('\n')}`;
@@ -1518,6 +1521,7 @@ Rules:
 - If a problem says an id is not in index.html, replace it with one of the ids listed above, or guard it with if (element) { ... }.
 - Only use element ids that exist in index.html. Never invent a new id.
 - Do not add login, logout, sign-up, or account code that the user did not ask for.
+${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not use window.LurkApp and do not call any db method. There is no global db variable.` : ''}
 - For index.html: keep a doctype, the stylesheet link, and every required script tag.
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },

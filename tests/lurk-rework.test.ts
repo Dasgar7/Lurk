@@ -120,8 +120,18 @@ describe('project file validation', () => {
     expect(kindFromPrompt('Build a canvas arcade game')).toBe('game');
     const gameFiles = filesForSpec({ ...SAMPLE_SPEC, archetype: 'snake' });
     expect(gameFiles).toContain('game.js');
-    const appFiles = filesForSpec({ ...SAMPLE_SPEC, archetype: 'todo' });
-    expect(appFiles).toEqual(expect.arrayContaining(['store.js', 'api.js', 'app.js']));
+    const localTodoFiles = filesForSpec({ ...SAMPLE_SPEC, archetype: 'todo' });
+    expect(localTodoFiles).toContain('app.js');
+    expect(localTodoFiles).not.toContain('store.js');
+    expect(localTodoFiles).not.toContain('api.js');
+    const sharedTodoFiles = filesForSpec({ ...SAMPLE_SPEC, archetype: 'todo', prompt: 'a shared team todo app with login' });
+    expect(sharedTodoFiles).toEqual(expect.arrayContaining(['store.js', 'api.js', 'app.js']));
+    const dbFiles = sampleFiles().map((file) =>
+      file.path === 'app.js' ? { ...file, content: "db.create('tasks', { text: 'x' });" } : file
+    );
+    const dbCheck = validateProjectFiles(dbFiles, SAMPLE_SPEC);
+    expect(dbCheck.ok).toBe(false);
+    expect(dbCheck.errors.join(' ')).toMatch(/db is not defined/);
   });
 
   it('keeps CSS comments that appear before the first rule', () => {

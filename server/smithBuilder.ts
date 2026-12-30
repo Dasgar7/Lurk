@@ -416,7 +416,7 @@ const BASE_RULES = [
   'window.LurkApp.db is the database with these methods: db.list(collection), db.get(collection, id), db.create(collection, item), db.update(collection, id, patch), db.remove(collection, id); kv.get(key), kv.set(key, value), kv.del(key); auth.register, auth.login, auth.me, auth.logout; secrets.fetch(url, options). There is no db.fetch. window.LurkApp.auth is real sign up, login, me, and logout. For a simple page form, window.LurkApp.db.create(collection, item) or localStorage is enough.',
   'Write short, simple code. Build only what the user asked for. Do not add extra features, extra database calls, or repeated blocks. Each block of code must appear once.',
   'For a simple tool or landing page that does not need accounts or shared server data, use localStorage and plain DOM code. Use window.LurkApp only when the user asks for accounts, shared data, or a server.',
-  'Every form must have a <button type="submit"> inside it and an empty message element for the result, for example <p id="form-message" role="status"></p>. A submit handler with event.preventDefault() writes a clear success message into #form-message. Never use alert() or confirm(), and never put action= or method= on a form.',
+  'Every form must have a <button type="submit"> inside it and an empty message element for the result, for example <p id="form-message" role="status"></p>. A submit handler with event.preventDefault() writes a clear success message into #form-message. Never use alert() or confirm(), and never put action= or method= on a form. Handle the form fully in the page: do not call fetch() or post to a server address.',
   'Guard optional elements: const el = document.querySelector(...); if (el) { ... }. Only use element ids and classes that exist in index.html.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs. Every button must do something real.',
   'Write content specific to the user idea: real headings, copy, menu items, prices, sections, labels, and working controls. Never output a generic template or a list of placeholder items.',
@@ -894,7 +894,7 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - Save the high score with window.LurkStore or localStorage.`
       : kind === 'website'
         ? `- Write only two things: smooth scrolling for nav links, and one submit handler for the form.
-- The submit handler must call event.preventDefault(), accept the fields the user filled (only require fields with the required attribute), save the request in localStorage under the key ${plan.storageKey}, reset the form, and write a clear success message into a page element such as the one with id form-message. Do not call window.LurkApp and never use alert().
+- The submit handler must call event.preventDefault(), accept the fields the user filled (only require fields with the required attribute), save the request in localStorage under the key ${plan.storageKey}, reset the form, and write a clear success message into the #form-message element. Do not call window.LurkApp, do not call fetch(), and never use alert().
 - Do not write login, logout, sign-up, account, or mobile menu code. Do not add a fake backend or extra pages. Keep app.js under 50 lines.`
         : localOnlySpec(plan)
           ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp, do not call any db method, and do not use a bare db variable. Do not write login, logout, or account code.
@@ -931,6 +931,7 @@ ${extraRules}
 - Every <form> needs a submit handler: form.addEventListener('submit', (event) => { event.preventDefault(); ... }). Never let a form navigate away.
 - A submit handler writes its success text into the element with id form-message. Never set textContent or innerText on a querySelector result unless you checked it is not null.
 - Never declare a variable named location at the top level. The browser already has window.location. Use a name like place or address instead.
+- Handle the form fully in the page. Do not call fetch() and do not post to any server address such as /submit-order.
 - Never call methods that do not exist on window.LurkApp. Use only db.list, db.get, db.create, db.update, db.remove, kv.get, kv.set, kv.del, auth.register, auth.login, auth.me, auth.logout, and secrets.fetch.
 - Reply with ONLY the complete app.js file. No markdown.`,
     },
@@ -1087,6 +1088,9 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       }
       if (/^(?:const|let|var)\s+location\b/m.test(file.content)) {
         add(file.path, `${file.path} declares a variable named location. The browser already uses that name, so the script stops with an error. Rename it, for example to place.`);
+      }
+      if (spec && (projectKind(spec.archetype) === 'website' || localOnlySpec(spec)) && /(?<![.\w$])fetch\s*\(/.test(file.content)) {
+        add(file.path, `${file.path} calls fetch() to reach a server, but this app has no server endpoint. Handle the form in the page with plain JavaScript and localStorage.`);
       }
     }
     if (spec && projectKind(spec.archetype) === 'game') {
@@ -1622,6 +1626,7 @@ Rules:
 - If a problem says an id is not in index.html, replace it with one of the ids listed above, or guard it with if (element) { ... }. A form success message goes into #form-message, which exists in index.html.
 - Only use element ids that exist in index.html. Never invent a new id. Never set textContent or innerText on a querySelector result unless you checked it is not null.
 - Never declare a top-level variable named location, because the browser already uses that name.
+- Never call fetch() or post to a server address. Handle the form in the page with plain JavaScript.
 - Do not add login, logout, sign-up, or account code that the user did not ask for.
 ${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not use window.LurkApp and do not call any db method. There is no global db variable.` : ''}
 - For index.html: keep a doctype, the stylesheet link, and every required script tag.

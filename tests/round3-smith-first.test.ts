@@ -203,6 +203,9 @@ describe('Preview browser allowlist and app quality checks', () => {
     const locationVar: ProjectFile[] = [good[0], good[1], { ...good[2], content: `${good[2].content}const location = 'Main St';\nconsole.log(location);\n` }];
     expect(builder.validateProjectFiles(locationVar, spec).errors.join(' ')).toContain('named location');
 
+    const fakePost: ProjectFile[] = [good[0], good[1], { ...good[2], content: `${good[2].content}fetch('/submit-order', { method: 'POST', body: 'x' });\n` }];
+    expect(builder.validateProjectFiles(fakePost, spec).errors.join(' ')).toContain('calls fetch()');
+
     const withMessage = builder.ensureFormMessage('<form id="f"><input id="n"><button>Send</button></form>');
     expect(withMessage).toContain('<p id="form-message" role="status" aria-live="polite"></p>');
     expect(withMessage.indexOf('form-message')).toBeLessThan(withMessage.indexOf('</form>'));

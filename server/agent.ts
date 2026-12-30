@@ -150,9 +150,15 @@ async function exerciseApp(
       await input.fill('Lurk test').catch(() => {});
       const form = page.locator('form:visible').first();
       if (await form.count().catch(() => 0)) {
+        const beforeSubmit = new URL(page.url());
         await form.evaluate((element: HTMLFormElement) => element.requestSubmit()).catch(() => {});
-        await page.waitForTimeout(500);
-        checks.push('The main form accepted a test entry');
+        await page.waitForTimeout(600);
+        const afterSubmit = new URL(page.url());
+        if (afterSubmit.pathname !== beforeSubmit.pathname || afterSubmit.search !== beforeSubmit.search) {
+          errors.push('Submitting the form navigated away from the app. Handle the submit event in app.js with event.preventDefault() and show a success message.');
+        } else {
+          checks.push('The main form accepted a test entry');
+        }
       }
     }
     const bodyText = String((await page.locator('body').innerText().catch(() => '')) || '').trim();
@@ -327,8 +333,11 @@ async function repairFromBrowserErrors(options: {
   model?: string;
   signal?: AbortSignal;
 }): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
+  const onlyStyle = options.errors.length > 0 && options.errors.every((error) => /overflow|layout|phone|stylesheet|css|style/i.test(error));
+  const needsHtml = options.errors.some((error) => /\bform\b|index\.html|broken image|href=/i.test(error));
+  const filesToFix = onlyStyle ? 'styles.css' : needsHtml ? 'app.js and index.html' : 'app.js';
   const report = [
-    'The live preview failed. Fix every problem below and keep the project complete.',
+    `The live preview failed. Fix only ${filesToFix} and keep the project complete. Keep the code short and write each block once.`,
     options.extra || '',
     ...options.errors.map((error) => `- ${error}`),
   ]

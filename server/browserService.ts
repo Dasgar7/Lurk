@@ -104,12 +104,12 @@ function uidDir(uid: string): string {
   return dir;
 }
 
-function previewHostAllowed(rawUrl: string): boolean {
+export function previewHostAllowed(rawUrl: string): boolean {
   try {
     const u = new URL(rawUrl);
     const host = u.hostname.toLowerCase();
     const isLocal = host === '127.0.0.1' || host === 'localhost';
-    return isLocal && (u.port === String(config.port) || u.port === '') && u.pathname.startsWith('/api/preview/');
+    return isLocal && (u.port === String(config.port) || u.port === '') && (u.pathname.startsWith('/api/preview/') || u.pathname.startsWith('/api/app/'));
   } catch {
     return false;
   }

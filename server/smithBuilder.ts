@@ -76,6 +76,8 @@ export function looksTruncated(filePath: string, raw: string): boolean {
     if (bracketBalance(text, '{', '}') !== 0) return true;
     if (bracketBalance(text, '(', ')') !== 0) return true;
     if (bracketBalance(text, '[', ']') !== 0) return true;
+    const trimmed = text.trim();
+    if (trimmed && !/[;}]$/.test(trimmed)) return true;
     return false;
   }
   return false;
@@ -322,7 +324,11 @@ const BASE_RULES = [
   'Choose the design system, palette, typography, layout, motion, and aesthetic specifically for what the user asked for. Do not reuse a generic violet theme.',
   'Prefer plain HTML, CSS, and JavaScript. Three.js from a CDN is allowed when the user asks for 3D or WebGL.',
   'Every app is full-stack: the page, the interface logic, and the data layer. Use window.LurkApp for db, kv, auth, and secrets. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
-  'Treat the hosted backend as the API: window.LurkApp.db is the database with collections, window.LurkApp.kv is key-value storage, window.LurkApp.auth is real sign up, login, me, and logout, and window.LurkApp.secrets.fetch calls third-party APIs with stored secrets.',
+  'window.LurkApp.db is the database with these methods: db.list(collection), db.get(collection, id), db.create(collection, item), db.update(collection, id, patch), db.remove(collection, id); kv.get(key), kv.set(key, value), kv.del(key); auth.register, auth.login, auth.me, auth.logout; secrets.fetch(url, options). There is no db.fetch. window.LurkApp.auth is real sign up, login, me, and logout. For a simple page form, window.LurkApp.db.create(collection, item) or localStorage is enough.',
+  'Write short, simple code. Build only what the user asked for. Do not add extra features, extra database calls, or repeated blocks. Each block of code must appear once.',
+  'For a simple tool or landing page that does not need accounts or shared server data, use localStorage and plain DOM code. Use window.LurkApp only when the user asks for accounts, shared data, or a server.',
+  'Every form must have a submit handler with event.preventDefault() and show a visible success message. Never put action= or method= on a form.',
+  'Guard optional elements: const el = document.querySelector(...); if (el) { ... }. Only use element ids and classes that exist in index.html.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs. Every button must do something real.',
   'Write content specific to the user idea: real headings, copy, menu items, prices, sections, labels, and working controls. Never output a generic template or a list of placeholder items.',
   'Reply with ONLY the file content. No explanation. No markdown code fences.',
@@ -596,6 +602,13 @@ function htmlAssetRules(spec: ProjectSpec): string {
   ].join('\n');
 }
 
+function localOnlySpec(spec: ProjectSpec): boolean {
+  const text = spec.prompt.toLowerCase();
+  if (/\b(login|log in|sign in|sign up|signup|register|account|accounts|users?|shared|team|multiplayer|chat|comments?|posts?|feed|profile|cloud|server|database)\b/.test(text)) return false;
+  if (/local\s*storage|localstorage|offline|in the browser|no (backend|server|login)/.test(text)) return true;
+  return spec.archetype === 'todo';
+}
+
 function kindHtmlRules(spec: ProjectSpec): string {
   const kind = projectKind(spec.archetype);
   if (kind === 'game') {
@@ -612,6 +625,18 @@ function kindHtmlRules(spec: ProjectSpec): string {
       '- Use real copy that matches the user request. No lorem ipsum and no empty sections.',
       '- Match the subject: for a coffee shop show the drinks menu, prices, opening hours, location, and a booking or order form.',
       '- Include working buttons or links that scroll to sections and a form that shows a clear success message. Give important elements ids.',
+      '- Never put action= or method= on a <form>. Leave the form with no action attribute and handle its submit event in app.js with event.preventDefault(), then show a visible success message.',
+      '- Nav and section links must point to real section ids, for example href="#menu" or href="#order-form". Never use href="#".',
+    ].join('\n');
+  }
+  const localOnly = localOnlySpec(spec);
+  if (localOnly) {
+    return [
+      '- Build a clear single-page app UI: header, a form to add items, filter buttons, a list, an empty state, and a status message.',
+      '- Do not add sign-in, sign-up, or account panels. This app stores its data in the browser with localStorage.',
+      '- For a to-do app: add, complete, filter (All, Active, Done), and delete items. Keep the HTML simple.',
+      '- Every button, input, list, and message that JavaScript needs must have a simple id.',
+      '- Use real copy that matches the user request. No lorem ipsum.',
     ].join('\n');
   }
   return [
@@ -670,6 +695,7 @@ Rules for styles.css:
 - Plain CSS only. No preprocessor syntax.
 - Choose colors, type, spacing, and motion that fit this specific project. Do not apply a default violet theme.
 - Use strong contrast and a finished visual design. No unstyled browser defaults.
+- Start with *, *::before, *::after { box-sizing: border-box; } and set img, svg, video, canvas { max-width: 100%; } so nothing overflows on phones.
 - It must look excellent on desktop, tablet, and phone. No horizontal scrolling.
 - Style every class and id that appears in the HTML.
 ${extra}
@@ -758,10 +784,14 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - Desktop controls: arrows, WASD, Space, and Escape for pause. Mobile controls: real touch buttons or a drag zone that work with pointer events.
 - Save the high score with window.LurkStore or localStorage.`
       : kind === 'website'
-        ? `- Add smooth section scrolling, a mobile nav toggle, and every interactive widget the page needs.
-- The contact or booking form must validate, save the request with window.LurkApp.db, and show a clear success message.
-- Do not invent a fake backend. Keep the site fast and complete.`
-        : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
+        ? `- Add smooth scrolling for nav links that point to section ids.
+- The contact or order form must validate, save the request in localStorage under the key ${plan.storageKey}, reset the form, and show a clear success message. Do not call window.LurkApp.
+- Do not invent a fake backend or extra pages. No mobile menu toggle is needed. Keep app.js under 80 lines.`
+        : localOnlySpec(plan)
+          ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp and do not add login or accounts.
+- On load, read the saved items and render them. Wire adding items from the form, toggling done, deleting items, and the filter buttons. Update the visible count or status message. Save after every change.
+- Keep app.js short, under 100 lines. Do not repeat blocks.`
+          : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
 - Render lists on load. Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
 - Await every LurkApp call and show a clear error message when one fails. Save with the storage key ${plan.storageKey} only as an offline cache.
 - Every button, form, and menu item must be wired. No dead controls.`;
@@ -777,14 +807,20 @@ What the user asked for: ${promptBrief(plan.prompt, 6000)}
 Features: ${plan.features.join(', ')}
 Other script files already written: ${extras.join(', ') || 'none'}
 The HTML of the project is:
-${promptBrief(html, 12000)}
+${promptBrief(html, 6000)}
+
+Element ids that exist in the HTML (use ONLY these ids, never invent an id):
+${[...collectIds(html)].join(', ') || 'none'}
 
 Rules for app.js:
 - Plain browser JavaScript. ES modules are allowed. Three.js is allowed for 3D scenes.
-- Use document.getElementById or querySelector, addEventListener, and window.LurkApp (with localStorage fallback) through the store/API files when they exist.
-- Every element id you use MUST exist in the HTML above.
+- Use document.getElementById or querySelector, addEventListener, localStorage, and window.LurkApp only when these rules say so.
+- Every element id and class you use MUST exist in the HTML above. Never invent ids such as contact-form. Guard optional elements with if (el) { ... }.
 - The project must work straight away when the page loads.
+- Write each block of code once. Keep the file short and complete. Do not repeat code.
 ${extraRules}
+- Every <form> needs a submit handler: form.addEventListener('submit', (event) => { event.preventDefault(); ... }). Never let a form navigate away.
+- Never call methods that do not exist on window.LurkApp. Use only db.list, db.get, db.create, db.update, db.remove, kv.get, kv.set, kv.del, auth.register, auth.login, auth.me, auth.logout, and secrets.fetch.
 - Reply with ONLY the complete app.js file. No markdown.`,
     },
   ];
@@ -847,7 +883,22 @@ function missingIds(js: string, ids: Set<string>): string[] {
   ];
   for (const pattern of patterns) {
     for (const match of js.matchAll(pattern)) {
-      if (!ids.has(match[1]) && !missing.includes(match[1])) missing.push(match[1]);
+      const id = match[1];
+      if (ids.has(id) || missing.includes(id)) continue;
+      const index = match.index ?? 0;
+      const before = js.slice(Math.max(0, index - 90), index);
+      const after = js.slice(index + match[0].length, index + match[0].length + 24);
+      // An optional element that the code null-checks is not a broken reference.
+      if (/^\s*\??\./.test(after)) continue;
+      const decl = before.match(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:document\.)?\s*$/);
+      if (decl) {
+        const name = decl[1].replace(/[$]/g, '\\$&');
+        const guarded = new RegExp(
+          `(?:if\\s*\\(\\s*!?\\s*${name}\\b|\\b${name}\\s*(?:&&|\\?\\.)|\\b${name}\\s*\\?)`
+        ).test(js);
+        if (guarded) continue;
+      }
+      missing.push(id);
     }
   }
   return missing;
@@ -886,6 +937,16 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       const pattern = new RegExp(`src=["']${file.path.replace('.', '\\.')}["']`);
       if (!pattern.test(content)) add('index.html', `index.html does not load ${file.path}.`);
     }
+    const badForm = content.match(/<form\b[^>]*\baction=["']([^"']*)["']/i);
+    if (badForm && badForm[1] && !/^(#|javascript:)/i.test(badForm[1])) {
+      add('index.html', `index.html has a form with action="${badForm[1]}" that does not exist, so the form navigates to a 404 page. Remove the action and handle submit in app.js with event.preventDefault().`);
+    }
+    if (/<form\b/i.test(content) && !jsFiles.some((file) => /addEventListener\s*\(\s*['"]submit['"]|\.onsubmit\s*=/.test(file.content))) {
+      add('app.js', 'index.html has a form, but app.js never handles its submit event. Add form.addEventListener("submit", ...) with event.preventDefault() and show a success message.');
+    }
+    if (/<a\b[^>]*href=["']#["']/i.test(content)) {
+      add('index.html', 'index.html has links with href="#" that go nowhere. Point each link to a real section id such as href="#menu".');
+    }
     const knownPaths = new Set(files.map((file) => normalizeProjectPath(file.path)));
     for (const ref of collectLocalHtmlRefs(content)) {
       if (!knownPaths.has(ref)) add('index.html', `index.html references missing local file "${ref}".`);
@@ -901,6 +962,10 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     for (const file of jsFiles) {
       const missing = missingIds(file.content, ids);
       if (missing.length) add(file.path, `${file.path} uses element ids that are not in index.html: ${missing.slice(0, 4).join(', ')}.`);
+      const badDb = [...file.content.matchAll(/LurkApp\.db\.([A-Za-z_$][\w$]*)\s*\(/g)]
+        .map((m) => m[1])
+        .filter((name) => !['list', 'get', 'create', 'update', 'remove'].includes(name));
+      if (badDb.length) add(file.path, `${file.path} calls LurkApp.db.${badDb[0]} which does not exist. Use only db.list, db.get, db.create, db.update, or db.remove.`);
     }
     if (spec && projectKind(spec.archetype) === 'game') {
       const combined = `${content}\n${jsFiles.map((file) => file.content).join('\n')}`;
@@ -908,6 +973,12 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
         add('index.html', 'This game needs a canvas playfield.');
       }
     }
+  }
+  for (const file of files) {
+    if (!file.path.endsWith('.js')) continue;
+    const repeated = repeatedBlock(file.content);
+    if (repeated) add(file.path, `${file.path} repeats the same block of code many times ("${repeated.slice(0, 40)}"). Write each block once and keep the file short.`);
+    if (looksTruncated(file.path, file.content)) add(file.path, `${file.path} looks cut off or unfinished. Write the complete file and end with the last statement.`);
   }
   for (const file of jsFiles) {
     if (!file.content.trim()) add(file.path, `${file.path} is empty.`);
@@ -919,6 +990,19 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     if (/^\s*(import|export)\s/m.test(file.content)) add(file.path, `${file.path} uses import/export which breaks a plain browser script.`);
   }
   return { ok: errors.length === 0, errors, fileErrors };
+}
+
+function repeatedBlock(content: string): string | null {
+  const lines = content.split('\n').map((line) => line.trim()).filter((line) => line.length > 0 && line.length < 200);
+  const counts = new Map<string, number>();
+  for (let i = 0; i + 3 < lines.length; i++) {
+    const key = lines.slice(i, i + 4).join('\n');
+    if (key.length < 80) continue;
+    const count = (counts.get(key) || 0) + 1;
+    if (count >= 3) return lines[i];
+    counts.set(key, count);
+  }
+  return null;
 }
 
 function parseFile(path: string, raw: string): string {
@@ -1397,22 +1481,31 @@ async function repairFile(
 Problems found:
 ${errors.map((e) => `- ${e}`).join('\n')}
 
+Element ids that exist in index.html (use ONLY these ids):
+${[...collectIds(html)].join(', ') || 'none'}
+
 Current index.html:
-${promptBrief(html, 8000)}
+${promptBrief(html, 5000)}
 
 Here is the current file:
-${promptBrief(current, 14000)}
+${promptBrief(current, 8000)}
 
 Rules:
 - Keep the project working and keep the same purpose.
+- Fix every problem listed above. You MUST make a real change, not the same file again.
+- Write the file once from start to finish. Do not repeat blocks. Keep it short. The last line must be complete.
+- If a problem says an id is not in index.html, replace it with one of the ids listed above, or guard it with if (element) { ... }.
 - Only use element ids that exist in index.html.
 - For index.html: keep a doctype, the stylesheet link, and every required script tag.
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 150_000, attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: fileBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
   );
-  return parseFile(path, raw);
+  const fixed = parseFile(path, raw);
+  if (looksTruncated(path, fixed)) throw new Error(`${path} came back cut off.`);
+  if (path.endsWith('.js') && repeatedBlock(fixed)) throw new Error(`${path} repeated the same code.`);
+  return fixed;
 }
 
 async function repairUntilValid(
@@ -1484,11 +1577,16 @@ export function hardenProjectFiles(
   // never swaps in a fallback template, so every file the user sees came from
   // the model.
   const paths = files.map((file) => file.path);
-  const next = files.map((file) =>
-    file.path === 'index.html'
-      ? { ...file, content: balanceDivs(ensureHtmlBrandTags(ensureHtmlAssets(file.content, paths, plan), plan)) }
-      : file
-  );
+  const next = files.map((file) => {
+    if (file.path === 'index.html') {
+      return { ...file, content: balanceDivs(ensureHtmlBrandTags(ensureHtmlAssets(file.content, paths, plan), plan)) };
+    }
+    const cssBalanced = (file.content.match(/\{/g) || []).length === (file.content.match(/\}/g) || []).length;
+    if (file.path === 'styles.css' && cssBalanced && !/box-sizing\s*:\s*border-box/i.test(file.content)) {
+      return { ...file, content: `*,*::before,*::after{box-sizing:border-box}\nimg,svg,video,canvas{max-width:100%}\n${file.content}` };
+    }
+    return file;
+  });
   const validation = validateProjectFiles(next, plan);
   return { files: next, validation };
 }
@@ -1614,7 +1712,7 @@ ${promptBrief(current, 14000)}
 Rules:
 - Apply the user change request and keep everything else working.
 - Change only what this request needs. Do not rebuild unrelated parts of the file.
-- Keep the file complete. No placeholders.
+- Keep the file short and complete. No placeholders. Write each block once. Do not repeat code.
 - For JavaScript: only use ids that exist in index.html.
 - For index.html: keep the doctype, stylesheet, and script tags.
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
@@ -1623,9 +1721,11 @@ Rules:
         { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, deadline: options.deadline }
       );
       const next = parseFile(path, raw);
-      if (next.trim()) {
+      if (next.trim() && !looksTruncated(path, next) && !(path.endsWith('.js') && repeatedBlock(next))) {
         contents.set(path, next);
         options.onFile?.(path, next);
+      } else {
+        options.onNote?.(`The update to ${path} came back incomplete, so Lurk kept the current file.`);
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;

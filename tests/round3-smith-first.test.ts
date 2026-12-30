@@ -5,7 +5,7 @@ import { markModelFailure, modelDisplayName, resetRouterForTests, routeModels, s
 import { MODEL_CATALOG } from '../server/models';
 import { refreshGnxSmithUrl } from '../server/gnxSmithClient';
 import { hardenProjectFiles, SMITH_PALETTES } from '../server/smithBuilder';
-import type { ProjectSpec } from '../server/projects';
+import type { ProjectFile, ProjectSpec } from '../server/projects';
 import fs from 'node:fs';
 
 function read(file: string): string {
@@ -138,5 +138,53 @@ describe('Smith address refresh from url.json', () => {
     expect(builder).toContain('attempts: i === 0 ? (id === \'gnx-smith\' ? 3 : (options.attempts ?? 2)) : 1');
     const client = read('server/gnxSmithClient.ts');
     expect(client).toContain('if (await refreshGnxSmithUrl(true)) return probe();');
+  });
+});
+
+describe('Preview browser allowlist and app quality checks', () => {
+  it('allows same-host preview pages and LurkApp backend calls in the browser check', async () => {
+    const { previewHostAllowed } = await import('../server/browserService');
+    expect(previewHostAllowed(`http://127.0.0.1:${config.port}/api/preview/tok/index.html`)).toBe(true);
+    expect(previewHostAllowed(`http://127.0.0.1:${config.port}/api/app/tok/db/orders`)).toBe(true);
+    expect(previewHostAllowed('https://evil.example/api/app/tok/db/orders')).toBe(false);
+  });
+
+  it('rejects forms with actions, unhandled forms, href="#", repeated code and cut-off scripts', async () => {
+    const builder = await import('../server/smithBuilder');
+    const spec = {
+      archetype: 'landing' as const,
+      name: 'Coffee Shop',
+      tagline: 'Coffee.',
+      prompt: 'a landing page for a coffee shop with a menu and an order form',
+      primary: '#7c3aed',
+      accent: '#ec4899',
+      storageKey: 'lurk_coffee',
+      features: ['Menu', 'Order form'],
+      seed: [],
+      palette: 'amber' as const,
+    };
+    const base: ProjectFile[] = [
+      { path: 'index.html', language: 'html', updatedAt: 0, content: '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><nav><a href="#menu">Menu</a></nav><form id="f"><input id="n"><button>Send</button></form><section id="menu">Coffee menu</section><script src="app.js"></script></body></html>' },
+      { path: 'styles.css', language: 'css', updatedAt: 0, content: 'body{background:#111;color:#fff;font-family:sans-serif;padding:20px}button{padding:10px}' },
+      { path: 'app.js', language: 'javascript', updatedAt: 0, content: "function submitOrder(event) {\n  event.preventDefault();\n  const f = document.getElementById('f');\n  f.reset();\n}\n".repeat(3) },
+    ];
+    expect(builder.validateProjectFiles(base, spec).ok).toBe(false);
+    expect(builder.looksTruncated('app.js', 'const a = 1;\nwindow')).toBe(true);
+
+    const good: ProjectFile[] = [
+      base[0],
+      base[1],
+      { path: 'app.js', language: 'javascript', updatedAt: 0, content: "const f = document.getElementById('f');\nif (f) f.addEventListener('submit', (e) => { e.preventDefault(); });\n" },
+    ];
+    expect(builder.validateProjectFiles(good, spec).ok).toBe(true);
+
+    const badAction: ProjectFile[] = [{ ...good[0], content: good[0].content.replace('<form id="f">', '<form id="f" action="/submit-order" method="post">') }, good[1], good[2]];
+    expect(builder.validateProjectFiles(badAction, spec).errors.join(' ')).toContain('action="/submit-order"');
+
+    const unhandled: ProjectFile[] = [good[0], good[1], { path: 'app.js', language: 'javascript', updatedAt: 0, content: "const f = document.getElementById('f');\nconsole.log(f);\n" }];
+    expect(builder.validateProjectFiles(unhandled, spec).errors.join(' ')).toContain('never handles its submit event');
+
+    const deadLinks: ProjectFile[] = [{ ...good[0], content: good[0].content.replace('href="#menu"', 'href="#"') }, good[1], good[2]];
+    expect(builder.validateProjectFiles(deadLinks, spec).errors.join(' ')).toContain('href="#"');
   });
 });

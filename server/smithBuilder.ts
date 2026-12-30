@@ -191,6 +191,80 @@ export function extractCss(raw: string): string {
   return text.trim();
 }
 
+/**
+ * Repairs missing or extra braces in model-written CSS. A small model often
+ * closes a rule late or leaves the last rule open. Unclosed plain rules get a
+ * closing brace before the next rule starts, and the file is closed at the
+ * end. Stray closing braces with no open block are dropped. Strings and
+ * comments are kept as they are.
+ */
+export function balanceCss(raw: string): string {
+  const text = String(raw || '');
+  let out = '';
+  const stack: boolean[] = []; // true = block may hold nested rules (@media, @keyframes, nesting)
+  let preludeStart = 0; // index in out where the current rule prelude starts
+  let prelude = '';
+  let i = 0;
+  const pushPrelude = (part: string) => { prelude = (prelude + part).slice(-400); };
+  const endPrelude = () => { prelude = ''; preludeStart = out.length; };
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      const chunk = text.slice(i, stop);
+      out += chunk;
+      pushPrelude(chunk);
+      i = stop;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < text.length) {
+        if (text[j] === '\\') { j += 2; continue; }
+        if (text[j] === ch) { j += 1; break; }
+        j += 1;
+      }
+      const chunk = text.slice(i, j);
+      out += chunk;
+      pushPrelude(chunk);
+      i = j;
+      continue;
+    }
+    if (ch === '{') {
+      const head = prelude.trim();
+      const atRule = head.startsWith('@');
+      const nests = atRule || head.includes('&');
+      // A plain rule cannot hold another rule. Close an open plain rule first.
+      if (stack.length && stack[stack.length - 1] === false && !nests) {
+        const ownPrelude = out.slice(preludeStart);
+        stack.pop();
+        out = out.slice(0, preludeStart).replace(/\s*$/, '') + '\n}\n' + ownPrelude.replace(/^\s+/, '');
+      }
+      stack.push(nests || !!stack[stack.length - 1]);
+      out += ch;
+      endPrelude();
+      i += 1;
+      continue;
+    }
+    if (ch === '}') {
+      endPrelude();
+      if (!stack.length) { i += 1; continue; } // stray closing brace
+      stack.pop();
+      out += ch;
+      endPrelude();
+      i += 1;
+      continue;
+    }
+    out += ch;
+    if (ch === ';') endPrelude();
+    else pushPrelude(ch);
+    i += 1;
+  }
+  if (stack.length) out = out.replace(/\s*$/, '') + '\n' + '}\n'.repeat(stack.length);
+  return out;
+}
+
 function extractJs(raw: string): string {
   let text = stripCodeFence(raw);
   text = text.replace(/^<script[^>]*>/i, '').replace(/<\/script\s*>$/i, '').trim();
@@ -1036,7 +1110,7 @@ function repeatedBlock(content: string): string | null {
 
 function parseFile(path: string, raw: string): string {
   if (path === 'index.html' || path.endsWith('.html')) return extractHtml(raw);
-  if (path === 'styles.css' || path.endsWith('.css')) return extractCss(raw);
+  if (path === 'styles.css' || path.endsWith('.css')) return balanceCss(extractCss(raw));
   if (path.endsWith('.js')) return extractJs(raw);
   return stripCodeFence(raw);
 }
@@ -1533,7 +1607,7 @@ ${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plai
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : tokenLimit(path), temperature: 0.15, timeoutMs: fileBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : path.endsWith('.css') ? Math.max(tokenLimit(path), 1400) : tokenLimit(path), temperature: 0.15, timeoutMs: fileBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
   );
   const fixed = parseFile(path, raw);
   if (looksTruncated(path, fixed)) throw new Error(`${path} came back cut off.`);

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BuildProgress } from '../src/components/BuildProgress';
 import {
+  balanceCss,
   fallbackProjectFiles,
   hardenProjectFiles,
   looksTruncated,
@@ -195,6 +196,24 @@ describe('Automatic free model discovery', () => {
     expect(ids).toContain('openrouter-qwen-qwen3-coder-free');
     expect(models.some((model) => /openai/.test(model.upstream))).toBe(false);
     expect(models.some((model) => /llama-4/.test(model.upstream))).toBe(false);
+  });
+
+  it('balances missing and stray braces in model-written CSS', () => {
+    const count = (css: string) => [(css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length];
+    const lateClose = balanceCss('.menu { display: grid;\n.menu h2 { color: red; }');
+    expect(count(lateClose)).toEqual([2, 2]);
+    expect(lateClose.replace(/\s+/g, ' ')).toContain('.menu { display: grid; }');
+    expect(lateClose).toContain('.menu h2 { color: red; }');
+    const openEnd = balanceCss('body { margin: 0;');
+    expect(count(openEnd)).toEqual([1, 1]);
+    const stray = balanceCss('body { margin: 0; }}\n.card { padding: 4px; }');
+    expect(count(stray)).toEqual([2, 2]);
+    expect(stray.startsWith('body { margin: 0; }')).toBe(true);
+    const media = '@media (max-width: 600px) { .card { padding: 4px; } }';
+    expect(balanceCss(media)).toBe(media);
+    const string = '.tag::before { content: "{"; }';
+    expect(balanceCss(string)).toBe(string);
+    expect(count(balanceCss('.a{color:red;\n'.repeat(8)))).toEqual([8, 8]);
   });
 
   it('refreshes discovery on a schedule and on request, and still offers GNX Smith', () => {

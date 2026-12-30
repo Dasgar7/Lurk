@@ -1,5 +1,6 @@
-import { config } from './config';
+import { config, safeLog } from './config';
 import { callCatalogModel } from './models';
+import { refreshSmithUrlFromHf } from './smithUrl';
 
 export type SmithRole = 'system' | 'user' | 'assistant';
 export interface SmithMessage {
@@ -203,10 +204,22 @@ export async function callGnxSmith(
         throw error;
       }
       const message = error instanceof Error ? error.message : String(error);
-      lastError = message.includes('aborted') ? 'The builder timed out.' : message;
+      let timedOut = false;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        lastError = 'The builder timed out.';
+        timedOut = true;
+      } else if (/timed out|aborted/i.test(message)) {
+        lastError = 'The builder timed out.';
+        timedOut = true;
+      } else {
+        lastError = message;
+      }
       if (error instanceof GnxSmithError && error.status && error.status !== 502 && error.status !== 503) {
         throw error;
       }
+      // A slow model that ran past its time budget will not finish on a quick
+      // retry. Let the caller try the next model or retry the file instead.
+      if (timedOut) break;
       if (attempt < attempts) {
         await sleep(error instanceof GnxSmithError ? 1200 : 2000, options.signal);
         continue;
@@ -231,7 +244,7 @@ export function removeLeadingRefusal(text: string): string {
   return out.trim();
 }
 
-export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boolean; status?: number; error?: string }> {
+async function probeGnxSmithHealth(timeoutMs: number): Promise<{ ok: boolean; status?: number; error?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -242,4 +255,19 @@ export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boo
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Checks Smith health. When the health check fails, Lurk reads the current
+ * tunnel address from url.json and checks again once, so a dead tunnel is
+ * replaced before the router moves to an external model.
+ */
+export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const first = await probeGnxSmithHealth(timeoutMs);
+  if (first.ok) return first;
+  const refreshed = await refreshSmithUrlFromHf('health check failed');
+  if (!refreshed.changed || !refreshed.url) return first;
+  const second = await probeGnxSmithHealth(timeoutMs);
+  if (!second.ok) safeLog(`[smith] refreshed Smith address is not healthy: ${refreshed.url}`);
+  return second;
 }

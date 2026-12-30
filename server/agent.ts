@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
-import { config } from './config';
+import { config, safeLog } from './config';
 import { browserService } from './browserService';
 import {
   editProjectFilesWithSmith,
-  fallbackProjectFiles,
   generateProjectFilesWithSmith,
   planWithSmith,
   projectKind,
@@ -11,12 +10,13 @@ import {
   type SmithFileCallbacks,
 } from './smithBuilder';
 import { callGnxSmith, removeLeadingRefusal } from './gnxSmithClient';
-import { markModelFailure, markModelSuccess, routeModels } from './modelRouter';
+import { markModelFailure, markModelSuccess, modelDisplayName, routeModels } from './modelRouter';
 import { sanitizePublicText } from './publicCopy';
 import { attachOgPng } from './brandAssets';
 import { ensureHtmlBrandTags } from '../src/utils/brandAssets';
 import {
   captureProjectVersion,
+  deleteProject,
   ensurePreviewToken,
   loadProject,
   saveProject,
@@ -349,7 +349,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       builtWith: 'Lurk',
     });
   }
-  const buildDeadline = Date.now() + 7 * 60 * 1000;
+  const buildDeadline = Date.now() + 14 * 60 * 1000;
   const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
@@ -369,11 +369,20 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   const planStep = makeStep('plan', 'Planning the app', 'plan');
   pushStep(planStep);
   let spec: ProjectSpec;
+  const modelsUsed = new Set<string>();
+  const noteModel = (id: string) => {
+    if (modelsUsed.has(id)) return;
+    modelsUsed.add(id);
+    safeLog(`[build] model used: ${id}`);
+    // A dedicated field so the model name stays readable in the job output.
+    emit({ type: 'model', model: id, label: modelDisplayName(id) });
+  };
   try {
     const planned = await planWithSmith(prompt, {
       model,
       signal,
       deadline,
+      onModelUsed: noteModel,
       onNote: (note) => {
         updateStep({ ...planStep, detail: note });
       },
@@ -400,14 +409,13 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
 
   const buildStep = makeStep('build', 'Writing app files', 'file', 'write');
   pushStep(buildStep);
-  const written = new Set<string>();
   const callbacks: SmithFileCallbacks = {
     model,
     signal,
     deadline,
     onNote: (note) => updateStep({ ...buildStep, detail: note }),
+    onModelUsed: noteModel,
     onFile: (path, content) => {
-      written.add(path);
       pushStep({
         id: `write:${path}`,
         label: `Created ${path}`,
@@ -423,14 +431,13 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     result = await generateProjectFilesWithSmith(spec, callbacks);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    updateStep({ ...buildStep, status: 'error', label: 'The model paused, so Lurk finished the files itself', detail: errorText(error) });
-    result = fallbackProjectFiles(spec);
-    for (const file of result.files) {
-      if (file.path === 'README.md') continue;
-      if (written.has(file.path)) continue;
-      callbacks.onFile?.(file.path, file.content);
-    }
+    // Never save or publish a fallback template. Fail honestly so the user can retry.
+    updateStep({ ...buildStep, status: 'error', label: 'Could not write the files', detail: errorText(error) });
+    safeLog(`[build] failed: ${errorText(error)}`);
+    if (!existingBuild) deleteProject(uid, projectId);
+    throw error;
   }
+  safeLog(`[build] models used: ${[...modelsUsed].join(', ') || 'none'}`);
   let files = await attachOgPng(result.files);
   if (files.some((file) => file.path === 'og-image.png')) {
     files = files.map((file) => file.path === 'index.html'
@@ -568,7 +575,7 @@ export async function runIterateAgent(options: {
   if (!existing) throw new Error('Project not found.');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   captureProjectVersion(uid, existing, snapshotLabelForIterate(message));
-  const buildDeadline = Date.now() + 7 * 60 * 1000;
+  const buildDeadline = Date.now() + 14 * 60 * 1000;
   const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
@@ -599,12 +606,20 @@ export async function runIterateAgent(options: {
   const buildStep = makeStep('build', 'Updating project files', 'file', 'edit');
   pushStep(buildStep);
   const edited = new Set<string>();
+  const modelsUsed = new Set<string>();
+  const noteModel = (id: string) => {
+    if (modelsUsed.has(id)) return;
+    modelsUsed.add(id);
+    safeLog(`[iterate] model used: ${id}`);
+    emit({ type: 'model', model: id, label: modelDisplayName(id) });
+  };
   let result: Awaited<ReturnType<typeof editProjectFilesWithSmith>>;
   try {
     result = await editProjectFilesWithSmith(existing.files, message, existing.spec, {
       model,
       signal,
       deadline,
+      onModelUsed: noteModel,
       onNote: (note) => {
         updateStep({ ...buildStep, detail: note });
       },
@@ -615,10 +630,12 @@ export async function runIterateAgent(options: {
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    updateStep({ ...buildStep, status: 'error', label: 'The model paused, so Lurk kept the current files', detail: errorText(error) });
-    const fb = fallbackProjectFiles(existing.spec);
-    result = { files: existing.files.length ? existing.files : fb.files, validation: { ok: true, errors: [], fileErrors: {} } };
+    // Keep the saved project as it was and report the failure. No template.
+    updateStep({ ...buildStep, status: 'error', label: 'Could not update the files', detail: errorText(error) });
+    safeLog(`[iterate] failed: ${errorText(error)}`);
+    throw error;
   }
+  safeLog(`[iterate] models used: ${[...modelsUsed].join(', ') || 'none'}`);
   updateStep({ ...thinkStep, status: 'done', label: 'Thought about your change' });
   let files = await attachOgPng(result.files);
   if (files.some((file) => file.path === 'og-image.png')) {

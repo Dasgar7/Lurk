@@ -1,8 +1,9 @@
 import vm from 'node:vm';
 import { callGnxSmith, removeLeadingRefusal, type SmithMessage } from './gnxSmithClient';
-import { fallbackChain, routeModels, markModelFailure, markModelSuccess, type ModelTask } from './modelRouter';
+import { fallbackChain, routeModels, markModelFailure, markModelSuccess, recoverGnxSmith, type ModelTask } from './modelRouter';
 import type { Archetype, FileLanguage, ProjectFile, ProjectSpec } from './projects';
 import { brandFilesForSpec, ensureHtmlBrandTags } from '../src/utils/brandAssets';
+import { safeLog } from './config';
 
 export type Palette = ProjectSpec['palette'];
 export type ProjectKind = 'game' | 'website' | 'app';
@@ -287,6 +288,8 @@ export interface SmithFileCallbacks {
   onNote?: (note: string) => void;
   onDelta?: (delta: string) => void;
   onFile?: (path: string, content: string) => void;
+  /** Called with the catalog id of each model that answered. */
+  onModelUsed?: (id: string) => void;
 }
 
 const BASE_RULES = [
@@ -297,6 +300,7 @@ const BASE_RULES = [
   'Every app is full-stack: the page, the interface logic, and the data layer. Use window.LurkApp for db, kv, auth, and secrets. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
   'Treat the hosted backend as the API: window.LurkApp.db is the database with collections, window.LurkApp.kv is key-value storage, window.LurkApp.auth is real sign up, login, me, and logout, and window.LurkApp.secrets.fetch calls third-party APIs with stored secrets.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs. Every button must do something real.',
+  'Write content specific to the user idea: real headings, copy, menu items, prices, sections, labels, and working controls. Never output a generic template or a list of placeholder items.',
   'Reply with ONLY the file content. No explanation. No markdown code fences.',
 ].join(' ');
 
@@ -311,13 +315,14 @@ export function promptBrief(prompt: string, max = 9000): string {
 
 async function askSmith(
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; deadline?: number; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; deadline?: number; onDelta?: (d: string) => void; onNote?: (note: string) => void; onModelUsed?: (id: string) => void }
 ): Promise<string> {
   const task = options.task || 'code';
   const chain = options.model ? fallbackChain(options.model, task) : routeModels(task);
   const fallback = chain.length ? chain : fallbackChain(undefined, task);
   let lastError: unknown;
   const skipped = new Set<string>();
+  let smithRecovered = false;
   for (let i = 0; i < fallback.length; i++) {
     const id = fallback[i];
     if (skipped.has(id)) continue;
@@ -331,22 +336,60 @@ async function askSmith(
         model: id,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: i === 0 ? Math.min(options.timeoutMs ?? 120_000, 90_000) : Math.min(options.timeoutMs ?? 45_000, 40_000),
-        attempts: i === 0 ? (options.attempts ?? 2) : 1,
-        stream: Boolean(options.onDelta),
+        // Smith runs on a slow free CPU. Give it the full time we budgeted for
+        // the file instead of the smaller cap used for external models.
+        timeoutMs: i === 0 ? (id === 'gnx-smith' ? (options.timeoutMs ?? 120_000) : Math.min(options.timeoutMs ?? 120_000, 90_000)) : Math.min(options.timeoutMs ?? 45_000, 40_000),
+        // Smith can be waking up. Wait for it instead of falling back to a template.
+        attempts: i === 0 ? (id === 'gnx-smith' ? 3 : (options.attempts ?? 2)) : 1,
+        // Smith's tunnel drops silent requests after about 100 seconds. Streaming
+        // keeps tokens flowing, so one slow Smith file can finish.
+        stream: id === 'gnx-smith' ? true : Boolean(options.onDelta),
         onDelta: options.onDelta,
         signal: options.signal,
       });
       const text = removeLeadingRefusal(result.text || '').trim();
       if (!text) throw new Error('The model returned an empty answer.');
       markModelSuccess(id);
+      options.onModelUsed?.(id);
       return text;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
       const status = /\b429\b/.test(message) ? 429 : /\b5\d\d\b/.test(message) ? 503 : undefined;
+      safeLog(`[smith] ${id} failed: ${message.slice(0, 180)}`);
       markModelFailure(id, status);
+      // Smith failed. Refresh its address from url.json and try it once more
+      // before moving to an external fallback model.
+      if (id === 'gnx-smith' && !smithRecovered) {
+        smithRecovered = true;
+        options.onNote?.('Refreshing the Smith address and trying again…');
+        const healthy = await recoverGnxSmith();
+        if (healthy) {
+          try {
+            const retry = await callGnxSmith(messages, {
+              model: 'gnx-smith',
+              maxTokens: options.maxTokens,
+              temperature: options.temperature ?? 0.25,
+              timeoutMs: options.timeoutMs ?? 120_000,
+              attempts: 2,
+              stream: true,
+              onDelta: options.onDelta,
+              signal: options.signal,
+            });
+            const text = removeLeadingRefusal(retry.text || '').trim();
+            if (text) {
+              markModelSuccess('gnx-smith');
+              options.onModelUsed?.('gnx-smith');
+              return text;
+            }
+          } catch (retryError) {
+            if (retryError instanceof DOMException && retryError.name === 'AbortError') throw retryError;
+            lastError = retryError;
+            markModelFailure('gnx-smith');
+          }
+        }
+      }
       if (status === 429 && id.startsWith('ovh-')) {
         for (const other of fallback) {
           if (other.startsWith('ovh-')) skipped.add(other);
@@ -356,22 +399,23 @@ async function askSmith(
     }
   }
   const primary = fallback[0];
-  if (primary) {
+  if (primary && !(primary === 'gnx-smith' && smithRecovered)) {
     try {
       options.onNote?.('Trying again…');
       const result = await callGnxSmith(messages, {
         model: primary,
         maxTokens: options.maxTokens,
         temperature: options.temperature ?? 0.25,
-        timeoutMs: Math.max(options.timeoutMs ?? 90_000, 90_000),
+        timeoutMs: primary === 'gnx-smith' ? (options.timeoutMs ?? 120_000) : Math.max(options.timeoutMs ?? 90_000, 90_000),
         attempts: 1,
-        stream: Boolean(options.onDelta),
+        stream: primary === 'gnx-smith' ? true : Boolean(options.onDelta),
         onDelta: options.onDelta,
         signal: options.signal,
       });
       const text = removeLeadingRefusal(result.text || '').trim();
       if (text) {
         markModelSuccess(primary);
+        options.onModelUsed?.(primary);
         return text;
       }
     } catch (error) {
@@ -391,7 +435,7 @@ async function askSmith(
 async function askComplete(
   filePath: string,
   messages: SmithMessage[],
-  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; deadline?: number; onDelta?: (d: string) => void; onNote?: (note: string) => void }
+  options: { maxTokens: number; temperature?: number; timeoutMs?: number; attempts?: number; model?: string; task?: ModelTask; signal?: AbortSignal; deadline?: number; onDelta?: (d: string) => void; onNote?: (note: string) => void; onModelUsed?: (id: string) => void }
 ): Promise<string> {
   let text = await askSmith(messages, {
     maxTokens: options.maxTokens,
@@ -403,6 +447,7 @@ async function askComplete(
     signal: options.signal,
     deadline: options.deadline,
     onNote: options.onNote,
+    onModelUsed: options.onModelUsed,
   });
   let continuation = 0;
   while (continuation < 3 && looksTruncated(filePath, text)) {
@@ -428,6 +473,7 @@ async function askComplete(
           signal: options.signal,
           deadline: options.deadline,
           onNote: options.onNote,
+          onModelUsed: options.onModelUsed,
         }
       );
       const next = mergeContinuation(text, extra);
@@ -473,7 +519,7 @@ function defaultFeatures(archetype: Archetype): string[] {
 
 export async function planWithSmith(
   prompt: string,
-  options: { model?: string; signal?: AbortSignal; deadline?: number; onNote?: (note: string) => void } = {}
+  options: { model?: string; signal?: AbortSignal; deadline?: number; onNote?: (note: string) => void; onModelUsed?: (id: string) => void } = {}
 ): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
   options.onNote?.('Thinking...');
   const request: SmithMessage[] = [
@@ -488,7 +534,7 @@ export async function planWithSmith(
   let modelUsed = true;
   try {
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote });
+      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote, onModelUsed: options.onModelUsed });
       parsed = extractJsonObject(raw);
       if (!parsed && attempt === 1) {
         options.onNote?.('Rewriting the plan…');
@@ -1259,13 +1305,12 @@ function withFileTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<
 async function writeGeneratedFile(
   path: string,
   writer: () => Promise<string>,
-  fallback: string | null,
   options: SmithFileCallbacks
 ): Promise<string> {
   const note = options.onNote;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const raw = await withFileTimeout(writer(), attempt === 1 ? 100_000 : 70_000, '');
+      const raw = await withFileTimeout(writer(), attempt === 1 ? fileBudget(path) : Math.min(fileBudget(path), 200_000), '');
       if (!raw.trim()) throw new Error(`${path} came back empty.`);
       const content = parseFile(path, raw);
       if (content.trim()) return content;
@@ -1275,18 +1320,26 @@ async function writeGeneratedFile(
       note?.(`Writing ${path} did not finish on try ${attempt}. Retrying…`);
     }
   }
-  if (!fallback) throw new Error(`${path} could not be written.`);
-  note?.(`The model did not finish ${path}. Lurk kept a working file and will check it in the browser.`);
-  return fallback;
+  // Never hand the user a template. Fail the job with a clear retry message.
+  throw new SmithBuildError(`The model could not write ${path} after two tries. Please try again.`);
 }
 
 function tokenLimit(path: string): number {
-  if (path === 'index.html') return 2200;
-  if (path === 'styles.css') return 1600;
-  if (path === 'game.js') return 2400;
-  if (path === 'app.js') return 1600;
-  if (path === 'api.js' || path === 'store.js') return 1800;
-  return 1600;
+  // GNX Smith generates about 6 tokens a second on its free CPU, so these caps
+  // stay tight enough for a real file to finish inside the build budget.
+  if (path === 'index.html') return 1500;
+  if (path === 'styles.css') return 1000;
+  if (path === 'game.js') return 1600;
+  if (path === 'app.js') return 1100;
+  if (path === 'api.js' || path === 'store.js') return 900;
+  return 1000;
+}
+
+/** How long Lurk waits for one whole file, including a fallback model. */
+function fileBudget(path: string): number {
+  if (path === 'index.html') return 320_000;
+  if (path === 'styles.css') return 190_000;
+  return 210_000;
 }
 
 async function repairFile(
@@ -1321,7 +1374,7 @@ Rules:
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: 150_000, attempts: 2, signal: options.signal, deadline: options.deadline }
   );
   return parseFile(path, raw);
 }
@@ -1391,25 +1444,16 @@ export function hardenProjectFiles(
   files: ProjectFile[],
   plan: ProjectSpec
 ): { files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } } {
-  const map = new Map(files.map((file) => [file.path, { ...file }]));
-  let validation = validateProjectFiles([...map.values()], plan);
-  for (let round = 0; round < 2 && !validation.ok; round++) {
-    for (const [path, errors] of Object.entries(validation.fileErrors)) {
-      const file = map.get(path);
-      if (!file) continue;
-      const broken = errors.some((message) => /syntax error|is empty|almost empty|unbalanced|not closed properly|no <html>|no doctype|does not link|does not load|references missing local file/i.test(message));
-      const idMismatch = errors.some((message) => /uses element ids that are not in index.html/i.test(message));
-      if (broken) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
-      else if (idMismatch && path.endsWith('.js')) map.set(path, { ...file, content: fallbackForPath(path, plan), updatedAt: Date.now() });
-    }
-    const html = map.get('index.html')?.content;
-    if (html) {
-      const paths = [...map.keys()];
-      map.set('index.html', { ...map.get('index.html')!, content: ensureHtmlAssets(ensureHtmlBrandTags(html, plan), paths, plan) });
-    }
-    validation = validateProjectFiles([...map.values()], plan);
-  }
-  return { files: [...map.values()], validation };
+  // This only wires required asset tags and validates. It never swaps in a
+  // fallback template, so every file the user sees came from the model.
+  const paths = files.map((file) => file.path);
+  const next = files.map((file) =>
+    file.path === 'index.html'
+      ? { ...file, content: ensureHtmlBrandTags(ensureHtmlAssets(file.content, paths, plan), plan) }
+      : file
+  );
+  const validation = validateProjectFiles(next, plan);
+  return { files: next, validation };
 }
 
 /** A complete, runnable project with no model calls. Used only as a safety net. */
@@ -1435,26 +1479,20 @@ export async function generateProjectFilesWithSmith(
   const contents = new Map<string, string>();
   const order = filesForSpec(plan);
   options.onNote?.('Writing index.html…');
-  let htmlRaw = '';
-  try {
-    htmlRaw = await askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    options.onNote?.('The model did not answer for index.html, so Lurk wrote a working page and will keep going.');
-  }
-  const parsedHtml = htmlRaw.trim() ? parseFile('index.html', htmlRaw) : fallbackHtml(plan);
-  contents.set('index.html', parsedHtml.trim() ? parsedHtml : fallbackHtml(plan));
-  options.onFile?.('index.html', contents.get('index.html')!);
+  const html = await writeGeneratedFile(
+    'index.html',
+    () => askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 240_000, attempts: 2, signal: options.signal, deadline: options.deadline }),
+    options
+  );
+  contents.set('index.html', html);
+  options.onFile?.('index.html', html);
 
-  const html = contents.get('index.html')!;
   for (const path of order) {
     if (!['store.js', 'api.js', 'game.js'].includes(path)) continue;
     options.onNote?.(`Writing ${path}…`);
-    const fallback = fallbackForPath(path, plan);
     const content = await writeGeneratedFile(
       path,
-      () => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 75_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
-      fallback,
+      () => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 130_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
       options
     );
     contents.set(path, content);
@@ -1464,8 +1502,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing styles.css…');
   const css = await writeGeneratedFile(
     'styles.css',
-    () => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 75_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
-    fallbackCss(plan),
+    () => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 150_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
     options
   );
   contents.set('styles.css', css);
@@ -1475,15 +1512,17 @@ export async function generateProjectFilesWithSmith(
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    () => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 90_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
-    fallbackApp(plan, contents.get('index.html') || ''),
+    () => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 170_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
     options
   );
   contents.set('app.js', js);
   options.onFile?.('app.js', js);
 
   const result = await repairUntilValid(contents, plan, options);
-  return hardenProjectFiles(result.files, plan);
+  if (!result.validation.ok) {
+    throw new SmithBuildError(`The model's files still had problems after 3 fix rounds: ${result.validation.errors.slice(0, 3).join(' ')} Please try again.`);
+  }
+  return result;
 }
 
 function editablePaths(existing: ProjectFile[], plan: ProjectSpec): string[] {
@@ -1544,7 +1583,7 @@ Rules:
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
           },
         ],
-        { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 120_000, attempts: 2, signal: options.signal, deadline: options.deadline }
+        { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, deadline: options.deadline }
       );
       const next = parseFile(path, raw);
       if (next.trim()) {
@@ -1558,5 +1597,8 @@ Rules:
   }
   const specForRepair = { ...plan, prompt: `${plan.prompt}\n${message}`.slice(0, 2000) };
   const result = await repairUntilValid(contents, specForRepair, options, true);
-  return hardenProjectFiles(result.files, specForRepair);
+  if (!result.validation.ok) {
+    throw new SmithBuildError(`The model could not apply the change cleanly: ${result.validation.errors.slice(0, 3).join(' ')} Please try again.`);
+  }
+  return result;
 }

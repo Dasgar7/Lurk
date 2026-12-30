@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config } from '../server/config';
+import { resetDiscoveryForTests } from '../server/modelDiscovery';
+import { markModelFailure, modelDisplayName, resetRouterForTests, routeModels, scoreModel } from '../server/modelRouter';
+import { MODEL_CATALOG } from '../server/models';
+import { refreshSmithUrlFromHf, resetSmithUrlRefreshForTests } from '../server/smithUrl';
+import { hardenProjectFiles, SMITH_PALETTES } from '../server/smithBuilder';
+import type { ProjectSpec } from '../server/projects';
+import fs from 'node:fs';
+
+function read(file: string): string {
+  return fs.readFileSync(file, 'utf8');
+}
+
+const spec: ProjectSpec = {
+  archetype: 'landing',
+  name: 'Bean Street',
+  tagline: 'Coffee shop.',
+  prompt: 'a landing page for a coffee shop with a menu and an order form',
+  palette: 'amber',
+  primary: SMITH_PALETTES.amber.primary,
+  accent: SMITH_PALETTES.amber.accent,
+  storageKey: 'lurk_test',
+  features: ['Menu', 'Order form'],
+  seed: [],
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  resetSmithUrlRefreshForTests();
+  config.gnxSmithUrl = 'https://sms-affiliates-respective-sim.trycloudflare.com';
+});
+
+describe('GNX Smith is the first builder model', () => {
+  it('gives Smith the top score for plan, code, style, and repair', () => {
+    resetDiscoveryForTests();
+    const smith = MODEL_CATALOG.find((model) => model.id === 'gnx-smith')!;
+    for (const task of ['plan', 'code', 'style', 'repair'] as const) {
+      for (const other of MODEL_CATALOG.filter((model) => model.id !== 'gnx-smith')) {
+        expect(scoreModel(smith, task)).toBeGreaterThan(scoreModel(other, task));
+      }
+    }
+  });
+
+  it('routes every building task to gnx-smith first and keeps fallbacks after it', () => {
+    resetDiscoveryForTests();
+    resetRouterForTests();
+    for (const task of ['plan', 'code', 'style', 'repair'] as const) {
+      const ids = routeModels(task);
+      expect(ids[0]).toBe('gnx-smith');
+      expect(ids.length).toBeGreaterThan(1);
+    }
+    // When Smith is cooling down after a failure, external models take over.
+    markModelFailure('gnx-smith', 503);
+    expect(routeModels('code')).not.toContain('gnx-smith');
+  });
+
+  it('names Smith in job output and server logs', () => {
+    const agent = read('server/agent.ts');
+    expect(agent).toContain('safeLog(`[build] model used: ${id}`)');
+    expect(agent).toContain("emit({ type: 'model', model: id, label: modelDisplayName(id) })");
+    expect(agent).toContain('safeLog(`[build] models used:');
+    expect(agent).toContain('safeLog(`[iterate] model used: ${id}`)');
+    expect(modelDisplayName('gnx-smith')).toBe('GNX Smith');
+  });
+});
+
+describe('No fallback template reaches the user', () => {
+  it('never calls a fallback builder from the build or edit paths', () => {
+    const builder = read('server/smithBuilder.ts');
+    const generate = builder.slice(builder.indexOf('export async function generateProjectFilesWithSmith'), builder.indexOf('function editablePaths'));
+    expect(generate).not.toContain('fallbackHtml');
+    expect(generate).not.toContain('fallbackCss');
+    expect(generate).not.toContain('fallbackApp');
+    expect(generate).not.toContain('fallbackForPath');
+    expect(generate).not.toContain('fallbackProjectFiles');
+    const edit = builder.slice(builder.indexOf('export async function editProjectFilesWithSmith'));
+    expect(edit).not.toContain('hardenProjectFiles');
+    expect(edit).not.toContain('fallbackProjectFiles');
+    const agent = read('server/agent.ts');
+    expect(agent).not.toContain('fallbackProjectFiles');
+    expect(agent).toContain('deleteProject(uid, projectId)');
+  });
+
+  it('repairs with the model and then fails with a clear retry message', () => {
+    const builder = read('server/smithBuilder.ts');
+    expect(builder).toContain('for (let round = 1; round <= 3 && !validation.ok; round++)');
+    expect(builder).toContain('Problems found:');
+    expect(builder).toContain('after two tries. Please try again.');
+    expect(builder).toContain('after 3 fix rounds');
+  });
+
+  it('keeps a broken model file as it is and fails validation', () => {
+    const files = [
+      { path: 'index.html', language: 'html' as const, content: '<!DOCTYPE html><html><head></head><body><main></main></body></html>', updatedAt: 1 },
+      { path: 'styles.css', language: 'css' as const, content: 'body { color: red;', updatedAt: 1 },
+      { path: 'app.js', language: 'javascript' as const, content: 'const x = ;', updatedAt: 1 },
+    ];
+    const result = hardenProjectFiles(files, spec);
+    expect(result.validation.ok).toBe(false);
+    expect(result.files.find((file) => file.path === 'app.js')?.content).toBe('const x = ;');
+    expect(result.files.find((file) => file.path === 'styles.css')?.content).toBe('body { color: red;');
+  });
+});
+
+describe('Smith address refresh from url.json', () => {
+  it('reads the new tunnel address from Hugging Face url.json', async () => {
+    config.gnxSmithUrl = 'https://dead-tunnel.trycloudflare.com';
+    vi.stubEnv('HF_TOKEN', 'hf_test_token');
+    const calls: Array<{ url: string; auth: string | null }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers || {}) as Record<string, string>;
+      calls.push({ url: String(url), auth: headers.Authorization || null });
+      return new Response(JSON.stringify({ url: 'https://live-tunnel.trycloudflare.com/', ready: true }), { status: 200 });
+    }));
+    const result = await refreshSmithUrlFromHf('test');
+    expect(result.changed).toBe(true);
+    expect(config.gnxSmithUrl).toBe('https://live-tunnel.trycloudflare.com');
+    expect(calls[0].url).toBe('https://huggingface.co/genex-zen/gnx-smith-3b/resolve/main/serve/url.json');
+    expect(calls[0].auth).toBe('Bearer hf_test_token');
+  });
+
+  it('does nothing when HF_TOKEN is not set', async () => {
+    vi.stubEnv('HF_TOKEN', '');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await refreshSmithUrlFromHf('test');
+    expect(result.changed).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the address and retries Smith once before external fallbacks', () => {
+    const builder = read('server/smithBuilder.ts');
+    expect(builder).toContain('recoverGnxSmith()');
+    expect(builder).toContain('Refreshing the Smith address and trying again');
+    expect(builder).toContain('attempts: i === 0 ? (id === \'gnx-smith\' ? 3 : (options.attempts ?? 2)) : 1');
+    const client = read('server/gnxSmithClient.ts');
+    expect(client).toContain("refreshSmithUrlFromHf('health check failed')");
+  });
+});

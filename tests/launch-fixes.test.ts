@@ -68,7 +68,7 @@ describe('Builder never ends a normal build with a failure', () => {
     }
   });
 
-  it('replaces a broken file with a runnable one instead of failing', () => {
+  it('never swaps a broken model file for a fallback template', () => {
     const spec = specFor('app', 'build a todo app');
     const base = fallbackProjectFiles(spec).files;
     const broken = base.map((file) =>
@@ -78,18 +78,22 @@ describe('Builder never ends a normal build with a failure', () => {
     );
     expect(validateProjectFiles(broken, spec).ok).toBe(false);
     const hardened = hardenProjectFiles(broken, spec);
-    expect(hardened.validation.ok).toBe(true);
+    expect(hardened.validation.ok).toBe(false);
     const appJs = hardened.files.find((file) => file.path === 'app.js')?.content || '';
-    expect(appJs).toContain('DOMContentLoaded');
+    expect(appJs).toBe('function broken( { this is not javascript');
   });
 
-  it('starts the browser or HTTP verification check and keeps the job alive on model failure', () => {
+  it('fails the job honestly when the model cannot write the files', () => {
     const agent = read('server/agent.ts');
+    const builder = read('server/smithBuilder.ts');
     expect(agent).toContain('runHttpTest');
-    expect(agent).toContain('fallbackProjectFiles(spec)');
-    expect(agent).toContain('The model paused, so Lurk finished the files itself');
-    expect(agent).not.toContain('Could not write the files');
-    expect(agent).not.toContain('Could not update the files');
+    expect(agent).not.toContain('fallbackProjectFiles');
+    expect(agent).not.toContain('The model paused, so Lurk finished the files itself');
+    expect(agent).toContain("label: 'Could not write the files'");
+    expect(agent).toContain("label: 'Could not update the files'");
+    expect(builder).not.toContain('return hardenProjectFiles(result.files');
+    expect(builder).toContain('could not write ${path} after two tries');
+    expect(builder).toContain("The model's files still had problems after 3 fix rounds");
   });
 });
 

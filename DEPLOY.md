@@ -18,8 +18,10 @@ Environment variables:
 | `NODE_ENV` | No | `production` for the built client + API server. |
 | `APP_URL` | No | Public URL of the backend or frontend. |
 | `CORS_ORIGINS` | No | Extra comma-separated browser origins allowed by CORS. |
-| `GNX_SMITH_URL` | No | Defaults to `https://smith-63p0.onrender.com`. |
+| `GNX_SMITH_URL` | No | Current GNX Smith tunnel address. Defaults to the last known tunnel. |
 | `GNX_SMITH_MODEL` | No | Defaults to `smith`. |
+| `HF_TOKEN` | Yes | Read token for the private Hugging Face repo `genex-zen/gnx-smith-3b`. Lurk reads `serve/url.json` from it when Smith fails health, updates the Smith address, and retries once before using an external model. |
+| `GNX_SMITH_URL_JSON` | No | Optional override for the address file. A full URL, or a HF repo id. Defaults to `genex-zen/gnx-smith-3b` `serve/url.json`. |
 | `LURK_DATA_DIR` | No | Store for projects and private browser profiles. Use a persistent disk in production so projects and sign-ins survive restarts. |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Optional system Chromium path. |
 | `GENEX_AUTH_SECRET` | Yes | Shared signing secret for Genex sessions. Falls back to `COOKIE_SECRET`. |

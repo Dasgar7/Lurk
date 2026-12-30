@@ -364,8 +364,9 @@ async function exerciseApp(
     }
     if (clicked > 0) checks.push(`Clicked ${clicked} buttons with no crash`);
 
+    const isTodo = spec.archetype === 'todo' || /\b(todo|to-do|task list)\b/i.test(`${spec.name} ${spec.prompt}`);
     const form = page.locator('form:visible').first();
-    if (await form.count().catch(() => 0)) {
+    if (!isTodo && (await form.count().catch(() => 0))) {
       const submitCount = await form
         .locator('button[type="submit"]:visible, input[type="submit"]:visible, button:not([type]):visible')
         .count()
@@ -416,7 +417,7 @@ async function exerciseApp(
         checks.push('The main form accepted a test entry and showed a success message');
       }
     }
-    if (spec.archetype === 'todo' || /\b(todo|to-do|task list)\b/i.test(`${spec.name} ${spec.prompt}`)) {
+    if (isTodo) {
       await exerciseTodoApp(page, checks, errors);
     }
     const bodyText = String((await page.locator('body').innerText().catch(() => '')) || '').trim();

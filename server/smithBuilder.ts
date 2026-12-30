@@ -727,6 +727,7 @@ function kindHtmlRules(spec: ProjectSpec): string {
       '- Build a clear single-page app UI: header, a form to add items, filter buttons, a list, an empty state, and a status message.',
       '- Do not add sign-in, sign-up, or account panels. This app stores its data in the browser with localStorage.',
       '- For a to-do app: add, complete, filter (All, Active, Done), and delete items. Keep the HTML simple.',
+      '- Give the filter buttons simple ids and a data-filter attribute (all, active, done), and give the task list a <ul> with a simple id.',
       '- Every button, input, list, and message that JavaScript needs must have a simple id.',
       '- Use real copy that matches the user request. No lorem ipsum.',
     ].join('\n');
@@ -898,9 +899,13 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - Do not write login, logout, sign-up, account, or mobile menu code. Do not add a fake backend or extra pages. Keep app.js under 50 lines.`
         : localOnlySpec(plan)
           ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp, do not call any db method, and do not use a bare db variable. Do not write login, logout, or account code.
-- On load, read the saved items and render them. Wire adding items from the form submit button, toggling done, deleting items, and the filter buttons. Show status and messages in page elements, never with alert(). Update the visible count or status message. Save after every change.
-- Every task row is an <li> in the list. Render the task text, then append a toggle control (a checkbox or a button that marks the task done) and a Delete button inside the same <li>. Wire both controls when you create the <li>.
-- The All, Active and Done filter buttons only show and hide the list items. Do not remove items from the list or from storage when a filter is clicked. Use the filter buttons that already exist in index.html; do not create a second set.
+- Put all code inside document.addEventListener('DOMContentLoaded', function () { ... }) so the elements exist when the code runs. Do not read input values at the top level.
+- Make the task list an array of objects like { id, text, done }. On page load read localStorage.getItem('${plan.storageKey}'), parse it with JSON.parse, and render every saved task, including done tasks. After every add, toggle, and delete, save the whole array with localStorage.setItem('${plan.storageKey}', JSON.stringify(tasks)).
+- Wire adding items from the form submit button, toggling done, deleting items, and the filter buttons. Show status and messages in page elements, never with alert(). Update the visible count or status message.
+- Every task row is an <li> in the list. Render the task text in a <span>, then append a toggle control (a checkbox or a button that marks the task done) and a Delete button inside the same <li>.
+- Attach each click handler once. Either add a click listener to each button when you create it, or add one click listener on the list, never both. A toggle click must run once, and a Delete click must remove only that one task.
+- Use only the ids, classes, and data attributes that exist in index.html. If the filter buttons in index.html use data-filter, read data-filter in app.js. Do not add a second set of filter buttons.
+- The All, Active and Done filter buttons only show and hide the list items. Do not remove items from the list or from storage when a filter is clicked.
 - Save every task, including done tasks, in localStorage. A done task must still be in the list after a page reload.
 - Keep app.js short, under 100 lines. Do not repeat blocks.`
           : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
@@ -1094,6 +1099,14 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       }
       if (spec && (projectKind(spec.archetype) === 'website' || localOnlySpec(spec)) && /(?<![.\w$])fetch\s*\(/.test(file.content)) {
         add(file.path, `${file.path} calls fetch() to reach a server, but this app has no server endpoint. Handle the form in the page with plain JavaScript and localStorage.`);
+      }
+      if (spec && localOnlySpec(spec) && file.path === 'app.js' && file.content.trim()) {
+        if (!/getItem\s*\(/.test(file.content)) {
+          add(file.path, 'app.js never reads the saved tasks from localStorage. On page load, read the saved task list with localStorage.getItem and render every saved task, including done tasks.');
+        }
+        if (!/addEventListener\s*\(/.test(file.content)) {
+          add(file.path, 'app.js attaches no event handlers. Wire the form, the toggle and Delete buttons, and the filter buttons with addEventListener.');
+        }
       }
     }
     if (spec && projectKind(spec.archetype) === 'game') {
@@ -1440,6 +1453,52 @@ function fallbackApp(plan: ProjectSpec, html: string): string {
 });
 `;
   }
+  if (kind === 'app' && localOnlySpec(plan)) {
+    return `document.addEventListener('DOMContentLoaded', function () {
+  var key = '${plan.storageKey}';
+  var form = document.querySelector('form');
+  var input = document.querySelector('form input[type="text"], form input:not([type]), input[type="text"], input:not([type])');
+  var list = document.getElementById('todo-list') || document.querySelector('ul');
+  var tasks = [];
+  try { tasks = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { tasks = []; }
+  if (!Array.isArray(tasks)) tasks = [];
+  function save() { try { localStorage.setItem(key, JSON.stringify(tasks)); } catch (e) {} }
+  function render() {
+    if (!list) return;
+    list.innerHTML = '';
+    tasks.forEach(function (task) {
+      var li = document.createElement('li');
+      var span = document.createElement('span');
+      span.textContent = task.text;
+      li.appendChild(span);
+      var toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.checked = !!task.done;
+      toggle.setAttribute('aria-label', 'Mark done');
+      toggle.addEventListener('change', function () { task.done = toggle.checked; save(); render(); });
+      li.appendChild(toggle);
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = 'Delete';
+      del.addEventListener('click', function () { tasks = tasks.filter(function (t) { return t.id !== task.id; }); save(); render(); });
+      li.appendChild(del);
+      li.className = task.done ? 'task done' : 'task';
+      list.appendChild(li);
+    });
+  }
+  if (form) form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var text = input ? String(input.value || '').trim() : '';
+    if (!text) return;
+    tasks.push({ id: String(Date.now()) + Math.random(), text: text, done: false });
+    if (input) input.value = '';
+    save();
+    render();
+  });
+  render();
+});
+`;
+  }
   if (kind === 'website') {
     return `document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('a[href^="#"]').forEach(function (link) {
@@ -1604,7 +1663,7 @@ async function repairFile(
   options.onNote?.(`Fixing ${path}…`);
   // A long or broken script is easier to rebuild short than to patch. Showing
   // the old file again makes a small model copy its mistakes and repeat blocks.
-  const rewrite = path.endsWith('.js') && (fresh || current.length > 4000);
+  const rewrite = path.endsWith('.js') && (fresh || current.length > 4000 || /todo|localStorage|reload|toggle|filter|delete/i.test(errors.join(' ')));
   const raw = await askComplete(path, 
     [
       { role: 'system', content: BASE_RULES },
@@ -1833,9 +1892,10 @@ export async function editProjectFilesWithSmith(
     options.onNote?.(`Updating ${path}…`);
     const html = contents.get('index.html') || '';
     try {
-      const raw = await askComplete(
-        path,
-        [
+      const updatable = (text: string) =>
+        Boolean(text.trim()) && !looksTruncated(path, text) && !(path.endsWith('.js') && repeatedBlock(text));
+      const askUpdate = async (rewrite: boolean): Promise<string> => {
+        const messages: SmithMessage[] = [
           { role: 'system', content: BASE_RULES },
           {
             role: 'user',
@@ -1843,23 +1903,40 @@ export async function editProjectFilesWithSmith(
 
 User change request: ${message.slice(0, 1800)}
 ${path !== 'index.html' ? `\nThe current index.html is:\n${promptBrief(html, 8000)}\n` : ''}
-The current ${path} is:
-${promptBrief(current, 14000)}
+${rewrite ? `Write a new, short, complete ${path} from scratch that does the same job and fixes every problem in the request. Do not copy the old file. Keep JavaScript under 70 lines.` : `The current ${path} is:\n${promptBrief(current, 14000)}`}
 
 Rules:
 - Apply the user change request and keep everything else working.
 - Change only what this request needs. Do not rebuild unrelated parts of the file.
+- You MUST make a real change. Never return the same file again.
 - Keep the file short and complete. No placeholders. Write each block once. Do not repeat code.
-- For JavaScript: only use ids that exist in index.html. Write form success messages into the element with id form-message. Never set textContent or innerText on a querySelector result unless you checked it is not null. Never declare a top-level variable named location.
+- For JavaScript: only use ids that exist in index.html. Write form success messages into the element with id form-message. Never set textContent or innerText on a querySelector result unless you checked it is not null. Never declare a top-level variable named location. Never call fetch().
+- For complete JavaScript behavior, rewrite from scratch when needed. Attach each handler once. Read saved data with localStorage.getItem on page load.
 - Do not add login, logout, sign-up, or account code that the user did not ask for.
 - For index.html: keep the doctype, stylesheet, and script tags.
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
           },
-        ],
-        { model: options.model, task: path.endsWith('.css') ? 'style' : 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 180_000, attempts: 2, signal: options.signal, deadline: options.deadline }
-      );
-      const next = parseFile(path, raw);
-      if (next.trim() && !looksTruncated(path, next) && !(path.endsWith('.js') && repeatedBlock(next))) {
+        ];
+        const raw = await askComplete(path, messages, {
+          model: options.model,
+          task: path.endsWith('.css') ? 'style' : 'code',
+          onNote: options.onNote,
+          onModelUsed: options.onModelUsed,
+          maxTokens: rewrite && path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : tokenLimit(path),
+          temperature: 0.25,
+          timeoutMs: 180_000,
+          attempts: 2,
+          signal: options.signal,
+          deadline: options.deadline,
+        });
+        return parseFile(path, raw);
+      };
+      let next = await askUpdate(false);
+      if (!updatable(next) || next.trim() === current.trim()) {
+        options.onNote?.(`The update to ${path} did not change the file, so Lurk asks again for a fresh file.`);
+        next = await askUpdate(true);
+      }
+      if (updatable(next)) {
         contents.set(path, next);
         options.onFile?.(path, next);
       } else {

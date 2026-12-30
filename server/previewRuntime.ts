@@ -11,18 +11,35 @@ const LURK_APP_RUNTIME = `(function(){
   var hosted = Boolean(token);
   var ns = 'lurk-app:' + (token || location.pathname || 'local');
   var sessionKey = ns + ':session';
+  var memoryStore = {};
+  function readStore(key){
+    try {
+      var stored = localStorage.getItem(key);
+      if (stored !== null && stored !== undefined) return stored;
+    } catch (e) {}
+    return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null;
+  }
+  function writeStore(key, value){
+    var text = String(value);
+    memoryStore[key] = text;
+    try { localStorage.setItem(key, text); } catch (e) {}
+  }
+  function removeStore(key){
+    delete memoryStore[key];
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
   function readJson(key, fallback){
-    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+    try { var raw = readStore(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
   }
   function writeJson(key, value){
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    try { writeStore(key, JSON.stringify(value)); } catch (e) {}
   }
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function sessionToken(){
-    try { return localStorage.getItem(sessionKey) || ''; } catch (e) { return ''; }
+    try { return readStore(sessionKey) || ''; } catch (e) { return ''; }
   }
   function setSessionToken(value){
-    try { if (value) localStorage.setItem(sessionKey, value); else localStorage.removeItem(sessionKey); } catch (e) {}
+    try { if (value) writeStore(sessionKey, value); else removeStore(sessionKey); } catch (e) {}
   }
   function api(method, path, body){
     var headers = { 'Accept': 'application/json' };
@@ -177,7 +194,7 @@ const LURK_APP_RUNTIME = `(function(){
         if (hosted) {
           return api('POST', '/auth/logout', {}).catch(function(){ return { ok: true }; }).then(function(){ setSessionToken(''); return true; });
         }
-        try { localStorage.removeItem(ns + ':user'); } catch (e) {}
+        removeStore(ns + ':user');
         setSessionToken('');
         return Promise.resolve(true);
       }
@@ -202,6 +219,25 @@ const ERROR_RUNTIME = `(function(){
     try { parent.postMessage(Object.assign({ source: 'lurk-preview' }, payload), '*'); } catch (e) {}
   }
   window.addEventListener('error', function(event){
+    var target = event.target;
+    if (target && target !== window) {
+      var tag = String(target.tagName || '').toLowerCase();
+      if (tag === 'script' || tag === 'link' || tag === 'img') {
+        var url = target.src || target.href || '';
+        if (url) {
+          send({
+            type: 'error',
+            message: 'Failed to load ' + tag + ': ' + url,
+            filename: String(url),
+            stack: ''
+          });
+        }
+      }
+      return;
+    }
+  }, true);
+  window.addEventListener('error', function(event){
+    if (event.target && event.target !== window) return;
     var err = event.error;
     send({
       type: 'error',
@@ -225,7 +261,10 @@ const ERROR_RUNTIME = `(function(){
     try { originalError.apply(console, arguments); } catch (e) {}
     var text = Array.prototype.map.call(arguments, function(item){
       if (item && item.stack) return String(item.stack);
-      return String(item);
+      if (item && typeof item === 'object') {
+        try { return JSON.stringify(item); } catch (e) {}
+      }
+      try { return String(item); } catch (e) { return 'Unknown error'; }
     }).join(' ');
     send({ type: 'console', level: 'error', text: text.slice(0, 2000) });
   };

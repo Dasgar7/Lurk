@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import helmet from 'helmet';
-import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { config, validateStartupConfig } from './server/config';
 import { getEffectiveIp, getUser } from './server/auth';
@@ -19,12 +18,11 @@ import {
   loadProject,
   saveProject,
   signPreviewToken,
-  verifyPreviewToken,
   type LurkProject,
 } from './server/projects';
 import { runBuildAgent, runChatAgent, runIterateAgent, internalPreviewUrl } from './server/agent';
 import { publicCatalog } from './server/models';
-import { injectPreviewRuntime } from './server/previewRuntime';
+import { applyApiCors, registerPreviewRoutes } from './server/previewHttp';
 import { deleteProjectBackend, registerProjectBackendRoutes } from './server/projectBackend';
 import { registerOwnerWorkspaceRoutes } from './server/ownerWorkspace';
 import { attachJobStream, cancelAgentJob, findActiveJobForProject, getJob, listActiveJobs, startAgentJob } from './server/jobs';
@@ -35,25 +33,6 @@ dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-const MIME: Record<string, string> = {
-  html: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  mjs: 'text/javascript; charset=utf-8',
-  json: 'application/json; charset=utf-8',
-  md: 'text/markdown; charset=utf-8',
-  txt: 'text/plain; charset=utf-8',
-  svg: 'image/svg+xml',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-  ico: 'image/x-icon',
-  woff: 'font/woff',
-  woff2: 'font/woff2',
-};
 
 function previewWithPath(uid: string, project: LurkProject): LurkProject & { previewPath: string } {
   const token = ensurePreviewToken(uid, project);
@@ -221,40 +200,7 @@ async function startServer() {
     })
   );
 
-  const corsDelegate: cors.CorsOptionsDelegate<Request> = (req, callback) => {
-    const origin = req.headers.origin;
-    if (!origin) return callback(null, { origin: false });
-    const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim().toLowerCase();
-    try {
-      const originUrl = new URL(origin);
-      if (host && originUrl.host.toLowerCase() === host) return callback(null, { origin: true, credentials: true });
-      if (!config.isProd && (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1')) {
-        return callback(null, { origin: true, credentials: true });
-      }
-    } catch {
-      return callback(null, { origin: false });
-    }
-    if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
-      return callback(null, { origin: true, credentials: true });
-    }
-    return callback(null, { origin: false });
-  };
-  // Sandboxed previews run as an opaque origin (`null`) and still need LurkApp APIs.
-  app.use('/api/app', (req, res, next) => {
-    if (req.headers.origin === 'null') {
-      res.setHeader('Access-Control-Allow-Origin', 'null');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept');
-      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
-      res.setHeader('Vary', 'Origin');
-      if (req.method === 'OPTIONS') {
-        res.status(204).end();
-        return;
-      }
-    }
-    next();
-  });
-
-  app.use('/api', cors(corsDelegate));
+  applyApiCors(app);
 
   const generalLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -276,46 +222,7 @@ async function startServer() {
   app.use(express.json({ limit: '12mb' }));
 
   // ---- Opaque preview host: serves a saved project without Lurk login cookies ----
-  const servePreview = (req: Request, res: Response) => {
-    const token = decodeURIComponent(String(req.params.token || ''));
-    const verified = verifyPreviewToken(token);
-    if (!verified) {
-      res.status(403).type('text/plain').send('This preview link is invalid or expired.');
-      return;
-    }
-    const project = loadProject(verified.uid, verified.projectId);
-    if (!project) {
-      res.status(404).type('text/plain').send('Project not found.');
-      return;
-    }
-    const rawFile = (req.params as any)[0] || req.params.file || 'index.html';
-    const clean = path.posix.normalize(String(rawFile).replace(/^\/+/, '')) || 'index.html';
-    if (clean.startsWith('..') || clean.includes('\0')) {
-      res.status(400).type('text/plain').send('Invalid file path.');
-      return;
-    }
-    const file = project.files.find((f) => path.posix.normalize(f.path.replace(/^\.?\//, '')) === clean);
-    if (!file) {
-      res.status(404).type('text/plain').send(`File "${clean}" was not found in this project.`);
-      return;
-    }
-    const ext = path.extname(clean).slice(1).toLowerCase();
-    res.setHeader('Content-Type', MIME[ext] || 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    if (ext === 'html' || ext === 'htm') {
-      // Isolate generated preview documents from Lurk's origin, including top-level opens.
-      res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-modals allow-popups');
-    }
-    if (ext === 'png' && /^[A-Za-z0-9+/=\s]+$/.test(file.content) && !file.content.includes('<')) {
-      res.send(Buffer.from(file.content, 'base64'));
-      return;
-    }
-    res.send(ext === 'html' || ext === 'htm' ? injectPreviewRuntime(file.content) : file.content);
-  };
-  app.get('/api/preview/:token', servePreview);
-  app.get('/api/preview/:token/*', servePreview);
+  registerPreviewRoutes(app);
 
   // ---- Per-project generated-app backend, scoped by preview token ----
   registerProjectBackendRoutes(app);

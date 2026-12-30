@@ -121,16 +121,24 @@ function scriptTagsFor(paths: string[]): string {
     .join('\n');
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function localAssetRefPattern(attr: 'src' | 'href', filePath: string, flags = ''): RegExp {
+  return new RegExp(`${attr}=["'](?:\\./)?${escapeRegExp(filePath)}["']`, flags);
+}
+
 export function ensureHtmlAssets(html: string, files: string[], spec?: Pick<ProjectSpec, 'name' | 'tagline' | 'prompt'>): string {
   let text = html;
-  if (/<html[\s>]/i.test(text) && !/href=["']styles\.css["']/i.test(text)) {
+  if (/<html[\s>]/i.test(text) && !localAssetRefPattern('href', 'styles.css', 'i').test(text)) {
     if (/<\/head\s*>/i.test(text)) text = text.replace(/<\/head\s*>/i, '  <link rel="stylesheet" href="styles.css">\n</head>');
     else text = text.replace(/<html([^>]*)>/i, '<html$1>\n<head>\n  <link rel="stylesheet" href="styles.css">\n</head>');
   }
   text = ensureHtmlBrandTags(text, spec || { name: 'App', tagline: '', prompt: '' });
   const jsFiles = files.filter((filePath) => filePath.endsWith('.js'));
   for (const filePath of jsFiles) {
-    const pattern = new RegExp(`src=["']${filePath.replace('.', '\\.')}["']`, 'i');
+    const pattern = localAssetRefPattern('src', filePath, 'i');
     if (!pattern.test(text)) {
       const tag = `  <script src="${filePath}"${filePath === 'app.js' ? ' defer' : ''}></script>`;
       if (/<\/body\s*>/i.test(text)) text = text.replace(/<\/body\s*>/i, `${tag}\n</body>`);
@@ -833,11 +841,11 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     if (!/<!doctype html>/i.test(content)) add('index.html', 'index.html has no doctype.');
     if (!/<html[\s>]/i.test(content)) add('index.html', 'index.html has no <html> tag.');
     if (!/<\/html>/i.test(content)) add('index.html', 'index.html is not closed properly.');
-    if (!/href=["']styles\.css["']/.test(content)) add('index.html', 'index.html does not link styles.css.');
-    if (!/src=["']app\.js["']/.test(content)) add('index.html', 'index.html does not load app.js.');
+    if (!localAssetRefPattern('href', 'styles.css').test(content)) add('index.html', 'index.html does not link styles.css.');
+    if (!localAssetRefPattern('src', 'app.js').test(content)) add('index.html', 'index.html does not load app.js.');
     for (const file of jsFiles) {
       if (file.path === 'app.js') continue;
-      const pattern = new RegExp(`src=["']${file.path.replace('.', '\\.')}["']`);
+      const pattern = localAssetRefPattern('src', file.path);
       if (!pattern.test(content)) add('index.html', `index.html does not load ${file.path}.`);
     }
     const knownPaths = new Set(files.map((file) => normalizeProjectPath(file.path)));
@@ -858,7 +866,10 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     }
     if (spec && projectKind(spec.archetype) === 'game') {
       const combined = `${content}\n${jsFiles.map((file) => file.content).join('\n')}`;
-      if (!/<canvas\b/i.test(content) && !/getContext\s*\(\s*['"]2d['"]/.test(combined)) {
+      const hasCanvas = /<canvas\b/i.test(content);
+      const hasCanvasContext = /getContext\s*\(\s*['"](?:2d|webgl2?|experimental-webgl)['"]/.test(combined);
+      const hasWebGlRenderer = /\bWebGLRenderer\b/.test(combined);
+      if (!hasCanvas && !hasCanvasContext && !hasWebGlRenderer) {
         add('index.html', 'This game needs a canvas playfield.');
       }
     }

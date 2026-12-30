@@ -284,7 +284,7 @@ async function startServer() {
       res.status(403).type('text/plain').send('This preview link is invalid or expired.');
       return;
     }
-    const project = loadProject(verified.uid, verified.projectId) || loadEphemeralProject(verified.uid, verified.projectId);
+    const project = loadEphemeralProject(verified.uid, verified.projectId) || loadProject(verified.uid, verified.projectId);
     if (!project) {
       res.status(404).type('text/plain').send('Project not found.');
       return;

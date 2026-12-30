@@ -254,7 +254,7 @@ export interface ResolvedPreviewProject {
 export function resolveAppProject(token: string): ResolvedPreviewProject {
   const verified = verifyPreviewToken(token);
   if (!verified) throw new ProjectBackendError(401, 'This app token is invalid or expired.');
-  const project = loadProject(verified.uid, verified.projectId) || loadEphemeralProject(verified.uid, verified.projectId);
+  const project = loadEphemeralProject(verified.uid, verified.projectId) || loadProject(verified.uid, verified.projectId);
   if (!project) throw new ProjectBackendError(404, 'Project not found.');
   return verified;
 }

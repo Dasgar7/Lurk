@@ -140,7 +140,22 @@ export function ensureHtmlAssets(html: string, files: string[], spec?: Pick<Proj
       else text = `${text}\n${tag}`;
     }
   }
+  text = ensureFormMessage(text);
   return text.trim();
+}
+
+/**
+ * Every form gets one message element for its result text. The page prompts
+ * ask for it, and this guarantees the element exists so app.js can write the
+ * success text into #form-message without hitting a null element.
+ */
+export function ensureFormMessage(html: string): string {
+  if (!/<form\b/i.test(html)) return html;
+  if (/\bid\s*=\s*["']form-message["']/i.test(html)) return html;
+  const tag = '<p id="form-message" role="status" aria-live="polite"></p>';
+  const index = html.search(/<\/form\s*>/i);
+  if (index >= 0) return `${html.slice(0, index)}${tag}\n${html.slice(index)}`;
+  return html;
 }
 
 /** Close (or drop) surplus <div> tags so a good page is never left broken. */
@@ -401,7 +416,7 @@ const BASE_RULES = [
   'window.LurkApp.db is the database with these methods: db.list(collection), db.get(collection, id), db.create(collection, item), db.update(collection, id, patch), db.remove(collection, id); kv.get(key), kv.set(key, value), kv.del(key); auth.register, auth.login, auth.me, auth.logout; secrets.fetch(url, options). There is no db.fetch. window.LurkApp.auth is real sign up, login, me, and logout. For a simple page form, window.LurkApp.db.create(collection, item) or localStorage is enough.',
   'Write short, simple code. Build only what the user asked for. Do not add extra features, extra database calls, or repeated blocks. Each block of code must appear once.',
   'For a simple tool or landing page that does not need accounts or shared server data, use localStorage and plain DOM code. Use window.LurkApp only when the user asks for accounts, shared data, or a server.',
-  'Every form must have a <button type="submit"> inside it, a submit handler with event.preventDefault(), and a visible success message in a page element. Never use alert() or confirm(), and never put action= or method= on a form.',
+  'Every form must have a <button type="submit"> inside it and an empty message element for the result, for example <p id="form-message" role="status"></p>. A submit handler with event.preventDefault() writes a clear success message into #form-message. Never use alert() or confirm(), and never put action= or method= on a form.',
   'Guard optional elements: const el = document.querySelector(...); if (el) { ... }. Only use element ids and classes that exist in index.html.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs. Every button must do something real.',
   'Write content specific to the user idea: real headings, copy, menu items, prices, sections, labels, and working controls. Never output a generic template or a list of placeholder items.',
@@ -914,6 +929,8 @@ Rules for app.js:
 - Write each block of code once. Keep the file short and complete. Do not repeat code.
 ${extraRules}
 - Every <form> needs a submit handler: form.addEventListener('submit', (event) => { event.preventDefault(); ... }). Never let a form navigate away.
+- A submit handler writes its success text into the element with id form-message. Never set textContent or innerText on a querySelector result unless you checked it is not null.
+- Never declare a variable named location at the top level. The browser already has window.location. Use a name like place or address instead.
 - Never call methods that do not exist on window.LurkApp. Use only db.list, db.get, db.create, db.update, db.remove, kv.get, kv.set, kv.del, auth.register, auth.login, auth.me, auth.logout, and secrets.fetch.
 - Reply with ONLY the complete app.js file. No markdown.`,
     },
@@ -982,8 +999,8 @@ function missingIds(js: string, ids: Set<string>): string[] {
       const index = match.index ?? 0;
       const before = js.slice(Math.max(0, index - 90), index);
       const after = js.slice(index + match[0].length, index + match[0].length + 24);
-      // An optional element that the code null-checks is not a broken reference.
-      if (/^\s*\??\./.test(after)) continue;
+      // Optional chaining (el?.textContent) handles a missing element safely.
+      if (/^\s*\?\./.test(after)) continue;
       const decl = before.match(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:document\.)?\s*$/);
       if (decl) {
         const name = decl[1].replace(/[$]/g, '\\$&');
@@ -1067,6 +1084,9 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
       if (badDb.length) add(file.path, `${file.path} calls LurkApp.db.${badDb[0]} which does not exist. Use only db.list, db.get, db.create, db.update, or db.remove.`);
       if (spec && localOnlySpec(spec) && /(?<![.\w$])db\.(?:list|get|create|update|remove)\s*\(/.test(file.content) && !/(?:const|let|var)\s+db\s*=/.test(file.content)) {
         add(file.path, `${file.path} calls db but db is not defined. This app is local-only, so use plain DOM code and localStorage.`);
+      }
+      if (/^(?:const|let|var)\s+location\b/m.test(file.content)) {
+        add(file.path, `${file.path} declares a variable named location. The browser already uses that name, so the script stops with an error. Rename it, for example to place.`);
       }
     }
     if (spec && projectKind(spec.archetype) === 'game') {
@@ -1599,8 +1619,9 @@ Rules:
 - Keep the project working and keep the same purpose.
 - Fix every problem listed above. You MUST make a real change, not the same file again.
 - Write the file once from start to finish. Do not repeat blocks. Keep it short. The last line must be complete.
-- If a problem says an id is not in index.html, replace it with one of the ids listed above, or guard it with if (element) { ... }.
-- Only use element ids that exist in index.html. Never invent a new id.
+- If a problem says an id is not in index.html, replace it with one of the ids listed above, or guard it with if (element) { ... }. A form success message goes into #form-message, which exists in index.html.
+- Only use element ids that exist in index.html. Never invent a new id. Never set textContent or innerText on a querySelector result unless you checked it is not null.
+- Never declare a top-level variable named location, because the browser already uses that name.
 - Do not add login, logout, sign-up, or account code that the user did not ask for.
 ${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not use window.LurkApp and do not call any db method. There is no global db variable.` : ''}
 - For index.html: keep a doctype, the stylesheet link, and every required script tag.
@@ -1820,7 +1841,7 @@ Rules:
 - Apply the user change request and keep everything else working.
 - Change only what this request needs. Do not rebuild unrelated parts of the file.
 - Keep the file short and complete. No placeholders. Write each block once. Do not repeat code.
-- For JavaScript: only use ids that exist in index.html.
+- For JavaScript: only use ids that exist in index.html. Write form success messages into the element with id form-message. Never set textContent or innerText on a querySelector result unless you checked it is not null. Never declare a top-level variable named location.
 - Do not add login, logout, sign-up, or account code that the user did not ask for.
 - For index.html: keep the doctype, stylesheet, and script tags.
 - Reply with ONLY the complete updated ${path} file. No markdown.`,

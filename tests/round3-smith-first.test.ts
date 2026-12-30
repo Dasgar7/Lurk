@@ -193,5 +193,20 @@ describe('Preview browser allowlist and app quality checks', () => {
 
     const alerting: ProjectFile[] = [good[0], good[1], { ...good[2], content: good[2].content.replace('e.preventDefault();', "e.preventDefault(); alert('Order placed');") }];
     expect(builder.validateProjectFiles(alerting, spec).errors.join(' ')).toContain('uses alert()');
+
+    const nullMessage: ProjectFile[] = [good[0], good[1], { ...good[2], content: `${good[2].content}const msg = document.querySelector('#message');\nmsg.textContent = 'Thanks';\n` }];
+    expect(builder.validateProjectFiles(nullMessage, spec).errors.join(' ')).toContain('not in index.html: message');
+
+    const guardedMessage: ProjectFile[] = [good[0], good[1], { ...good[2], content: `${good[2].content}const msg = document.querySelector('#message');\nif (msg) msg.textContent = 'Thanks';\n` }];
+    expect(builder.validateProjectFiles(guardedMessage, spec).ok).toBe(true);
+
+    const locationVar: ProjectFile[] = [good[0], good[1], { ...good[2], content: `${good[2].content}const location = 'Main St';\nconsole.log(location);\n` }];
+    expect(builder.validateProjectFiles(locationVar, spec).errors.join(' ')).toContain('named location');
+
+    const withMessage = builder.ensureFormMessage('<form id="f"><input id="n"><button>Send</button></form>');
+    expect(withMessage).toContain('<p id="form-message" role="status" aria-live="polite"></p>');
+    expect(withMessage.indexOf('form-message')).toBeLessThan(withMessage.indexOf('</form>'));
+    expect(builder.ensureFormMessage(withMessage)).toBe(withMessage);
+    expect(builder.ensureFormMessage('<p>No form here</p>')).toBe('<p>No form here</p>');
   });
 });

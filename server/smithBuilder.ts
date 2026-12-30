@@ -323,7 +323,7 @@ const BASE_RULES = [
   'You write complete, production-quality multi-file web projects that a total beginner can use with no setup.',
   'Choose the design system, palette, typography, layout, motion, and aesthetic specifically for what the user asked for. Do not reuse a generic violet theme.',
   'Prefer plain HTML, CSS, and JavaScript. Three.js from a CDN is allowed when the user asks for 3D or WebGL.',
-  'Every app is full-stack: the page, the interface logic, and the data layer. Use window.LurkApp for db, kv, auth, and secrets. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
+  'Every app is full-stack when it needs accounts or shared data: the page, the interface logic, and the data layer. A simple landing page or local-only tool uses plain DOM code and localStorage. Use window.LurkApp only when the project needs accounts, shared data, or a server. Never put secret values in client code; call window.LurkApp.secrets.fetch so the server uses the stored secret.',
   'window.LurkApp.db is the database with these methods: db.list(collection), db.get(collection, id), db.create(collection, item), db.update(collection, id, patch), db.remove(collection, id); kv.get(key), kv.set(key, value), kv.del(key); auth.register, auth.login, auth.me, auth.logout; secrets.fetch(url, options). There is no db.fetch. window.LurkApp.auth is real sign up, login, me, and logout. For a simple page form, window.LurkApp.db.create(collection, item) or localStorage is enough.',
   'Write short, simple code. Build only what the user asked for. Do not add extra features, extra database calls, or repeated blocks. Each block of code must appear once.',
   'For a simple tool or landing page that does not need accounts or shared server data, use localStorage and plain DOM code. Use window.LurkApp only when the user asks for accounts, shared data, or a server.',
@@ -621,7 +621,9 @@ function kindHtmlRules(spec: ProjectSpec): string {
   }
   if (kind === 'website') {
     return [
-      '- Build a complete marketing or content website: sticky nav, hero, at least four real sections, a contact form, and a footer.',
+      '- Build a complete marketing or content website: sticky nav, hero, at least four real sections, one form, and a footer.',
+      '- Do not add login, sign-up, logout, or account buttons. This is a simple page with no accounts.',
+      '- Give the form and each field a simple id, for example id="order-form", id="name", id="email".',
       '- Use real copy that matches the user request. No lorem ipsum and no empty sections.',
       '- Match the subject: for a coffee shop show the drinks menu, prices, opening hours, location, and a booking or order form.',
       '- Include working buttons or links that scroll to sections and a form that shows a clear success message. Give important elements ids.',
@@ -801,11 +803,11 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - Desktop controls: arrows, WASD, Space, and Escape for pause. Mobile controls: real touch buttons or a drag zone that work with pointer events.
 - Save the high score with window.LurkStore or localStorage.`
       : kind === 'website'
-        ? `- Add smooth scrolling for nav links that point to section ids.
-- The contact or order form must validate, save the request in localStorage under the key ${plan.storageKey}, reset the form, and show a clear success message. Do not call window.LurkApp.
-- Do not invent a fake backend or extra pages. No mobile menu toggle is needed. Keep app.js under 80 lines.`
+        ? `- Write only two things: smooth scrolling for nav links, and one submit handler for the form.
+- The submit handler must call event.preventDefault(), save the request in localStorage under the key ${plan.storageKey}, reset the form, and show a clear success message in the page. Do not call window.LurkApp.
+- Do not write login, logout, sign-up, account, or mobile menu code. Do not add a fake backend or extra pages. Keep app.js under 50 lines.`
         : localOnlySpec(plan)
-          ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp and do not add login or accounts.
+          ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp and do not write login, logout, or account code.
 - On load, read the saved items and render them. Wire adding items from the form, toggling done, deleting items, and the filter buttons. Update the visible count or status message. Save after every change.
 - Keep app.js short, under 100 lines. Do not repeat blocks.`
           : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
@@ -832,7 +834,7 @@ ${[...collectIds(html)].join(', ') || 'none'}
 Rules for app.js:
 - Plain browser JavaScript. ES modules are allowed. Three.js is allowed for 3D scenes.
 - Use document.getElementById or querySelector, addEventListener, localStorage, and window.LurkApp only when these rules say so.
-- Every element id and class you use MUST exist in the HTML above. Never invent ids such as contact-form. Guard optional elements with if (el) { ... }.
+- Every element id and class you use MUST exist in the HTML above. Never invent a new id. Guard optional elements with if (el) { ... }.
 - The project must work straight away when the page loads.
 - Write each block of code once. Keep the file short and complete. Do not repeat code.
 ${extraRules}
@@ -1485,9 +1487,13 @@ async function repairFile(
   errors: string[],
   plan: ProjectSpec,
   html: string,
-  options: SmithFileCallbacks
+  options: SmithFileCallbacks,
+  fresh = false
 ): Promise<string> {
   options.onNote?.(`Fixing ${path}…`);
+  // A long or broken script is easier to rebuild short than to patch. Showing
+  // the old file again makes a small model copy its mistakes and repeat blocks.
+  const rewrite = path.endsWith('.js') && (fresh || current.length > 4000);
   const raw = await askComplete(path, 
     [
       { role: 'system', content: BASE_RULES },
@@ -1503,20 +1509,20 @@ ${[...collectIds(html)].join(', ') || 'none'}
 
 ${path === 'index.html' ? `Current index.html:\n${promptBrief(html, 8000)}` : `HTML outline:\n${htmlOutline(html)}`}
 
-Here is the current file:
-${promptBrief(current, 8000)}
+${rewrite ? `Write a new, short, complete ${path} from scratch that fixes every problem above. Do not copy the old file. Keep it under 50 lines.` : `Here is the current file:\n${promptBrief(current, 8000)}`}
 
 Rules:
 - Keep the project working and keep the same purpose.
 - Fix every problem listed above. You MUST make a real change, not the same file again.
 - Write the file once from start to finish. Do not repeat blocks. Keep it short. The last line must be complete.
 - If a problem says an id is not in index.html, replace it with one of the ids listed above, or guard it with if (element) { ... }.
-- Only use element ids that exist in index.html.
+- Only use element ids that exist in index.html. Never invent a new id.
+- Do not add login, logout, sign-up, or account code that the user did not ask for.
 - For index.html: keep a doctype, the stylesheet link, and every required script tag.
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.15, timeoutMs: fileBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : tokenLimit(path), temperature: 0.15, timeoutMs: fileBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
   );
   const fixed = parseFile(path, raw);
   if (looksTruncated(path, fixed)) throw new Error(`${path} came back cut off.`);
@@ -1544,7 +1550,7 @@ async function repairUntilValid(
       if (path === 'README.md') continue;
       const current = contents.get(path) || '';
       try {
-        const repaired = await repairFile(path, current, validation.fileErrors[path], spec, contents.get('index.html') || '', options);
+        const repaired = await repairFile(path, current, validation.fileErrors[path], spec, contents.get('index.html') || '', options, round >= 2);
         if (repaired.trim()) {
           contents.set(path, repaired);
           options.onFile?.(path, repaired);
@@ -1730,6 +1736,7 @@ Rules:
 - Change only what this request needs. Do not rebuild unrelated parts of the file.
 - Keep the file short and complete. No placeholders. Write each block once. Do not repeat code.
 - For JavaScript: only use ids that exist in index.html.
+- Do not add login, logout, sign-up, or account code that the user did not ask for.
 - For index.html: keep the doctype, stylesheet, and script tags.
 - Reply with ONLY the complete updated ${path} file. No markdown.`,
           },

@@ -22,7 +22,7 @@ export interface ServerConfig {
   maxConcurrentCommandsPerUser: number;
 }
 
-const DEFAULT_SMITH_URL = 'https://smith-63p0.onrender.com';
+export const DEFAULT_SMITH_URL = 'https://smith-63p0.onrender.com';
 
 function trimSlash(value: string): string {
   return value.replace(/\/+$/, '');

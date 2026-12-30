@@ -137,7 +137,8 @@ describe('Smith address refresh from url.json', () => {
     expect(builder).toContain('Refreshing the Smith address and trying again');
     expect(builder).toContain('attempts: i === 0 ? (id === \'gnx-smith\' ? 3 : (options.attempts ?? 2)) : 1');
     const client = read('server/gnxSmithClient.ts');
-    expect(client).toContain('if (await refreshGnxSmithUrl(true)) return probe();');
+    expect(client).toContain('if (await refreshGnxSmithUrl(true)) {');
+    expect(client).toContain('if (config.gnxSmithUrl !== DEFAULT_SMITH_URL)');
   });
 });
 

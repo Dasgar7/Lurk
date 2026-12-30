@@ -1,4 +1,4 @@
-import { config, safeLog } from './config';
+import { config, DEFAULT_SMITH_URL, safeLog } from './config';
 import { callCatalogModel } from './models';
 
 export type SmithRole = 'system' | 'user' | 'assistant';
@@ -296,6 +296,18 @@ export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boo
   await refreshGnxSmithUrl();
   const first = await probe();
   if (first.ok) return first;
-  if (await refreshGnxSmithUrl(true)) return probe();
+  if (await refreshGnxSmithUrl(true)) {
+    const second = await probe();
+    if (second.ok) return second;
+  }
+  // The address in url.json can be a temporary tunnel that has expired. Fall
+  // back to the default Smith server while it is healthy.
+  if (config.gnxSmithUrl !== DEFAULT_SMITH_URL) {
+    const previous = config.gnxSmithUrl;
+    config.gnxSmithUrl = DEFAULT_SMITH_URL;
+    const fallback = await probe();
+    if (fallback.ok) return fallback;
+    config.gnxSmithUrl = previous;
+  }
   return first;
 }

@@ -648,6 +648,23 @@ function kindHtmlRules(spec: ProjectSpec): string {
   ].join('\n');
 }
 
+function htmlOutline(html: string): string {
+  const ids: string[] = [];
+  for (const m of html.matchAll(/<([a-zA-Z][\w-]*)\b([^>]*)>/g)) {
+    const id = m[2].match(/\bid\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (id) ids.push(`${m[1].toLowerCase()}#${id}`);
+  }
+  const classes = new Set<string>();
+  for (const m of html.matchAll(/class\s*=\s*["']([^"']+)["']/gi)) {
+    for (const name of m[1].split(/\s+/)) if (name) classes.add(name);
+  }
+  const headings = [...html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)]
+    .map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  return `Elements with ids: ${ids.slice(0, 80).join(', ') || 'none'}\nClasses: ${[...classes].slice(0, 60).join(', ') || 'none'}\nHeadings: ${headings.join(' | ') || 'none'}`;
+}
+
 function htmlPrompt(plan: ProjectSpec): SmithMessage[] {
   return [
     { role: 'system', content: BASE_RULES },
@@ -687,9 +704,9 @@ function cssPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
 
 Project name: ${plan.name}
 Kind: ${kind}
-What the user asked for: ${promptBrief(plan.prompt, 3000)}
-The HTML of the project is:
-${promptBrief(html, 12000)}
+What the user asked for: ${promptBrief(plan.prompt, 1000)}
+HTML outline:
+${htmlOutline(html)}
 
 Rules for styles.css:
 - Plain CSS only. No preprocessor syntax.
@@ -803,11 +820,11 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 
 Project name: ${plan.name}
 Kind: ${kind} (${plan.archetype})
-What the user asked for: ${promptBrief(plan.prompt, 6000)}
+What the user asked for: ${promptBrief(plan.prompt, 2000)}
 Features: ${plan.features.join(', ')}
 Other script files already written: ${extras.join(', ') || 'none'}
-The HTML of the project is:
-${promptBrief(html, 6000)}
+HTML outline:
+${htmlOutline(html)}
 
 Element ids that exist in the HTML (use ONLY these ids, never invent an id):
 ${[...collectIds(html)].join(', ') || 'none'}
@@ -1447,17 +1464,17 @@ function minFileLength(path: string): number {
 function tokenLimit(path: string): number {
   // GNX Smith generates about 6 tokens a second on its free CPU, so these caps
   // stay tight enough for a real file to finish inside the build budget.
-  if (path === 'index.html') return 1500;
-  if (path === 'styles.css') return 1000;
+  if (path === 'index.html') return 1200;
+  if (path === 'styles.css') return 850;
   if (path === 'game.js') return 1600;
-  if (path === 'app.js') return 1100;
+  if (path === 'app.js') return 1000;
   if (path === 'api.js' || path === 'store.js') return 900;
   return 1000;
 }
 
 /** How long Lurk waits for one whole file, including a fallback model. */
 function fileBudget(path: string): number {
-  if (path === 'index.html') return 320_000;
+  if (path === 'index.html') return 340_000;
   if (path === 'styles.css') return 190_000;
   return 210_000;
 }
@@ -1484,8 +1501,7 @@ ${errors.map((e) => `- ${e}`).join('\n')}
 Element ids that exist in index.html (use ONLY these ids):
 ${[...collectIds(html)].join(', ') || 'none'}
 
-Current index.html:
-${promptBrief(html, 5000)}
+${path === 'index.html' ? `Current index.html:\n${promptBrief(html, 8000)}` : `HTML outline:\n${htmlOutline(html)}`}
 
 Here is the current file:
 ${promptBrief(current, 8000)}

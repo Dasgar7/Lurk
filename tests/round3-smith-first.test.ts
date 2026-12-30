@@ -187,5 +187,11 @@ describe('Preview browser allowlist and app quality checks', () => {
 
     const deadLinks: ProjectFile[] = [{ ...good[0], content: good[0].content.replace('href="#menu"', 'href="#"') }, good[1], good[2]];
     expect(builder.validateProjectFiles(deadLinks, spec).errors.join(' ')).toContain('href="#"');
+
+    const noButton: ProjectFile[] = [{ ...good[0], content: good[0].content.replace('<button>Send</button>', '') }, good[1], good[2]];
+    expect(builder.validateProjectFiles(noButton, spec).errors.join(' ')).toContain('no submit button');
+
+    const alerting: ProjectFile[] = [good[0], good[1], { ...good[2], content: good[2].content.replace('e.preventDefault();', "e.preventDefault(); alert('Order placed');") }];
+    expect(builder.validateProjectFiles(alerting, spec).errors.join(' ')).toContain('uses alert()');
   });
 });

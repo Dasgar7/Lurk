@@ -84,7 +84,9 @@ async function exerciseApp(
   errors: string[]
 ): Promise<void> {
   const errorCountBefore = ub.logEntries.filter((entry: any) => entry.type === 'error').length;
+  let dialogs = 0;
   page.on('dialog', (dialog: any) => {
+    dialogs += 1;
     void dialog.dismiss().catch(() => {});
   });
 
@@ -145,20 +147,56 @@ async function exerciseApp(
     }
     if (clicked > 0) checks.push(`Clicked ${clicked} buttons with no crash`);
 
-    const input = page.locator('input[type="text"]:visible, input:not([type]):visible').first();
-    if (await input.count().catch(() => 0)) {
-      await input.fill('Lurk test').catch(() => {});
-      const form = page.locator('form:visible').first();
-      if (await form.count().catch(() => 0)) {
-        const beforeSubmit = new URL(page.url());
-        await form.evaluate((element: HTMLFormElement) => element.requestSubmit()).catch(() => {});
-        await page.waitForTimeout(600);
-        const afterSubmit = new URL(page.url());
-        if (afterSubmit.pathname !== beforeSubmit.pathname || afterSubmit.search !== beforeSubmit.search) {
-          errors.push('Submitting the form navigated away from the app. Handle the submit event in app.js with event.preventDefault() and show a success message.');
-        } else {
-          checks.push('The main form accepted a test entry');
-        }
+    const form = page.locator('form:visible').first();
+    if (await form.count().catch(() => 0)) {
+      const submitCount = await form
+        .locator('button[type="submit"]:visible, input[type="submit"]:visible, button:not([type]):visible')
+        .count()
+        .catch(() => 0);
+      if (submitCount === 0) {
+        errors.push('The form has no submit button, so a user cannot send it. Add a button with type="submit" inside the form.');
+      }
+      await form
+        .locator('input:visible, select:visible, textarea:visible')
+        .evaluateAll((elements: any[]) => {
+          for (const element of elements) {
+            if (element.disabled || element.readOnly) continue;
+            const tag = String(element.tagName || '').toLowerCase();
+            const type = String(element.type || '').toLowerCase();
+            if (tag === 'select') {
+              const option = [...element.options].find((item) => item.value);
+              if (option) element.value = option.value;
+            } else if (type === 'checkbox' || type === 'radio') {
+              if (element.required) element.checked = true;
+            } else if (!element.value) {
+              if (type === 'email') element.value = 'test@example.com';
+              else if (type === 'number') element.value = '2';
+              else if (type === 'tel') element.value = '5551234567';
+              else if (type === 'date') element.value = '2026-12-30';
+              else if (type === 'time') element.value = '12:00';
+              else if (type === 'url') element.value = 'https://example.com';
+              else element.value = 'Lurk test';
+            }
+            element.dispatchEvent(new Event('input', { bubbles: true }));
+            element.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        })
+        .catch(() => {});
+      const beforeSubmit = new URL(page.url());
+      const textBefore = String((await page.locator('body').innerText().catch(() => '')) || '');
+      const dialogsBefore = dialogs;
+      await form.evaluate((element: HTMLFormElement) => element.requestSubmit()).catch(() => {});
+      await page.waitForTimeout(700);
+      const afterSubmit = new URL(page.url());
+      const textAfter = String((await page.locator('body').innerText().catch(() => '')) || '');
+      if (afterSubmit.pathname !== beforeSubmit.pathname || afterSubmit.search !== beforeSubmit.search) {
+        errors.push('Submitting the form navigated away from the app. Handle the submit event in app.js with event.preventDefault() and show a success message.');
+      } else if (dialogs > dialogsBefore) {
+        errors.push('Submitting the form opened an alert box instead of showing a success message in the page. Show the success message in an element on the page.');
+      } else if (textAfter.trim() === textBefore.trim()) {
+        errors.push('Submitting the form did not show a success message in the page.');
+      } else {
+        checks.push('The main form accepted a test entry and showed a success message');
       }
     }
     const bodyText = String((await page.locator('body').innerText().catch(() => '')) || '').trim();

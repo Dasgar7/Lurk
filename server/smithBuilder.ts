@@ -327,7 +327,7 @@ const BASE_RULES = [
   'window.LurkApp.db is the database with these methods: db.list(collection), db.get(collection, id), db.create(collection, item), db.update(collection, id, patch), db.remove(collection, id); kv.get(key), kv.set(key, value), kv.del(key); auth.register, auth.login, auth.me, auth.logout; secrets.fetch(url, options). There is no db.fetch. window.LurkApp.auth is real sign up, login, me, and logout. For a simple page form, window.LurkApp.db.create(collection, item) or localStorage is enough.',
   'Write short, simple code. Build only what the user asked for. Do not add extra features, extra database calls, or repeated blocks. Each block of code must appear once.',
   'For a simple tool or landing page that does not need accounts or shared server data, use localStorage and plain DOM code. Use window.LurkApp only when the user asks for accounts, shared data, or a server.',
-  'Every form must have a submit handler with event.preventDefault() and show a visible success message. Never put action= or method= on a form.',
+  'Every form must have a <button type="submit"> inside it, a submit handler with event.preventDefault(), and a visible success message in a page element. Never use alert() or confirm(), and never put action= or method= on a form.',
   'Guard optional elements: const el = document.querySelector(...); if (el) { ... }. Only use element ids and classes that exist in index.html.',
   'Never leave placeholder text, TODO comments, lorem ipsum, or unfinished stubs. Every button must do something real.',
   'Write content specific to the user idea: real headings, copy, menu items, prices, sections, labels, and working controls. Never output a generic template or a list of placeholder items.',
@@ -627,7 +627,8 @@ function kindHtmlRules(spec: ProjectSpec): string {
       '- Use real copy that matches the user request. No lorem ipsum and no empty sections.',
       '- Match the subject: for a coffee shop show the drinks menu, prices, opening hours, location, and a booking or order form.',
       '- Include working buttons or links that scroll to sections and a form that shows a clear success message. Give important elements ids.',
-      '- Never put action= or method= on a <form>. Leave the form with no action attribute and handle its submit event in app.js with event.preventDefault(), then show a visible success message.',
+      '- Never put action= or method= on a <form>. Leave the form with no action attribute and handle its submit event in app.js with event.preventDefault(), then show a visible success message in a page element.',
+      '- Put a <button type="submit"> inside the form and an empty message element for the result, for example <p id="form-message" role="status"></p>. Never use alert().',
       '- Nav and section links must point to real section ids, for example href="#menu" or href="#order-form". Never use href="#".',
     ].join('\n');
   }
@@ -804,11 +805,11 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - Save the high score with window.LurkStore or localStorage.`
       : kind === 'website'
         ? `- Write only two things: smooth scrolling for nav links, and one submit handler for the form.
-- The submit handler must call event.preventDefault(), save the request in localStorage under the key ${plan.storageKey}, reset the form, and show a clear success message in the page. Do not call window.LurkApp.
+- The submit handler must call event.preventDefault(), accept the fields the user filled (only require fields with the required attribute), save the request in localStorage under the key ${plan.storageKey}, reset the form, and write a clear success message into a page element such as the one with id form-message. Do not call window.LurkApp and never use alert().
 - Do not write login, logout, sign-up, account, or mobile menu code. Do not add a fake backend or extra pages. Keep app.js under 50 lines.`
         : localOnlySpec(plan)
           ? `- Use plain DOM code and localStorage under the key ${plan.storageKey}. Do not call window.LurkApp, do not call any db method, and do not use a bare db variable. Do not write login, logout, or account code.
-- On load, read the saved items and render them. Wire adding items from the form, toggling done, deleting items, and the filter buttons. Update the visible count or status message. Save after every change.
+- On load, read the saved items and render them. Wire adding items from the form submit button, toggling done, deleting items, and the filter buttons. Show status and messages in page elements, never with alert(). Update the visible count or status message. Save after every change.
 - Keep app.js short, under 100 lines. Do not repeat blocks.`
           : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
 - Render lists on load. Support create, edit, delete, search or filter, empty states, and register/login/logout through LurkApp.auth.
@@ -963,6 +964,11 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     if (/<form\b/i.test(content) && !jsFiles.some((file) => /addEventListener\s*\(\s*['"]submit['"]|\.onsubmit\s*=/.test(file.content))) {
       add('app.js', 'index.html has a form, but app.js never handles its submit event. Add form.addEventListener("submit", ...) with event.preventDefault() and show a success message.');
     }
+    for (const formMatch of content.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gi)) {
+      const inner = formMatch[1];
+      const hasSubmit = /<button\b(?![^>]*\btype\s*=\s*["']?(?:button|reset)\b)/i.test(inner) || /<input\b[^>]*\btype\s*=\s*["']?submit\b/i.test(inner);
+      if (!hasSubmit) add('index.html', 'index.html has a form but no submit button. Add a <button type="submit"> inside the form so a user can send it.');
+    }
     if (/<a\b[^>]*href=["']#["']/i.test(content)) {
       add('index.html', 'index.html has links with href="#" that go nowhere. Point each link to a real section id such as href="#menu".');
     }
@@ -1001,6 +1007,7 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     const repeated = repeatedBlock(file.content);
     if (repeated) add(file.path, `${file.path} repeats the same block of code many times ("${repeated.slice(0, 40)}"). Write each block once and keep the file short.`);
     if (looksTruncated(file.path, file.content)) add(file.path, `${file.path} looks cut off or unfinished. Write the complete file and end with the last statement.`);
+    if (/\balert\s*\(/.test(file.content)) add(file.path, `${file.path} uses alert(). Show messages in a visible element on the page instead of an alert box.`);
   }
   for (const file of jsFiles) {
     if (!file.content.trim()) add(file.path, `${file.path} is empty.`);

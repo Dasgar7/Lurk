@@ -478,6 +478,13 @@ async function askSmith(
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
+      // Smith on a slow CPU can take minutes for one file. A timeout does not
+      // mean the server is broken. Do not retry at once and do not switch to
+      // another model. The file writer starts a fresh try with its full budget.
+      if (id === 'gnx-smith' && /timed out|aborted/i.test(message)) {
+        safeLog('[smith] gnx-smith timed out. Wait for a new try instead of switching models.');
+        throw error;
+      }
       const status = /\b429\b/.test(message) ? 429 : /\b5\d\d\b/.test(message) ? 503 : undefined;
       safeLog(`[smith] ${id} failed: ${message.slice(0, 180)}`);
       markModelFailure(id, status);
@@ -656,7 +663,7 @@ export async function planWithSmith(
   let modelUsed = true;
   try {
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 60_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote, onModelUsed: options.onModelUsed });
+      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 150_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote, onModelUsed: options.onModelUsed });
       parsed = extractJsonObject(raw);
       if (!parsed && attempt === 1) {
         options.onNote?.('Rewriting the plan…');
@@ -1586,39 +1593,32 @@ function fallbackGame(): string {
 `;
 }
 
-function withFileTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return new Promise<T>((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), ms);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(fallback);
-      }
-    );
-  });
-}
-
 async function writeGeneratedFile(
   path: string,
-  writer: () => Promise<string>,
+  writer: (signal: AbortSignal) => Promise<string>,
   options: SmithFileCallbacks
 ): Promise<string> {
   const note = options.onNote;
   for (let attempt = 1; attempt <= 2; attempt++) {
+    // One timer owns the whole try. When it fires, the model request is
+    // aborted, so an old try never keeps the CPU busy during the next one.
+    const controller = new AbortController();
+    const onParentAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onParentAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(), fileBudget(path));
     try {
-      const raw = await withFileTimeout(writer(), attempt === 1 ? fileBudget(path) : Math.min(fileBudget(path), 200_000), '');
+      const raw = await writer(controller.signal);
       if (!raw.trim()) throw new Error(`${path} came back empty.`);
       const content = parseFile(path, raw);
       // Reject tiny half answers that would look like a real file but do nothing.
       if (content.trim().length >= minFileLength(path)) return content;
       throw new Error(`${path} came back too short.`);
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      if (error instanceof DOMException && error.name === 'AbortError' && options.signal?.aborted) throw error;
       note?.(`Writing ${path} did not finish on try ${attempt}. Retrying…`);
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onParentAbort);
     }
   }
   // Never hand the user a template. Fail the job with a clear retry message.
@@ -1634,8 +1634,8 @@ function minFileLength(path: string): number {
 }
 
 function tokenLimit(path: string): number {
-  // GNX Smith generates about 6 tokens a second on its free CPU, so these caps
-  // stay tight enough for a real file to finish inside the build budget.
+  // GNX Smith writes about 3 to 6 tokens a second. On CPU it is near 3, so
+  // these caps keep one file inside the time budget for that file.
   if (path === 'index.html') return 1200;
   if (path === 'styles.css') return 850;
   if (path === 'game.js') return 1600;
@@ -1644,11 +1644,21 @@ function tokenLimit(path: string): number {
   return 1000;
 }
 
-/** How long Lurk waits for one whole file, including a fallback model. */
+/**
+ * How long Lurk waits for one whole file. Smith on a free CPU writes about 3
+ * tokens a second and must read the prompt first, so a full file needs
+ * several minutes. The token cap fits inside this time.
+ */
 function fileBudget(path: string): number {
-  if (path === 'index.html') return 340_000;
-  if (path === 'styles.css') return 190_000;
-  return 210_000;
+  if (path === 'index.html') return 480_000;
+  if (path === 'styles.css') return 420_000;
+  return 480_000;
+}
+
+/** A repair rewrites a file, and CSS repairs allow more tokens than a write. */
+function repairBudget(path: string): number {
+  if (path === 'styles.css' || path.endsWith('.js')) return 540_000;
+  return fileBudget(path);
 }
 
 async function repairFile(
@@ -1696,7 +1706,7 @@ ${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plai
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : path.endsWith('.css') ? Math.max(tokenLimit(path), 1400) : tokenLimit(path), temperature: 0.15, timeoutMs: fileBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : path.endsWith('.css') ? Math.max(tokenLimit(path), 1400) : tokenLimit(path), temperature: 0.15, timeoutMs: repairBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
   );
   const fixed = parseFile(path, raw);
   if (looksTruncated(path, fixed)) throw new Error(`${path} came back cut off.`);
@@ -1812,7 +1822,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing index.html…');
   const html = await writeGeneratedFile(
     'index.html',
-    () => askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: 240_000, attempts: 2, signal: options.signal, deadline: options.deadline }),
+    (fileSignal) => askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: fileBudget('index.html'), attempts: 2, signal: fileSignal, deadline: options.deadline }),
     options
   );
   contents.set('index.html', html);
@@ -1823,7 +1833,7 @@ export async function generateProjectFilesWithSmith(
     options.onNote?.(`Writing ${path}…`);
     const content = await writeGeneratedFile(
       path,
-      () => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: 130_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
+      (fileSignal) => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: fileBudget(path), attempts: 1, signal: fileSignal, deadline: options.deadline }),
       options
     );
     contents.set(path, content);
@@ -1833,7 +1843,7 @@ export async function generateProjectFilesWithSmith(
   options.onNote?.('Writing styles.css…');
   const css = await writeGeneratedFile(
     'styles.css',
-    () => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: 150_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
+    (fileSignal) => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
     options
   );
   contents.set('styles.css', css);
@@ -1843,7 +1853,7 @@ export async function generateProjectFilesWithSmith(
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    () => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: 170_000, attempts: 1, signal: options.signal, deadline: options.deadline }),
+    (fileSignal) => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: fileBudget('app.js'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
     options
   );
   contents.set('app.js', js);
@@ -1924,7 +1934,7 @@ Rules:
           onModelUsed: options.onModelUsed,
           maxTokens: rewrite && path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : tokenLimit(path),
           temperature: 0.25,
-          timeoutMs: 180_000,
+          timeoutMs: 420_000,
           attempts: 2,
           signal: options.signal,
           deadline: options.deadline,

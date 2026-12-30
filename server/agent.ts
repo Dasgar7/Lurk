@@ -219,6 +219,7 @@ async function exerciseTodoApp(page: any, checks: string[], errors: string[]): P
   }
   checks.push('A todo app adds two tasks to the list');
 
+  let toggleOk = false;
   const hasToggle = await markControl(first, 'toggle');
   if (!hasToggle) {
     errors.push('Each task row has no Toggle or Done control inside it. Put a checkbox or a Toggle button inside each task li in app.js so a user can mark a task as done.');
@@ -228,6 +229,7 @@ async function exerciseTodoApp(page: any, checks: string[], errors: string[]): P
     if (!isDone) {
       errors.push('Clicking the task Toggle control did not mark the task as done. Add a done class or a checked checkbox to the task in the submit handler.');
     } else {
+      toggleOk = true;
       checks.push('A todo task can be marked as done');
     }
   }
@@ -238,24 +240,31 @@ async function exerciseTodoApp(page: any, checks: string[], errors: string[]): P
   if (!found.active || !found.done || !found.all) {
     errors.push('The todo app has no All, Active and Done filter buttons. Add three filter buttons in app.js that show and hide tasks. Keep only one set of filter buttons.');
   } else {
-    await clickMarked('data-lurk-test-filter="active"');
-    const activeView = await visibleTasks([first, second]);
-    if (activeView[first] || !activeView[second]) {
-      errors.push('The Active filter still shows done tasks or hides active tasks. The Active filter must show only tasks that are not done.');
-    }
-    await clickMarked('data-lurk-test-filter="done"');
-    const doneView = await visibleTasks([first, second]);
-    if (!doneView[first] || doneView[second]) {
-      errors.push('The Done filter does not show only done tasks. The Done filter must hide tasks that are not done.');
+    let filterOk = true;
+    if (toggleOk) {
+      await clickMarked('data-lurk-test-filter="active"');
+      const activeView = await visibleTasks([first, second]);
+      if (activeView[first] || !activeView[second]) {
+        filterOk = false;
+        errors.push('The Active filter still shows done tasks or hides active tasks. The Active filter must show only tasks that are not done.');
+      }
+      await clickMarked('data-lurk-test-filter="done"');
+      const doneView = await visibleTasks([first, second]);
+      if (!doneView[first] || doneView[second]) {
+        filterOk = false;
+        errors.push('The Done filter does not show only done tasks. The Done filter must hide tasks that are not done.');
+      }
     }
     await clickMarked('data-lurk-test-filter="all"');
     const allView = await visibleTasks([first, second]);
     if (!allView[first] || !allView[second]) {
+      filterOk = false;
       errors.push('The All filter must show every task again. Do not remove tasks from the list when a filter is clicked.');
     }
-    if (!errors.some((e) => /filter/i.test(e))) checks.push('The All, Active and Done filters show the right tasks');
+    if (filterOk && toggleOk) checks.push('The All, Active and Done filters show the right tasks');
   }
 
+  let deleteOk = false;
   const hasDelete = await markControl(second, 'delete');
   if (!hasDelete) {
     errors.push('Each task row has no Delete button inside it. Put a Delete button inside each task li in app.js so a user can remove a task.');
@@ -265,6 +274,7 @@ async function exerciseTodoApp(page: any, checks: string[], errors: string[]): P
     if (afterDelete[second] || !afterDelete[first]) {
       errors.push('Clicking the task Delete button did not remove only that task from the list.');
     } else {
+      deleteOk = true;
       checks.push('A todo task can be deleted');
     }
   }
@@ -272,9 +282,11 @@ async function exerciseTodoApp(page: any, checks: string[], errors: string[]): P
   await page.reload({ waitUntil: 'load', timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(450);
   const afterReload = await visibleTasks([first, second]);
-  if (!afterReload[first] || afterReload[second]) {
+  if (!afterReload[first]) {
     errors.push('Tasks saved in localStorage did not come back after a page reload. Save every task, including done tasks, in localStorage and load them on page load.');
-  } else {
+  } else if (deleteOk && afterReload[second]) {
+    errors.push('A deleted task came back after a page reload. Save the task list after a delete.');
+  } else if (deleteOk) {
     checks.push('Todo tasks survive a page reload');
   }
 }

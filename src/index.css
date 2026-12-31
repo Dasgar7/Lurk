@@ -7,8 +7,9 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --bg: #101011;
-  --bg-elev: #161617;
+  --bg: #121212;
+  --bg-elev: #181818;
+  --home-glow: transparent;
   --surface: #1b1b1d;
   --surface-2: #242426;
   --surface-3: #303033;
@@ -43,9 +44,9 @@
   --overlay: rgba(0, 0, 0, 0.66);
   --drawer-bg: #151516;
   --stage-bg: #0b0b0c;
-  --user-bubble: #2e2e32;
+  --user-bubble: #262626;
   --user-bubble-text: #ffffff;
-  --assistant-bubble: #1d1d1f;
+  --assistant-bubble: #121212;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.38);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
@@ -58,6 +59,7 @@
   color-scheme: light;
   --bg: #f5f4fb;
   --bg-elev: #eeecf7;
+  --home-glow: var(--primary-soft);
   --surface: #ffffff;
   --surface-2: #f3f2fa;
   --surface-3: #e8e6f3;
@@ -386,7 +388,7 @@ a {
   overflow-y: auto;
   overflow-x: hidden;
   background:
-    radial-gradient(900px 460px at 78% -8%, var(--primary-soft), transparent 70%),
+    radial-gradient(900px 460px at 78% -8%, var(--home-glow), transparent 70%),
     var(--bg);
   -webkit-overflow-scrolling: touch;
 }

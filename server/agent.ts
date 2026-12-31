@@ -675,7 +675,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   }
   // Smith can run on a slow CPU. Give a full build enough time to finish
   // every file and still repair it once.
-  const buildDeadline = Date.now() + 35 * 60 * 1000;
+  const buildDeadline = Date.now() + 50 * 60 * 1000;
   const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {
@@ -945,7 +945,7 @@ export async function runIterateAgent(options: {
   captureProjectVersion(uid, existing, snapshotLabelForIterate(message));
   // Smith can run on a slow CPU. Give a full build enough time to finish
   // every file and still repair it once.
-  const buildDeadline = Date.now() + 35 * 60 * 1000;
+  const buildDeadline = Date.now() + 50 * 60 * 1000;
   const deadline = buildDeadline;
   const steps: AgentStep[] = [];
   const pushStep = (step: AgentStep) => {

@@ -1009,11 +1009,12 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
 }
 .msg-bubble.user .md, .msg-bubble.user .md-para { color: var(--user-bubble-text); }
 .msg-bubble.assistant {
-  background: var(--assistant-bubble);
-  border: 1px solid var(--border);
-  border-bottom-left-radius: 5px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   width: 100%;
-  box-shadow: var(--shadow-sm);
+  padding: 2px 0;
+  box-shadow: none;
 }
 .msg-time { display: block; margin-top: 4px; font-size: 10.5px; opacity: 0.75; text-align: right; }
 .steps-list { list-style: none; margin: 0 0 10px; padding: 0 0 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px; }

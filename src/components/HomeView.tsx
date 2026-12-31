@@ -255,6 +255,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <ChevronRight size={16} className="pill-arrow" aria-hidden="true" />
           </button>
           <h1>{username ? `What are we building today, ${username}?` : 'What are we building today?'}</h1>
+          <p className="home-sub">Describe it. Lurk builds it, tests it and gives you a live link.</p>
         </div>
 
         <form
@@ -347,6 +348,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           )}
         </form>
+
+        <div className="prompt-chips">
+          {['Landing page for my coffee shop', 'Snake game with sound', 'Todo app that saves tasks', 'Portfolio site with a dark theme'].map((idea) => (
+            <button
+              key={idea}
+              type="button"
+              className="prompt-chip"
+              onClick={() => {
+                setPrompt(idea);
+                window.requestAnimationFrame(() => textareaRef.current?.focus());
+              }}
+            >
+              {idea}
+            </button>
+          ))}
+        </div>
 
         {answer && (
           <section className="home-answer card">

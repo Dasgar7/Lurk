@@ -2551,3 +2551,42 @@ html.home-doc .home-main > * {
 .project-time { color: var(--faint); white-space: nowrap; }
 .recent-block .project-grid-v2 { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .project-card-v2.compact .project-card-body { padding: 8px 10px 10px; }
+
+/* home subtitle + example prompt chips */
+.home-sub {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted, #a1a1aa);
+  max-width: 34ch;
+}
+.prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  max-width: 720px;
+  margin: 14px auto 0;
+  padding: 0 4px;
+}
+.prompt-chip {
+  border: 1px solid var(--border, #2a2a2e);
+  background: var(--surface, #1b1b1d);
+  color: var(--text, #e7e7ea);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color .15s ease, transform .15s ease, background .15s ease;
+}
+.prompt-chip:hover {
+  border-color: var(--accent, #8b5cf6);
+  transform: translateY(-1px);
+}
+.prompt-chip:active { transform: translateY(0); }
+@media (max-width: 640px) {
+  .home-sub { font-size: 13px; }
+  .prompt-chips { gap: 6px; margin-top: 10px; }
+  .prompt-chip { font-size: 12px; padding: 7px 11px; }
+}

@@ -280,8 +280,8 @@ export function removeLeadingRefusal(text: string): string {
   return out.trim();
 }
 
-export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boolean; status?: number; error?: string }> {
-  const probe = async () => {
+export async function checkGnxSmithHealth(timeoutMs = 30_000): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const probe = async (): Promise<{ ok: boolean; status?: number; error?: string }> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -300,14 +300,8 @@ export async function checkGnxSmithHealth(timeoutMs = 12_000): Promise<{ ok: boo
     const second = await probe();
     if (second.ok) return second;
   }
-  // The address in url.json can be a temporary tunnel that has expired. Fall
-  // back to the default Smith server while it is healthy.
-  if (config.gnxSmithUrl !== DEFAULT_SMITH_URL) {
-    const previous = config.gnxSmithUrl;
-    config.gnxSmithUrl = DEFAULT_SMITH_URL;
-    const fallback = await probe();
-    if (fallback.ok) return fallback;
-    config.gnxSmithUrl = previous;
-  }
+  // Lurk always talks to GNX Smith and nothing else. A fixed proxy address is
+  // given in GNX_SMITH_URL, so never swap in another server when it is slow:
+  // the proxy wakes on its own and follows the live tunnel.
   return first;
 }

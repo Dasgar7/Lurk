@@ -2558,7 +2558,7 @@ html.home-doc .home-main > * {
   font-size: 14px;
   line-height: 1.45;
   color: var(--muted, #a1a1aa);
-  max-width: 34ch;
+  max-width: 46ch;
 }
 .prompt-chips {
   display: flex;

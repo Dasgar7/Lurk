@@ -1013,7 +1013,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   border: none;
   border-radius: 0;
   width: 100%;
-  padding: 2px 0;
+  padding: 2px 12px;
   box-shadow: none;
 }
 .msg-time { display: block; margin-top: 4px; font-size: 10.5px; opacity: 0.75; text-align: right; }
@@ -1608,7 +1608,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   .nav-pulse { position: absolute; top: 6px; right: calc(50% - 17px); width: 6px; height: 6px; }
   .ws-messages { padding: 12px 10px 4px; }
   .msg-bubble { max-width: 96%; }
-  .msg-bubble.assistant { width: 100%; }
+  .msg-bubble.assistant { width: 100%; padding: 2px 12px; }
   .preview-stage { padding: 8px; }
   .preview-frame { min-height: 0; height: 100%; border-radius: 10px; }
   .preview-phone .preview-frame,

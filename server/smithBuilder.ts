@@ -734,7 +734,8 @@ function kindHtmlRules(spec: ProjectSpec): string {
       '- Build a clear single-page app UI: header, a form to add items, filter buttons, a list, an empty state, and a status message.',
       '- Do not add sign-in, sign-up, or account panels. This app stores its data in the browser with localStorage.',
       '- For a to-do app: add, complete, filter (All, Active, Done), and delete items. Keep the HTML simple.',
-      '- Give the filter buttons simple ids and a data-filter attribute (all, active, done), and give the task list a <ul> with a simple id.',
+      '- Write the filters as exactly three buttons in one group: <div id="filters"><button type="button" class="filter" data-filter="all" id="filter-all">All</button><button type="button" class="filter" data-filter="active" id="filter-active">Active</button><button type="button" class="filter" data-filter="done" id="filter-done">Done</button></div>. Never use checkboxes or radio inputs for filters.',
+      '- Give the task list a plain <ul id="todo-list"></ul>. The script fills it with <li> task rows.',
       '- Every button, input, list, and message that JavaScript needs must have a simple id.',
       '- Use real copy that matches the user request. No lorem ipsum.',
     ].join('\n');
@@ -910,10 +911,10 @@ function jsPrompt(plan: ProjectSpec, html: string, extras: string[]): SmithMessa
 - Make the task list an array of objects like { id, text, done }. On page load read localStorage.getItem('${plan.storageKey}'), parse it with JSON.parse, and render every saved task, including done tasks. After every add, toggle, and delete, save the whole array with localStorage.setItem('${plan.storageKey}', JSON.stringify(tasks)).
 - Wire adding items from the form submit button, toggling done, deleting items, and the filter buttons. Show status and messages in page elements, never with alert(). Update the visible count or status message.
 - When the user adds a task, the submit handler must call event.preventDefault(), push the new task onto the array, save it, clear the input, and call render() right away. The new task must appear in the list at once, and the page must not reload when Add is clicked.
-- Every task row is an <li> in the list. Render the task text in a <span>, then append a toggle control (a checkbox or a button that marks the task done) and a Delete button inside the same <li>.
+- Every task row is an <li> in the list. In render(), create each row with document.createElement('li') and append it to the list <ul>. Never use span, div, or a table row as the task row. Set li.className = task.done ? 'task done' : 'task', put the task text in a span inside the li, then append a toggle control (a checkbox input with checked = task.done, or a Toggle button) and a Delete button inside the same li. A done task must have the class done so it looks different.
 - Attach each click handler once. Either add a click listener to each button when you create it, or add one click listener on the list, never both. A toggle click must run once, and a Delete click must remove only that one task.
 - Use only the ids, classes, and data attributes that exist in index.html. If the filter buttons in index.html use data-filter, read data-filter in app.js. Do not add a second set of filter buttons.
-- The All, Active and Done filter buttons only show and hide the list items. Do not remove items from the list or from storage when a filter is clicked.
+- The All, Active and Done filter buttons only show and hide the list items, for example with li.style.display = 'none' or a hide class. Never change the tasks array, never call tasks.filter, and never remove items from the list or from storage when a filter is clicked. Keep every task in the array and render from the same array.
 - Save every task, including done tasks, in localStorage. A done task must still be in the list after a page reload.
 - Keep app.js short, under 100 lines. Do not repeat blocks.`
           : `- Use window.LurkApp for all data: db for collections, kv for settings, auth for real accounts, and secrets.fetch for third-party APIs.
@@ -1080,6 +1081,17 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
     if (/<a\b[^>]*href=["']#["']/i.test(content)) {
       add('index.html', 'index.html has links with href="#" that go nowhere. Point each link to a real section id such as href="#menu".');
     }
+    if (spec && spec.archetype === 'todo') {
+      const todoHtml = content.replace(/<script[\s\S]*?<\/script>/gi, '');
+      const filterButtons = [...todoHtml.matchAll(/<button\b[^>]*\bdata-filter\s*=\s*["']?(all|active|done)["']?[^>]*>([\s\S]*?)<\/button>/gi)];
+      const haveFilters = ['all', 'active', 'done'].every((name) => filterButtons.some((m) => m[1].toLowerCase() === name));
+      if (!haveFilters) {
+        add('index.html', 'The todo filters must be three <button> elements in index.html with data-filter="all", data-filter="active" and data-filter="done" (labels All, Active, Done). Do not use checkboxes or radio inputs for filters.');
+      }
+      if (!/<ul\b[^>]*\bid\s*=\s*["'][^"']+["']/i.test(todoHtml)) {
+        add('index.html', 'The todo list must be a <ul> with an id, for example <ul id="todo-list"></ul>. The script fills it with <li> task rows.');
+      }
+    }
     const knownPaths = new Set(files.map((file) => normalizeProjectPath(file.path)));
     for (const ref of collectLocalHtmlRefs(content)) {
       if (!knownPaths.has(ref)) add('index.html', `index.html references missing local file "${ref}".`);
@@ -1114,6 +1126,12 @@ export function validateProjectFiles(files: ProjectFile[], spec?: ProjectSpec): 
         }
         if (!/addEventListener\s*\(/.test(file.content)) {
           add(file.path, 'app.js attaches no event handlers. Wire the form, the toggle and Delete buttons, and the filter buttons with addEventListener.');
+        }
+        if (!/createElement\s*\(\s*['"]li['"]\s*\)/.test(file.content)) {
+          add(file.path, 'app.js does not create the task rows as <li> elements. In render(), create each row with document.createElement(\'li\') and append it to the task list <ul>. Do not use span rows.');
+        }
+        if (!/(?:classList\.(?:add|toggle)\s*\([^)]*(?:done|completed)|className\s*=[^;]*(?:done|completed))/i.test(file.content)) {
+          add(file.path, 'A done task has no visible done state. Give the task <li> the class done when task.done is true, for example li.className = task.done ? \'task done\' : \'task\'.');
         }
       }
     }
@@ -1265,7 +1283,27 @@ export function fallbackHtml(plan: ProjectSpec): string {
       <section id="contact"><h2>Contact</h2><p>Reach out any time and we will reply soon.</p></section>
     </main>
     <footer class="site-foot">Built with Lurk.</footer>`
-        : `    <header class="app-head">
+        : localOnlySpec(plan)
+          ? `    <header class="app-head">
+      <h1>${escapeHtml(plan.name)}</h1>
+      <p>${escapeHtml(plan.tagline)}</p>
+    </header>
+    <main class="app-main">
+      <form id="todo-form">
+        <label for="new-todo">New task</label>
+        <input id="new-todo" type="text" placeholder="What needs to be done?" required />
+        <button id="addBtn" type="submit">Add</button>
+      </form>
+      <div id="filters" class="filters" role="group" aria-label="Filter tasks">
+        <button type="button" class="filter" data-filter="all" id="filter-all">All</button>
+        <button type="button" class="filter" data-filter="active" id="filter-active">Active</button>
+        <button type="button" class="filter" data-filter="done" id="filter-done">Done</button>
+      </div>
+      <ul id="todo-list" class="item-list" aria-live="polite"></ul>
+      <p id="emptyState" class="muted">No tasks yet. Add your first task.</p>
+      <p id="status-message" class="muted" role="status"></p>
+    </main>`
+          : `    <header class="app-head">
       <h1>${escapeHtml(plan.name)}</h1>
       <p>${escapeHtml(plan.tagline)}</p>
     </header>

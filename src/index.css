@@ -1052,13 +1052,14 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { box-shadow: 
   margin: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
   border-radius: 15px;
   padding: 7px 8px 6px;
+  background: transparent;
+  border-color: transparent;
   box-shadow: none;
-  background: #2b2b2b;
-  border-color: rgba(255, 255, 255, 0.08);
 }
-:root[data-theme="light"] .ws-composer {
-  background: var(--surface);
-  border-color: var(--border-strong);
+.ws-composer:focus-within {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .ws-composer .composer-input { min-height: 44px; padding: 4px 5px 2px; max-height: 150px; }
 .ws-composer .composer-row { align-items: flex-end; }

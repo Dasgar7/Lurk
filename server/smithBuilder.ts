@@ -824,6 +824,19 @@ ${extra}
   ];
 }
 
+/** Second try for styles.css: a shorter sheet finishes sooner on a slow CPU. */
+function cssRetryPrompt(plan: ProjectSpec, html: string): SmithMessage[] {
+  const base = cssPrompt(plan, html);
+  const last = base[base.length - 1];
+  return [
+    ...base.slice(0, -1),
+    {
+      role: 'user',
+      content: `${last.content}\n\n- This is a second try, so write a compact sheet: about 60 short rules and no comments. Shared classes may be grouped. Cover every class and id in the HTML.`,
+    },
+  ];
+}
+
 function supportPrompt(path: string, plan: ProjectSpec, html: string): SmithMessage[] {
   if (path === 'store.js') {
     return [
@@ -1635,10 +1648,11 @@ function fallbackGame(): string {
 async function writeGeneratedFile(
   path: string,
   writer: (signal: AbortSignal) => Promise<string>,
-  options: SmithFileCallbacks
+  options: SmithFileCallbacks & { retryWriter?: (signal: AbortSignal) => Promise<string> }
 ): Promise<string> {
   const note = options.onNote;
   for (let attempt = 1; attempt <= 2; attempt++) {
+    const run = attempt === 1 ? writer : options.retryWriter || writer;
     // One timer owns the whole try. When it fires, the model request is
     // aborted, so an old try never keeps the CPU busy during the next one.
     const controller = new AbortController();
@@ -1646,7 +1660,7 @@ async function writeGeneratedFile(
     options.signal?.addEventListener('abort', onParentAbort, { once: true });
     const timer = setTimeout(() => controller.abort(), fileBudget(path));
     try {
-      const raw = await writer(controller.signal);
+      const raw = await run(controller.signal);
       if (!raw.trim()) throw new Error(`${path} came back empty.`);
       const content = parseFile(path, raw);
       // Reject tiny half answers that would look like a real file but do nothing.
@@ -1883,7 +1897,11 @@ export async function generateProjectFilesWithSmith(
   const css = await writeGeneratedFile(
     'styles.css',
     (fileSignal) => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
-    options
+    {
+      ...options,
+      retryWriter: (fileSignal) =>
+        askComplete('styles.css', cssRetryPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: Math.min(tokenLimit('styles.css'), 600), temperature: 0.25, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
+    }
   );
   contents.set('styles.css', css);
   options.onFile?.('styles.css', css);

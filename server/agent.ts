@@ -755,12 +755,25 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       });
     }
     const buildPrompt = research ? `${prompt}\n\n${researchBrief(research)}` : prompt;
+    // Smith answers the plan with a sentence and then a JSON spec. Only the
+    // sentence is for the user, so the spec never reaches the screen.
+    let planSeen = '';
+    let planShown = 0;
+    const showPlanText = (delta: string) => {
+      planSeen += delta;
+      const brace = planSeen.indexOf('{');
+      const visible = brace === -1 ? planSeen : planSeen.slice(0, brace);
+      if (visible.length > planShown) {
+        emit({ type: 'token', kind: 'code', stepId: 'plan', text: visible.slice(planShown) });
+        planShown = visible.length;
+      }
+    };
     const planned = await planWithSmith(buildPrompt, {
       model,
       signal,
       deadline,
       onModelUsed: noteModel,
-      onDelta: (delta) => emit({ type: 'token', kind: 'code', stepId: 'plan', text: delta }),
+      onDelta: showPlanText,
       onNote: (note) => {
         updateStep({ ...planStep, detail: note });
       },

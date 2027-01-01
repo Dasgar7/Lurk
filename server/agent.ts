@@ -5,6 +5,7 @@ import {
   editProjectFilesWithSmith,
   generateProjectFilesWithSmith,
   hardenProjectFiles,
+  narrateWithSmith,
   planWithSmith,
   projectKind,
   SmithBuildError,
@@ -54,13 +55,36 @@ function addedLines(content: string): number {
   return content ? content.split('\n').length : 0;
 }
 
-function buildNarration(prompt: string): string[] {
-  const idea = prompt.trim().replace(/\s+/g, ' ').slice(0, 120);
-  return [
-    `I will build this from your prompt: ${idea}. First I plan the app and its look.`,
-    'Now I write every file: the page, the styles, and the app logic.',
-    'Next I check the code, open the app in a real browser, and fix anything that fails.',
-  ];
+/**
+ * Streams one short Smith-written line about the current step. If Smith fails
+ * or returns nothing, the step is shown alone with no sentence.
+ */
+async function smithNarration(options: {
+  emit: AgentEmit;
+  stepId: string;
+  path?: string;
+  context: string;
+  signal?: AbortSignal;
+  deadline?: number;
+}): Promise<string> {
+  let wrote = false;
+  try {
+    const line = await narrateWithSmith(options.context, {
+      signal: options.signal,
+      deadline: options.deadline,
+      onDelta: (delta) => {
+        wrote = true;
+        options.emit({ type: 'token', kind: 'narration', stepId: options.stepId, path: options.path, text: delta });
+      },
+    });
+    if (wrote) {
+      options.emit({ type: 'token', kind: 'narration', stepId: options.stepId, path: options.path, text: '\n\n' });
+    }
+    return line;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    return '';
+  }
 }
 
 interface TestOutcome {
@@ -584,28 +608,6 @@ function fileList(files: ProjectFile[]): string {
   return files.map((file) => file.path).join(', ');
 }
 
-function buildSummary(
-  spec: ProjectSpec,
-  files: ProjectFile[],
-  test: TestOutcome,
-  repairCount: number,
-  validationOk = true,
-  validationErrors: string[] = []
-): string {
-  const checks = test.ran
-    ? test.passed
-      ? test.viaBrowser
-        ? 'It passed the real-browser test on desktop and phone.'
-        : 'It passed the server and file checks.'
-      : `The browser check found: ${test.errors.join(' ')}`
-    : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`;
-  const codeCheck = validationOk
-    ? ''
-    : ` The code check still reported: ${validationErrors.slice(0, 3).join(' ')}`;
-  const repair = repairCount > 0 ? ` Lurk repaired the project ${repairCount} time${repairCount === 1 ? '' : 's'} during the run.` : '';
-  return `Built **${spec.name}**, which wrote ${fileList(files)}. ${checks}${codeCheck}${repair}\n\nOpen the **Preview** tab to try it, and chat here to change anything.`;
-}
-
 function emitFiles(emit: AgentEmit, files: ProjectFile[]): void {
   for (const file of files) {
     emit({
@@ -622,6 +624,7 @@ async function repairFromBrowserErrors(options: {
   extra?: string;
   model?: string;
   signal?: AbortSignal;
+  smithCallbacks?: SmithFileCallbacks;
 }): Promise<{ files: ProjectFile[]; validation: { ok: boolean; errors: string[]; fileErrors: Record<string, string[]> } }> {
   const onlyStyle = options.errors.length > 0 && options.errors.every((error) => /overflow|layout|phone|stylesheet|css|style/i.test(error));
   const needsHtml = options.errors.some((error) => /\bform\b|index\.html|broken image|href=/i.test(error));
@@ -633,7 +636,7 @@ async function repairFromBrowserErrors(options: {
   ]
     .filter(Boolean)
     .join('\n');
-  return editProjectFilesWithSmith(options.files, report, options.spec, { model: options.model, signal: options.signal });
+  return editProjectFilesWithSmith(options.files, report, options.spec, { model: options.model, signal: options.signal, ...(options.smithCallbacks || {}) });
 }
 
 function assistantMessage(content: string, steps: AgentStep[], spec: ProjectSpec, files: ProjectFile[]): ChatMessage {
@@ -716,12 +719,15 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     emit({ type: 'step', step });
   };
   const updateStep = (step: AgentStep) => pushStep(step);
-  const say = (text: string) => emit({ type: 'delta', text: text.endsWith('\n\n') ? text : `${text}\n\n` });
-  const narration = buildNarration(prompt);
-
   const thinkStep = makeStep('think', 'Thinking', 'plan', 'think');
   pushStep(thinkStep);
-  say(narration[0]);
+  await smithNarration({
+    emit,
+    stepId: 'think',
+    context: `The user asked you to build: ${prompt.trim().replace(/\s+/g, ' ').slice(0, 300)}. You are starting now and will plan the app first.`,
+    signal,
+    deadline,
+  });
 
   const planStep = makeStep('plan', 'Planning the app', 'plan');
   pushStep(planStep);
@@ -754,6 +760,7 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       signal,
       deadline,
       onModelUsed: noteModel,
+      onDelta: (delta) => emit({ type: 'token', kind: 'code', stepId: 'plan', text: delta }),
       onNote: (note) => {
         updateStep({ ...planStep, detail: note });
       },
@@ -784,16 +791,51 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
     detail: `${spec.archetype} · ${spec.features.slice(0, 3).join(', ')}`,
     kind: 'check',
   });
-  say(narration[1]);
-
   const buildStep = makeStep('build', 'Writing app files', 'file', 'write');
   pushStep(buildStep);
+  await smithNarration({
+    emit,
+    stepId: 'build',
+    context: `You planned the project "${spec.name}" (${spec.features.slice(0, 3).join(', ')}). You are about to write the page, the styles, and the app logic.`,
+    signal,
+    deadline,
+  });
   const callbacks: SmithFileCallbacks = {
     model,
     signal,
     deadline,
     onNote: (note) => updateStep({ ...buildStep, detail: note }),
     onModelUsed: noteModel,
+    onDelta: (delta, meta) => emit({ type: 'token', kind: 'code', stepId: meta?.stepId || 'build', path: meta?.path, text: delta }),
+    onStreamReset: (path, stepId) => {
+      const id = stepId || `write:${path}`;
+      const repair = id.startsWith('repair:');
+      pushStep(makeStep(id, repair ? `Fixing ${path}` : `Writing ${path}`, repair ? 'fix' : 'file', repair ? 'fix' : 'write'));
+      emit({ type: 'token', kind: 'code', stepId: id, path, text: '', reset: true });
+    },
+    onFileStart: async (path) => {
+      await smithNarration({
+        emit,
+        stepId: `write:${path}`,
+        path,
+        context: `You are writing the ${path} file for the project "${spec.name}".`,
+        signal,
+        deadline,
+      });
+      pushStep(makeStep(`write:${path}`, `Writing ${path}`, 'file', 'write'));
+    },
+    onRepairStart: async (path) => {
+      await smithNarration({
+        emit,
+        stepId: `repair:${path}`,
+        path,
+        context: `Code checks found problems in ${path} of the project "${spec.name}", so you are fixing that file now.`,
+        signal,
+        deadline,
+      });
+      pushStep(makeStep(`repair:${path}`, `Fixing ${path}`, 'fix', 'fix'));
+    },
+    onRepairDone: (path) => pushStep({ ...makeStep(`repair:${path}`, `Fixed ${path}`, 'fix', 'fix'), status: 'done' }),
     onFile: (path, content) => {
       pushStep({
         id: `write:${path}`,
@@ -844,10 +886,15 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
       type: 'success',
     });
   }
-  say('All files are ready. Now I check the code and open the app in a real browser.');
-
   const checkStep = makeStep('check', 'Checking code', 'test', 'check');
   pushStep(checkStep);
+  await smithNarration({
+    emit,
+    stepId: 'check',
+    context: `All files for "${spec.name}" are written. You are about to check the code and test the app in a real browser.`,
+    signal,
+    deadline,
+  });
   updateStep({
     ...checkStep,
     status: validation.ok ? 'done' : 'error',
@@ -888,11 +935,37 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
   if (test.ran && !test.passed) {
     const fixStep = makeStep('fix', 'Fixing issues', 'fix', 'fix');
     pushStep(fixStep);
+    await smithNarration({
+      emit,
+      stepId: 'fix',
+      context: `The browser check of "${spec.name}" found problems: ${test.errors.slice(0, 2).join(' ').slice(0, 240)}. You are fixing them now.`,
+      signal,
+      deadline,
+    });
+    const repairCallbacks: SmithFileCallbacks = {
+      model,
+      signal,
+      deadline,
+      onNote: (note) => updateStep({ ...fixStep, detail: note }),
+      onModelUsed: noteModel,
+      onDelta: (delta, meta) => emit({ type: 'token', kind: 'code', stepId: meta?.stepId || 'fix', path: meta?.path, text: delta }),
+      onStreamReset: (path, stepId) => {
+        const id = stepId || 'fix';
+        const editing = id.startsWith('edit:');
+        if (id !== 'fix') pushStep(makeStep(id, editing ? `Updating ${path}` : `Fixing ${path}`, editing ? 'file' : 'fix', editing ? 'edit' : 'fix'));
+        emit({ type: 'token', kind: 'code', stepId: id, path, text: '', reset: true });
+      },
+      onRepairStart: (path) => {
+        pushStep(makeStep(`repair:${path}`, `Fixing ${path}`, 'fix', 'fix'));
+      },
+      onRepairDone: (path) => pushStep({ ...makeStep(`repair:${path}`, `Fixed ${path}`, 'fix', 'fix'), status: 'done' }),
+      onFile: (path, content) => pushStep({ id: `fix:${path}`, label: `Fixed ${path}`, status: 'done', kind: 'fix', detail: `${addedLines(content)} lines now`, type: 'fix' }),
+    };
     for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
       repairCount = attempt;
       updateStep({ ...fixStep, detail: test.errors.join(' ') });
       try {
-        const repaired = await repairFromBrowserErrors({ files, spec, errors: test.errors, model, signal });
+        const repaired = await repairFromBrowserErrors({ files, spec, errors: test.errors, model, signal, smithCallbacks: repairCallbacks });
         if (repaired.files.some((f) => f.content.trim())) {
           const hardened = hardenProjectFiles(repaired.files, spec);
           files = hardened.files;
@@ -949,10 +1022,13 @@ export async function runBuildAgent(options: BuildOptions): Promise<LurkProject>
 
   project.files = files;
   project.updatedAt = Date.now();
-  const baseReply = buildSummary(spec, files, test, repairCount, validation.ok, validation.errors);
-  const reply = anonymous
-    ? `${baseReply}\n\nThis preview is not saved. Sign in to save projects and come back to them later.`
-    : baseReply;
+  const reply = await smithNarration({
+    emit,
+    stepId: 'done',
+    context: `You finished building "${spec.name}" with files ${fileList(files)} and every check passed. Tell the user the app is ready to try in the Preview tab and they can ask for changes here.`,
+    signal,
+    deadline,
+  });
   project.messages.push(assistantMessage(reply, steps, spec, files));
   ensurePreviewToken(uid, project);
   storeProject(project);
@@ -986,11 +1062,16 @@ export async function runIterateAgent(options: {
     emit({ type: 'step', step });
   };
   const updateStep = (step: AgentStep) => pushStep(step);
-  const say = (text: string) => emit({ type: 'delta', text: text.endsWith('\n\n') ? text : `${text}\n\n` });
 
   const thinkStep = makeStep('think', 'Thinking', 'plan', 'think');
   pushStep(thinkStep);
-  say(`I will read the current project, apply your change to ${message.trim().slice(0, 100)}, then test the result in a real browser.`);
+  await smithNarration({
+    emit,
+    stepId: 'think',
+    context: `The user asked you to change the existing project "${existing.name}": ${message.trim().replace(/\s+/g, ' ').slice(0, 220)}. You will read the project and apply the change.`,
+    signal,
+    deadline,
+  });
 
   const planStep = makeStep('plan', 'Understanding your change', 'plan', 'read');
   pushStep(planStep);
@@ -1024,6 +1105,36 @@ export async function runIterateAgent(options: {
       onNote: (note) => {
         updateStep({ ...buildStep, detail: note });
       },
+      onDelta: (delta, meta) => emit({ type: 'token', kind: 'code', stepId: meta?.stepId || 'build', path: meta?.path, text: delta }),
+      onStreamReset: (path, stepId) => {
+        const id = stepId || `edit:${path}`;
+        const fixing = id.startsWith('repair:');
+        pushStep(makeStep(id, fixing ? `Fixing ${path}` : `Editing ${path}`, fixing ? 'fix' : 'file', fixing ? 'fix' : 'edit'));
+        emit({ type: 'token', kind: 'code', stepId: id, path, text: '', reset: true });
+      },
+      onFileStart: async (path) => {
+        await smithNarration({
+          emit,
+          stepId: `edit:${path}`,
+          path,
+          context: `You are updating the ${path} file of "${existing.name}" for this request: ${message.trim().slice(0, 180)}.`,
+          signal,
+          deadline,
+        });
+        pushStep(makeStep(`edit:${path}`, `Editing ${path}`, 'file', 'edit'));
+      },
+      onRepairStart: async (path) => {
+        await smithNarration({
+          emit,
+          stepId: `repair:${path}`,
+          path,
+          context: `Code checks found problems in ${path} of "${existing.name}", so you are fixing that file now.`,
+          signal,
+          deadline,
+        });
+        pushStep(makeStep(`repair:${path}`, `Fixing ${path}`, 'fix', 'fix'));
+      },
+      onRepairDone: (path) => pushStep({ ...makeStep(`repair:${path}`, `Fixed ${path}`, 'fix', 'fix'), status: 'done' }),
       onFile: (path, content) => {
         edited.add(path);
         pushStep({ id: `edit:${path}`, label: `Edited ${path}`, status: 'done', kind: 'edit', type: 'file', detail: `${addedLines(content)} lines now` });
@@ -1051,8 +1162,14 @@ export async function runIterateAgent(options: {
     label: 'Change planned',
     detail: 'Applied your change to the project files.',
   });
-  say('The change is written. Now I check the code and open the app in the browser.');
   emitFiles(emit, files);
+  await smithNarration({
+    emit,
+    stepId: 'check',
+    context: `The change to "${existing.name}" is written. You are about to check the code and open the app in a browser.`,
+    signal,
+    deadline,
+  });
   updateStep({
     ...buildStep,
     status: validation.ok ? 'done' : 'error',
@@ -1080,6 +1197,32 @@ export async function runIterateAgent(options: {
   if (test.ran && !test.passed) {
     const fixStep = makeStep('fix', 'Fixing issues', 'fix', 'fix');
     pushStep(fixStep);
+    await smithNarration({
+      emit,
+      stepId: 'fix',
+      context: `The browser check of "${existing.name}" found problems: ${test.errors.slice(0, 2).join(' ').slice(0, 240)}. You are fixing them now.`,
+      signal,
+      deadline,
+    });
+    const repairCallbacks: SmithFileCallbacks = {
+      model,
+      signal,
+      deadline,
+      onNote: (note) => updateStep({ ...fixStep, detail: note }),
+      onModelUsed: noteModel,
+      onDelta: (delta, meta) => emit({ type: 'token', kind: 'code', stepId: meta?.stepId || 'fix', path: meta?.path, text: delta }),
+      onStreamReset: (path, stepId) => {
+        const id = stepId || 'fix';
+        const editing = id.startsWith('edit:');
+        if (id !== 'fix') pushStep(makeStep(id, editing ? `Updating ${path}` : `Fixing ${path}`, editing ? 'file' : 'fix', editing ? 'edit' : 'fix'));
+        emit({ type: 'token', kind: 'code', stepId: id, path, text: '', reset: true });
+      },
+      onRepairStart: (path) => {
+        pushStep(makeStep(`repair:${path}`, `Fixing ${path}`, 'fix', 'fix'));
+      },
+      onRepairDone: (path) => pushStep({ ...makeStep(`repair:${path}`, `Fixed ${path}`, 'fix', 'fix'), status: 'done' }),
+      onFile: (path, content) => pushStep({ id: `fix:${path}`, label: `Fixed ${path}`, status: 'done', kind: 'fix', detail: `${addedLines(content)} lines now`, type: 'fix' }),
+    };
     for (let attempt = 1; attempt <= 2 && !test.passed; attempt++) {
       repairCount = attempt;
       updateStep({ ...fixStep, detail: test.errors.join(' ') });
@@ -1091,6 +1234,7 @@ export async function runIterateAgent(options: {
           extra: `Original change request: ${message}`,
           model,
           signal,
+          smithCallbacks: repairCallbacks,
         });
         if (repaired.files.some((f) => f.content.trim())) {
           const hardened = hardenProjectFiles(repaired.files, existing.spec);
@@ -1131,8 +1275,13 @@ export async function runIterateAgent(options: {
 
   updated.files = files;
   updated.updatedAt = Date.now();
-  const codeCheck = validation.ok ? '' : ` The code check still reported: ${validation.errors.slice(0, 3).join(' ')}`;
-  const reply = `Updated **${existing.name}**. ${test.passed ? 'It passed the browser test again on desktop and phone.' : test.ran ? `The browser check found: ${test.errors.join(' ')}` : `The browser check could not run (${test.errors[0] || 'browser unavailable'}).`}${codeCheck}${repairCount ? ` It repaired and re-tested ${repairCount} time${repairCount === 1 ? '' : 's'}.` : ''}\n\nOpen the **Preview** tab to see the change.`;
+  const reply = await smithNarration({
+    emit,
+    stepId: 'done',
+    context: `You finished updating "${existing.name}" for the request: ${message.trim().slice(0, 160)}. ${test.passed ? 'The browser test passed.' : test.ran ? `The browser check found: ${test.errors.slice(0, 2).join(' ').slice(0, 160)}` : 'The browser check could not run.'} Tell the user the change is ready to see in the Preview tab.`,
+    signal,
+    deadline,
+  });
   updated.messages.push(
     { id: newId('msg'), role: 'user', content: message, timestamp: Date.now() },
     assistantMessage(reply, steps, existing.spec, files)

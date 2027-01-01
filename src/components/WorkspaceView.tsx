@@ -162,6 +162,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [dataBusy, setDataBusy] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const wsFileInputRef = useRef<HTMLInputElement>(null);
@@ -225,6 +226,24 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
   }, [project.messages]);
+
+  // Keep the composer above the phone keyboard: track the visible viewport.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const root = rootRef.current;
+    if (!vv || !root) return;
+    const update = () => {
+      const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      root.style.setProperty('--vv-bottom', `${Math.round(offset)}px`);
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -512,7 +531,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const streamingAny = project.messages.some((m) => m.streaming);
 
   return (
-    <div className="workspace-view minimal-workspace">
+    <div className="workspace-view minimal-workspace" ref={rootRef}>
       <header className="ws-topbar minimal-topbar">
         <div className="ws-topbar-side">
           <button type="button" className="icon-btn" onClick={onBack} aria-label="Projects menu" title="Projects">

@@ -97,6 +97,36 @@ function mergeFileEvent(files: ProjectFile[], incoming: { path?: string; languag
   return files.map((file, i) => (i === index ? { ...file, ...nextFile, content: nextFile.content || file.content } : file));
 }
 
+function applyTokenEvent(message: ChatMessage, event: { kind?: unknown; text?: unknown; stepId?: unknown; path?: unknown; reset?: unknown }): ChatMessage {
+  const text = typeof event.text === 'string' ? event.text : '';
+  if (event.kind === 'narration') {
+    if (!text) return message;
+    return { ...message, content: message.content + text, streaming: true };
+  }
+  const path = typeof event.path === 'string' ? event.path : undefined;
+  const stepId = typeof event.stepId === 'string' && event.stepId ? event.stepId : 'build';
+  const steps = message.steps ? [...message.steps] : [];
+  const idx = steps.findIndex((s) => s.id === stepId);
+  const current = idx >= 0 ? steps[idx] : undefined;
+  const base = event.reset ? '' : current?.stream || '';
+  const nextStream = (base + text).slice(-4000);
+  const repairing = stepId.startsWith('repair:') || stepId.startsWith('fix');
+  const editing = stepId.startsWith('edit:');
+  const nextStep: AgentStep = current
+    ? { ...current, stream: nextStream }
+    : {
+        id: stepId,
+        label: stepId === 'plan' ? 'Planning the app' : editing ? `Editing ${path || 'files'}` : repairing ? `Fixing ${path || 'the app'}` : `Writing ${path || 'app files'}`,
+        status: 'running',
+        kind: stepId === 'plan' ? 'write' : editing ? 'edit' : repairing ? 'fix' : 'write',
+        type: stepId === 'plan' ? 'plan' : repairing ? 'fix' : 'file',
+        stream: nextStream,
+      };
+  if (idx >= 0) steps[idx] = nextStep;
+  else steps.push(nextStep);
+  return { ...message, steps, streaming: true };
+}
+
 function createPlaceholderProject(id: string, prompt: string): Project {
   const now = Date.now();
   const name = titleFromPrompt(prompt);
@@ -463,6 +493,11 @@ const LurkApp: React.FC = () => {
                 ...p,
                 messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text } : m)),
               }));
+            } else if (event.type === 'token' && assistantId) {
+              mutateProject(currentProject.id, (p) => ({
+                ...p,
+                messages: p.messages.map((m) => (m.id === assistantId ? applyTokenEvent(m, event) : m)),
+              }));
             }
           },
         });
@@ -529,6 +564,11 @@ const LurkApp: React.FC = () => {
           mutateProject(id, (p) => ({
             ...p,
             messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text, streaming: true } : m)),
+          }));
+        } else if (event.type === 'token') {
+          mutateProject(id, (p) => ({
+            ...p,
+            messages: p.messages.map((m) => (m.id === assistantId ? applyTokenEvent(m, event) : m)),
           }));
         } else if (event.type === 'error') {
           streamErrorMessage(id, assistantId, String(event.message || 'The build could not finish.'), 'Build issue');
@@ -611,6 +651,11 @@ const LurkApp: React.FC = () => {
           mutateProject(projectId, (p) => ({
             ...p,
             messages: p.messages.map((m) => (m.id === assistantId ? { ...m, content: m.content + event.text, streaming: true } : m)),
+          }));
+        } else if (event.type === 'token') {
+          mutateProject(projectId, (p) => ({
+            ...p,
+            messages: p.messages.map((m) => (m.id === assistantId ? applyTokenEvent(m, event) : m)),
           }));
         } else if (event.type === 'error') {
           streamErrorMessage(projectId, assistantId, String(event.message || 'The update could not finish.'), 'Update issue');

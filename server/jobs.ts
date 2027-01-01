@@ -145,7 +145,8 @@ function emitToJob(job: AgentJob, event: Record<string, unknown>): void {
       // A dropped subscriber must not stop the job.
     }
   }
-  if (job.events.length % 4 === 0 || clean.type === 'result' || clean.type === 'error' || clean.type === 'done') {
+  const token = clean.type === 'token';
+  if ((!token && job.events.length % 4 === 0) || (token && job.events.length % 60 === 0) || clean.type === 'result' || clean.type === 'error' || clean.type === 'done') {
     persist(job);
   }
 }

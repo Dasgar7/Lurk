@@ -82,6 +82,11 @@ function StepKindIcon({ step }: { step: AgentStep }) {
   }
 }
 
+function tailLines(text: string, maxLines: number): string {
+  const lines = text.replace(/\r/g, '').split('\n');
+  return lines.slice(-maxLines).join('\n');
+}
+
 function StatusMark({ status }: { status: AgentStep['status'] }) {
   if (status === 'running') return <Loader2 size={13} className="spin" />;
   if (status === 'error') return <XCircle size={13} />;
@@ -152,6 +157,12 @@ export const BuildProgress: React.FC<BuildProgressProps> = ({
               <span className="trace-label">
                 {step.label}
                 {step.detail && <span className="trace-detail">{step.detail}</span>}
+                {busy && step.status === 'running' && step.stream && step.stream.trim() && (
+                  <code className="trace-stream" aria-label={`${step.label} live output`}>
+                    {tailLines(step.stream, 6)}
+                    <span className="trace-cursor" aria-hidden="true">▌</span>
+                  </code>
+                )}
               </span>
               <span className="trace-status"><StatusMark status={step.status} /></span>
             </li>

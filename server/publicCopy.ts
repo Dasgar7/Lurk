@@ -22,7 +22,7 @@ export function sanitizePublicEvent(event: Record<string, unknown>): Record<stri
   const next: Record<string, unknown> = { ...event };
   if (typeof next.message === 'string') next.message = sanitizePublicText(next.message);
   if (typeof next.reply === 'string') next.reply = sanitizePublicText(next.reply);
-  if (typeof next.text === 'string' && next.type !== 'delta') next.text = sanitizePublicText(next.text);
+  if (typeof next.text === 'string' && next.type !== 'delta' && next.type !== 'token') next.text = sanitizePublicText(next.text);
   if (next.step && typeof next.step === 'object') {
     const step = { ...(next.step as Record<string, unknown>) };
     if (typeof step.label === 'string') step.label = sanitizePublicText(step.label);

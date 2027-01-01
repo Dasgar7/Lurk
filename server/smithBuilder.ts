@@ -394,6 +394,11 @@ function fallbackName(prompt: string): string {
   return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 48);
 }
 
+export interface SmithStreamMeta {
+  path?: string;
+  stepId?: string;
+}
+
 export interface SmithFileCallbacks {
   model?: string;
   task?: ModelTask;
@@ -401,10 +406,17 @@ export interface SmithFileCallbacks {
   /** Epoch ms. Model calls stop when the build runs past this time. */
   deadline?: number;
   onNote?: (note: string) => void;
-  onDelta?: (delta: string) => void;
+  onDelta?: (delta: string, meta?: SmithStreamMeta) => void;
   onFile?: (path: string, content: string) => void;
   /** Called with the catalog id of each model that answered. */
   onModelUsed?: (id: string) => void;
+  /** Called before Smith starts writing or editing a file. */
+  onFileStart?: (path: string) => void | Promise<void>;
+  /** Called before Smith starts repairing a file. */
+  onRepairStart?: (path: string) => void | Promise<void>;
+  onRepairDone?: (path: string) => void;
+  /** Called when a new attempt starts so the live code preview can clear. */
+  onStreamReset?: (path: string, stepId?: string) => void;
 }
 
 const BASE_RULES = [
@@ -577,6 +589,7 @@ async function askComplete(
     deadline: options.deadline,
     onNote: options.onNote,
     onModelUsed: options.onModelUsed,
+    onDelta: options.onDelta,
   });
   let continuation = 0;
   while (continuation < 3 && looksTruncated(filePath, text)) {
@@ -603,6 +616,7 @@ async function askComplete(
           deadline: options.deadline,
           onNote: options.onNote,
           onModelUsed: options.onModelUsed,
+          onDelta: options.onDelta,
         }
       );
       const next = mergeContinuation(text, extra);
@@ -648,7 +662,7 @@ function defaultFeatures(archetype: Archetype): string[] {
 
 export async function planWithSmith(
   prompt: string,
-  options: { model?: string; signal?: AbortSignal; deadline?: number; onNote?: (note: string) => void; onModelUsed?: (id: string) => void } = {}
+  options: { model?: string; signal?: AbortSignal; deadline?: number; onNote?: (note: string) => void; onModelUsed?: (id: string) => void; onDelta?: (delta: string) => void } = {}
 ): Promise<{ spec: ProjectSpec; modelUsed: boolean }> {
   options.onNote?.('Thinking...');
   const request: SmithMessage[] = [
@@ -663,7 +677,7 @@ export async function planWithSmith(
   let modelUsed = true;
   try {
     for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
-      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 150_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote, onModelUsed: options.onModelUsed });
+      const raw = await askSmith(request, { model: options.model, task: 'plan', maxTokens: 220, temperature: 0.2, timeoutMs: 150_000, attempts: 2, signal: options.signal, deadline: options.deadline, onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: options.onDelta });
       parsed = extractJsonObject(raw);
       if (!parsed && attempt === 1) {
         options.onNote?.('Rewriting the plan…');
@@ -1652,6 +1666,7 @@ async function writeGeneratedFile(
 ): Promise<string> {
   const note = options.onNote;
   for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt > 1) options.onStreamReset?.(path, `write:${path}`);
     const run = attempt === 1 ? writer : options.retryWriter || writer;
     // One timer owns the whole try. When it fires, the model request is
     // aborted, so an old try never keeps the CPU busy during the next one.
@@ -1724,6 +1739,7 @@ async function repairFile(
   fresh = false
 ): Promise<string> {
   options.onNote?.(`Fixing ${path}…`);
+  options.onStreamReset?.(path, `repair:${path}`);
   // A long or broken script is easier to rebuild short than to patch. Showing
   // the old file again makes a small model copy its mistakes and repeat blocks.
   const rewrite = path.endsWith('.js') && (fresh || current.length > 4000 || /todo|localStorage|reload|toggle|filter|delete/i.test(errors.join(' ')));
@@ -1759,7 +1775,7 @@ ${path === 'app.js' && localOnlySpec(plan) ? `- This app is local-only. Use plai
 - Reply with ONLY the full corrected ${path} file. No markdown.`,
       },
     ],
-    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : path.endsWith('.css') ? Math.max(tokenLimit(path), 1400) : tokenLimit(path), temperature: 0.15, timeoutMs: repairBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
+    { model: options.model, task: 'repair', onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: (delta: string) => options.onDelta?.(delta, { path, stepId: `repair:${path}` }), maxTokens: path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : path.endsWith('.css') ? Math.max(tokenLimit(path), 1400) : tokenLimit(path), temperature: 0.15, timeoutMs: repairBudget(path), attempts: 2, signal: options.signal, deadline: options.deadline }
   );
   const fixed = parseFile(path, raw);
   if (looksTruncated(path, fixed)) throw new Error(`${path} came back cut off.`);
@@ -1787,9 +1803,11 @@ async function repairUntilValid(
       if (path === 'README.md') continue;
       const current = contents.get(path) || '';
       try {
+        await options.onRepairStart?.(path);
         const repaired = await repairFile(path, current, validation.fileErrors[path], spec, contents.get('index.html') || '', options, round >= 2);
         if (repaired.trim()) {
           contents.set(path, repaired);
+          options.onRepairDone?.(path);
           options.onFile?.(path, repaired);
         }
       } catch (error) {
@@ -1873,9 +1891,11 @@ export async function generateProjectFilesWithSmith(
   const contents = new Map<string, string>();
   const order = filesForSpec(plan);
   options.onNote?.('Writing index.html…');
+  await options.onFileStart?.('index.html');
+  options.onStreamReset?.('index.html', 'write:index.html');
   const html = await writeGeneratedFile(
     'index.html',
-    (fileSignal) => askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: fileBudget('index.html'), attempts: 2, signal: fileSignal, deadline: options.deadline }),
+    (fileSignal) => askComplete('index.html', htmlPrompt(plan), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: (delta: string) => options.onDelta?.(delta, { path: 'index.html', stepId: 'write:index.html' }), maxTokens: tokenLimit('index.html'), temperature: 0.3, timeoutMs: fileBudget('index.html'), attempts: 2, signal: fileSignal, deadline: options.deadline }),
     options
   );
   contents.set('index.html', html);
@@ -1884,9 +1904,11 @@ export async function generateProjectFilesWithSmith(
   for (const path of order) {
     if (!['store.js', 'api.js', 'game.js'].includes(path)) continue;
     options.onNote?.(`Writing ${path}…`);
+    await options.onFileStart?.(path);
+    options.onStreamReset?.(path, `write:${path}`);
     const content = await writeGeneratedFile(
       path,
-      (fileSignal) => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: fileBudget(path), attempts: 1, signal: fileSignal, deadline: options.deadline }),
+      (fileSignal) => askComplete(path, supportPrompt(path, plan, html), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: (delta: string) => options.onDelta?.(delta, { path, stepId: `write:${path}` }), maxTokens: tokenLimit(path), temperature: 0.25, timeoutMs: fileBudget(path), attempts: 1, signal: fileSignal, deadline: options.deadline }),
       options
     );
     contents.set(path, content);
@@ -1894,23 +1916,27 @@ export async function generateProjectFilesWithSmith(
   }
 
   options.onNote?.('Writing styles.css…');
+  await options.onFileStart?.('styles.css');
+  options.onStreamReset?.('styles.css', 'write:styles.css');
   const css = await writeGeneratedFile(
     'styles.css',
-    (fileSignal) => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
+    (fileSignal) => askComplete('styles.css', cssPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: (delta: string) => options.onDelta?.(delta, { path: 'styles.css', stepId: 'write:styles.css' }), maxTokens: tokenLimit('styles.css'), temperature: 0.3, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
     {
       ...options,
       retryWriter: (fileSignal) =>
-        askComplete('styles.css', cssRetryPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: Math.min(tokenLimit('styles.css'), 600), temperature: 0.25, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
+        askComplete('styles.css', cssRetryPrompt(plan, html), { model: options.model, task: 'style', onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: (delta: string) => options.onDelta?.(delta, { path: 'styles.css', stepId: 'write:styles.css' }), maxTokens: Math.min(tokenLimit('styles.css'), 600), temperature: 0.25, timeoutMs: fileBudget('styles.css'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
     }
   );
   contents.set('styles.css', css);
   options.onFile?.('styles.css', css);
 
   options.onNote?.('Writing app.js…');
+  await options.onFileStart?.('app.js');
+  options.onStreamReset?.('app.js', 'write:app.js');
   const extras = order.filter((path) => path.endsWith('.js') && path !== 'app.js');
   const js = await writeGeneratedFile(
     'app.js',
-    (fileSignal) => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: fileBudget('app.js'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
+    (fileSignal) => askComplete('app.js', jsPrompt(plan, contents.get('index.html')!, extras), { model: options.model, task: 'code', onNote: options.onNote, onModelUsed: options.onModelUsed, onDelta: (delta: string) => options.onDelta?.(delta, { path: 'app.js', stepId: 'write:app.js' }), maxTokens: tokenLimit('app.js'), temperature: 0.25, timeoutMs: fileBudget('app.js'), attempts: 1, signal: fileSignal, deadline: options.deadline }),
     options
   );
   contents.set('app.js', js);
@@ -1957,6 +1983,8 @@ export async function editProjectFilesWithSmith(
   for (const path of targets) {
     const current = contents.get(path) || '';
     options.onNote?.(`Updating ${path}…`);
+    await options.onFileStart?.(path);
+    options.onStreamReset?.(path, `edit:${path}`);
     const html = contents.get('index.html') || '';
     try {
       const updatable = (text: string) =>
@@ -1989,6 +2017,7 @@ Rules:
           task: path.endsWith('.css') ? 'style' : 'code',
           onNote: options.onNote,
           onModelUsed: options.onModelUsed,
+          onDelta: (delta: string) => options.onDelta?.(delta, { path, stepId: `edit:${path}` }),
           maxTokens: rewrite && path.endsWith('.js') ? Math.max(tokenLimit(path), 1300) : tokenLimit(path),
           temperature: 0.25,
           timeoutMs: 420_000,
@@ -2001,6 +2030,7 @@ Rules:
       let next = await askUpdate(false);
       if (!updatable(next) || next.trim() === current.trim()) {
         options.onNote?.(`The update to ${path} did not change the file, so Lurk asks again for a fresh file.`);
+        options.onStreamReset?.(path, `edit:${path}`);
         next = await askUpdate(true);
       }
       if (updatable(next)) {
@@ -2020,4 +2050,58 @@ Rules:
     throw new SmithBuildError(`The model could not apply the change cleanly: ${result.validation.errors.slice(0, 3).join(' ')} Please try again.`);
   }
   return result;
+}
+
+/**
+ * Asks Smith for one short spoken line about the current step. Tokens stream to
+ * the caller as they arrive. If Smith fails or returns nothing, the caller gets
+ * an empty string and shows the step alone, never a canned sentence.
+ */
+export async function narrateWithSmith(
+  context: string,
+  options: { signal?: AbortSignal; deadline?: number; onDelta?: (delta: string) => void } = {}
+): Promise<string> {
+  if (options.deadline && Date.now() > options.deadline - 60_000) return '';
+  let streamed = '';
+  const push = (delta: string) => {
+    let piece = delta.replace(/\r/g, '').replace(/\n+/g, ' ');
+    if (!streamed) piece = piece.replace(/^[\s"'`*]+/, '');
+    if (!piece) return;
+    streamed += piece;
+    options.onDelta?.(piece);
+  };
+  try {
+    const result = await callGnxSmith(
+      [
+        {
+          role: 'system',
+          content:
+            'You narrate the work of a coding agent. Reply with ONE short plain sentence of 10 to 20 words in first person about what you are doing now. No quotes, no markdown, no lists, no emoji.',
+        },
+        { role: 'user', content: context.slice(0, 600) },
+      ],
+      {
+        model: 'gnx-smith',
+        maxTokens: 64,
+        temperature: 0.45,
+        timeoutMs: 120_000,
+        attempts: 1,
+        stream: true,
+        onDelta: push,
+        signal: options.signal,
+      }
+    );
+    const line = removeLeadingRefusal(result.text || streamed)
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/^[\s"'`*>\-]+/, '')
+      .replace(/[\s"'`*]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const sentence = (line.split(/(?<=[.!?])\s+/)[0] || line).slice(0, 180).trim();
+    if (!streamed.trim() && sentence) options.onDelta?.(sentence);
+    return sentence;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    return '';
+  }
 }

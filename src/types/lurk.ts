@@ -46,6 +46,8 @@ export interface AgentStep {
   detail?: string;
   type?: AgentStepType;
   kind?: AgentStepKind;
+  /** Live text or code that is streaming for this step. Shown only while running. */
+  stream?: string;
 }
 
 export type Archetype =

@@ -72,8 +72,31 @@ interface TestOutcome {
   viaBrowser?: boolean;
 }
 
+const PREVIEW_PATH_RE = /https?:\/\/[^\s)]*?\/api\/preview\/[^\s)]*/g;
+
+/** Turns a signed preview URL into a short readable path, so errors stay readable. */
+function tidyLocation(location: string): string {
+  const withFile = location.replace(/https?:\/\/[^\s)]*?\/api\/preview\/[^\s)]*?\/([^\s)]+)/g, '$1');
+  let out = withFile.replace(PREVIEW_PATH_RE, 'app');
+  out = out.replace(/https?:\/\/[^\s)]+/i, (raw) => {
+    try {
+      const u = new URL(raw);
+      return u.pathname;
+    } catch {
+      return raw;
+    }
+  });
+  return out.replace(/^\/+/, '');
+}
+
 function formatLogError(entry: { text: string; location?: string }): string {
-  return entry.location ? `${entry.text} (${entry.location})` : entry.text;
+  const text = String(entry.text || '')
+    .replace(PREVIEW_PATH_RE, 'app')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const location = entry.location ? tidyLocation(String(entry.location)) : '';
+  const message = location && !text.includes(location) ? `${text} (${location})` : text;
+  return message.length > 240 ? `${message.slice(0, 237)}...` : message;
 }
 
 /**
@@ -425,8 +448,12 @@ async function exerciseApp(
   }
 
   const newErrors = ub.logEntries.filter((entry: any) => entry.type === 'error').slice(errorCountBefore);
+  const seenAfter = new Set<string>();
   for (const entry of newErrors.slice(0, 5)) {
-    errors.push(`Console error after interaction: ${formatLogError(entry).slice(0, 400)}`);
+    const line = formatLogError(entry);
+    if (seenAfter.has(line)) continue;
+    seenAfter.add(line);
+    errors.push(`Console error after interaction: ${line}`);
   }
   if (!newErrors.length) checks.push('No console errors after clicking through the app');
 }
@@ -490,8 +517,12 @@ async function runBrowserTest(_uid: string, previewUrl: string, spec: ProjectSpe
       await page.waitForTimeout(220);
       const consoleErrors = ub.logEntries.filter((l) => l.type === 'error');
       if (consoleErrors.length) {
+        const seenConsole = new Set<string>();
         for (const entry of consoleErrors.slice(0, 6)) {
-          errors.push(`Console error: ${formatLogError(entry).slice(0, 500)}`);
+          const line = formatLogError(entry);
+          if (seenConsole.has(line)) continue;
+          seenConsole.add(line);
+          errors.push(`Console error: ${line}`);
         }
       } else checks.push('No console errors');
       const localOrigin = new URL(previewUrl).origin;

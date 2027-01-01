@@ -1797,6 +1797,7 @@ async function repairUntilValid(
   contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', htmlFiles, spec));
   contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
   contents.set('README.md', readmeFor(spec, order));
+  guardFormSubmit(contents);
   let validation = validateProjectFiles(toProjectFiles(contents, order), spec);
   for (let round = 1; round <= 3 && !validation.ok; round++) {
     for (const path of Object.keys(validation.fileErrors)) {
@@ -1822,9 +1823,31 @@ async function repairUntilValid(
     contents.set('index.html', ensureHtmlAssets(contents.get('index.html') || '', order.filter((filePath) => filePath !== 'README.md'), spec));
     contents.set('index.html', ensureHtmlBrandTags(contents.get('index.html') || '', spec));
     contents.set('README.md', readmeFor(spec, order));
+    guardFormSubmit(contents);
     validation = validateProjectFiles(toProjectFiles(contents, order), spec);
   }
   return { files: toProjectFiles(contents, order), validation };
+}
+
+const FORM_SUBMIT_GUARD =
+  "\n// Keep forms from reloading the page. The app's own handlers still run.\ndocument.addEventListener('submit', function (event) {\n  if (event.target && event.target.tagName === 'FORM') event.preventDefault();\n});\n";
+
+/**
+ * A <form> with no submit handler reloads the page and wipes the app state.
+ * Small models often wire the button's click instead of the form, so Lurk adds
+ * one shared guard instead of spending a repair round on it.
+ */
+function guardFormSubmit(contents: Map<string, string>): void {
+  const html = contents.get('index.html') || '';
+  if (!/<form\b/i.test(html)) return;
+  const jsPaths = [...contents.keys()].filter((path) => path.endsWith('.js'));
+  const handlesSubmit = jsPaths.some((path) =>
+    /addEventListener\s*\(\s*['"]submit['"]|\.onsubmit\s*=/.test(contents.get(path) || '')
+  );
+  if (handlesSubmit) return;
+  const host = jsPaths.includes('app.js') ? 'app.js' : jsPaths[0];
+  if (!host) return;
+  contents.set(host, `${(contents.get(host) || '').replace(/\s*$/, '')}\n${FORM_SUBMIT_GUARD}`);
 }
 
 /**
